@@ -9,6 +9,8 @@
 | [Issue tracker](agents/issue-tracker.md) | Reading and writing issues in Gitea |
 | [Triage labels](agents/triage-labels.md) | What each issue label means |
 | [Domain docs](agents/domain.md) | Where terms and decisions are recorded |
+| [Glossary](../GLOSSARY.md) | Agreed project terms |
+| [Grill: feed hardening](grill/2026-12-23-feed-hardening.md) | Decisions from the design interview on 2026-12-23 |
 
 The images in this folder are the screenshots used by the project README.
 
@@ -21,6 +23,7 @@ The images in this folder are the screenshots used by the project README.
 <!-- backlinks:start -->
 - [AGENTS.md](../AGENTS.md)
 - [Domain docs](agents/domain.md)
+- [Grill: feed hardening (2026-12-23)](grill/2026-12-23-feed-hardening.md)
 - [Issue tracker](agents/issue-tracker.md)
 - [Triage labels](agents/triage-labels.md)
 <!-- backlinks:end -->
