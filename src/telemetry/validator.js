@@ -71,7 +71,19 @@ export const DEFAULT_CONFIG = {
   flagHoldMs: 6000,         // how long a transient flag stays listed
 };
 
+/**
+ * The only settings a feed may change, with their limits. Values must be finite numbers (not
+ * text). Everything else in DEFAULT_CONFIG is for developers, through configure() in the console.
+ */
+export const FEED_SETTINGS = {
+  blockDatum: { min: -15, max: 15, unit: 'm' },
+  blockWeight: { min: 50, max: 1000, unit: 'kN' },
+};
+
 const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : String(v));
+// Short, plain description of a feed value for a flag. Feed text is cut so a feed cannot fill the panel.
+const clip = (s, n = 16) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const describe = (v) => (typeof v === 'string' ? `"${clip(v)}"` : Array.isArray(v) ? 'a list' : v !== null && typeof v === 'object' ? 'an object' : String(v));
 
 export class TelemetryValidator {
   constructor(config = {}) {
@@ -93,8 +105,33 @@ export class TelemetryValidator {
     this.unknownKeys = new Set();
   }
 
+  /** Developer route (browser console): sets any limit. Feeds go through applyFeedConfig(). */
   configure(patch) {
     Object.assign(this.config, patch);
+  }
+
+  /** Settings sent by a feed: only FEED_SETTINGS, each checked; a refused value keeps the previous one. */
+  applyFeedConfig(cfg, now) {
+    if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) {
+      this.raise('config.ignored', `Feed config ${describe(cfg)} is not a settings object: ignored`, 'warn', now);
+      return;
+    }
+    const ignored = [];
+    for (const key of Object.keys(cfg)) {
+      const rule = Object.hasOwn(FEED_SETTINGS, key) ? FEED_SETTINGS[key] : null;
+      if (!rule) { ignored.push(key); continue; }
+      const v = cfg[key];
+      if (typeof v === 'number' && Number.isFinite(v) && v >= rule.min && v <= rule.max) {
+        this.config[key] = v;
+      } else {
+        this.raise(`config.${key}`, `Feed setting ${key} refused: ${describe(v)} is not a number from ${rule.min} to ${rule.max} ${rule.unit}; keeping ${fmt(this.config[key], 2)} ${rule.unit}`, 'warn', now);
+      }
+    }
+    if (ignored.length) {
+      const names = ignored.slice(0, 3).map((k) => `"${clip(k, 24)}"`).join(', ');
+      const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : '';
+      this.raise('config.ignored', `Feed setting ${names}${more} ignored: a feed may only set blockDatum and blockWeight`, 'warn', now);
+    }
   }
 
   raise(code, text, severity, now) {
@@ -125,7 +162,11 @@ export class TelemetryValidator {
       return 0;
     }
     this.stats.received++;
-    if (msg.config && typeof msg.config === 'object') this.configure(msg.config);
+    if (msg.config !== undefined) this.applyFeedConfig(msg.config, now);
+    for (const k of ['data', 'values']) {
+      const inner = msg[k];
+      if (inner && typeof inner === 'object' && inner.config !== undefined) this.raise('config.nested', `Feed config under "${k}" ignored: send settings as a top-level "config"`, 'warn', now);
+    }
 
     const body = (msg.data && typeof msg.data === 'object' && msg.data) || (msg.values && typeof msg.values === 'object' && msg.values) || msg;
     const units = { ...(msg.units || {}), ...(body.units || {}) };

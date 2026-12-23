@@ -6,10 +6,11 @@ import { runValidation } from './validation.js';
 import { RACK_PICK_LIST } from './sim/rigState.js';
 import { formatTime } from './site/dayNight.js';
 
-function el(tag, cls, html) {
+// Text is always written as plain text, never parsed as HTML (flags can carry feed text).
+function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (html !== undefined) e.innerHTML = html;
+  if (text !== undefined) e.textContent = text;
   return e;
 }
 
