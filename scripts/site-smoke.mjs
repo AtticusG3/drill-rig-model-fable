@@ -40,6 +40,7 @@ const { RigAnimator } = await imp('../src/animations.js');
 const { runValidation } = await imp('../src/validation.js');
 const { createLabels } = await imp('../src/labels.js');
 const { insidePad, nearRoad } = await imp('../src/site/terrain.js');
+const { MATERIALS } = await imp('../src/materials.js');
 
 const scene = new THREE.Scene();
 const env = buildEnvironment();
@@ -90,4 +91,43 @@ for (const r of Object.values(traffic.routes)) console.log(r.kind, 'route length
 const results = runValidation(rig);
 const failed = results.filter((r) => !r.pass);
 for (const r of results) console.log(r.pass ? 'PASS' : 'FAIL', r.name, '—', r.detail);
-process.exit(failed.length || bad ? 1 : 0);
+
+// Distant plant and rock shadows (S4-08): an instance casts a shadow if and only if its
+// centre is within 60 m of the pad edge. Pad berms and rig mats keep their shadows.
+let shadowFail = 0;
+{
+  const m4 = new THREE.Matrix4(), p3 = new THREE.Vector3();
+  const kinds = { Scrub: 'scrub', TreeTrunks: 'tree trunks', TreeCanopy: 'canopy clumps', Rocks: 'rocks', TermiteMounds: 'termite mounds' };
+  const counts = {};
+  for (const k of Object.keys(kinds)) counts[k] = { near: 0, far: 0, wrong: 0, meshes: 0 };
+  env.group.traverse((o) => {
+    const k = o.userData && o.userData.shadowKind;
+    if (!o.isInstancedMesh || !counts[k]) return;
+    counts[k].meshes++;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m4);
+      p3.setFromMatrixPosition(m4).applyMatrix4(o.matrixWorld);
+      const near = insidePad(p3.x, p3.z, 60);
+      if (near) counts[k].near++; else counts[k].far++;
+      if (near !== o.castShadow) counts[k].wrong++;
+    }
+  });
+  for (const [k, label] of Object.entries(kinds)) {
+    const c = counts[k];
+    const needBoth = k === 'Scrub' || k === 'Rocks';
+    const ok = c.meshes > 0 && c.wrong === 0 && (!needBoth || (c.near > 0 && c.far > 0));
+    if (!ok) shadowFail++;
+    console.log(ok ? 'PASS' : 'FAIL', `Far shadows: ${label} cast a shadow only within 60 m of the pad edge: ${c.near} within (casting), ${c.far} beyond (not casting), ${c.wrong} wrong`);
+  }
+  let grassShadow = 0, bermOk = false, matsOk = false;
+  env.group.traverse((o) => {
+    if (!o.isInstancedMesh) return;
+    if (o.material && o.material.alphaTest > 0 && o.castShadow) grassShadow++;
+    if (o.geometry.type === 'SphereGeometry' && o.receiveShadow && o.castShadow) bermOk = true;
+    if (o.material === MATERIALS.rigMat && o.castShadow) matsOk = true;
+  });
+  const keepOk = grassShadow === 0 && bermOk && matsOk;
+  if (!keepOk) shadowFail++;
+  console.log(keepOk ? 'PASS' : 'FAIL', `Far shadows: grass tufts cast none, pad berms and rig mats still cast: grass casting ${grassShadow}, berms ${bermOk ? 'cast' : 'do not cast'}, rig mats ${matsOk ? 'cast' : 'do not cast'}`);
+}
+process.exit(failed.length || bad || shadowFail ? 1 : 0);
