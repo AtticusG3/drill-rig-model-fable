@@ -146,4 +146,5 @@ Each of these faults passed the checks at review. Put back one at a time, each m
 <!-- backlinks:start -->
 - [Docs home](../README.md)
 - [Grill: feed hardening (2026-12-23)](../grill/2026-12-23-feed-hardening.md)
+- [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
 <!-- backlinks:end -->
