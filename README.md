@@ -31,8 +31,9 @@ npm run build      # production bundle in dist/
 npm run preview    # serve the production bundle
 npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
-npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 checks
+npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks and 6 far-shadow checks
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
+node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
 ```
 
 Requires Node 18+ (Node 20+ for `check:browser`) and a WebGL2 browser. Built against three r170 and Vite 6.
@@ -259,6 +260,33 @@ feeds it HTML through a mocked WebSocket. It passes when no feed script runs, no
 the page and the flags show the feed text as plain characters. Run it by hand before merging feed or
 panel changes; CI does not run it. It needs a Chromium build: set `CHROMIUM_PATH` to a Chromium or
 `chrome-headless-shell` binary, or install one with `npx playwright-core install chromium-headless-shell`.
+
+**Stage 4 graphics checks.** `scripts/stage4-check.mjs` measures the production build against the
+stage 4 contract (`docs/plans/contracts/stage-4.json`). Run it by hand; CI does not run it. Build
+main and the branch into two folders first (for example `git worktree` and
+`npx vite build --outDir <folder>`), then:
+
+```bash
+node scripts/stage4-check.mjs <check> --main <main build> --branch <branch build> --out <results folder>
+```
+
+| Check | Criteria | What it does |
+|---|---|---|
+| `counts` | S4-01, S4-02 | Draw calls and triangles for one held animation frame, nine desktop presets and phone overview and floor, shadows on and off |
+| `motion` | S4-05 | Motion run and every panel toggle, compared with main |
+| `hose` | S4-06 | Hose run: geometry kept, ring ends on their end points, memory counts |
+| `labels` | S4-07 | Label work while hidden, label positions while shown |
+| `seed` | S4-09 | Two fresh loads: every canvas texture and the held frame |
+| `startup` | S4-10 | Start-up check details and collectBoxes compared with main |
+| `picture` | S4-13 | Texture-free picture comparison with the allowed mask; `--shadows on`, `off` or `both` (default) |
+| `longshadow` | S4-14 | Mast shadow at 17:24 from a check camera; `--calibrate` also measures main with its shadow camera widened |
+| `shots` | S4-03, S4-04 | Before and after shots of every grading view for the art director |
+| `all` | all of the above | Each check in turn |
+
+`hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
+uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
+and pictures to the results folder, serves only on 127.0.0.1 and exits 1 on any failure. Software
+rendering is slow: `all` takes about 90 minutes. Set `CHROMIUM_PATH` as for the browser check.
 
 ## 10. Known limitations
 
