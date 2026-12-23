@@ -57,12 +57,16 @@ export function createLabels(scene, hoist) {
   hoist.group.add(dyn);
 
   let visible = true;
+  const all = [...group.children, tb, td];
   const setVisible = (on) => {
     visible = on;
     group.visible = on;
     dyn.visible = on;
+    // The label renderer is skipped while labels are hidden, so hide the
+    // elements here; showing them again is left to the next label render.
+    if (!on) for (const lbl of all) lbl.element.style.display = 'none';
   };
   setVisible(false);     // labels start hidden; the View panel turns them on
 
-  return { group, dyn, setVisible, get visible() { return visible; } };
+  return { group, dyn, labels: all, setVisible, get visible() { return visible; } };
 }

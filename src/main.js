@@ -140,7 +140,8 @@ function frame() {
   cameraRig.update(dt);
   controls.update();
   renderer.render(scene, camera);
-  labelRenderer.render(scene, camera);
+  // hidden labels cost nothing: the main render has already updated the matrices
+  if (labels.visible) labelRenderer.render(scene, camera);
   ui.update(dt, performance.now());
   adaptQuality(dt, performance.now());
   if (!validated) {
