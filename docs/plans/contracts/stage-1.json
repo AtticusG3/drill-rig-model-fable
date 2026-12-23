@@ -1,0 +1,16 @@
+{
+  "stage": 1,
+  "title": "Safe feed",
+  "maxFixRounds": 3,
+  "criteria": [
+    { "id": "S1-01", "grader": "qa-tester", "text": "HTML in a feed unit, slips value or unknown key runs no script in the built page, and any of it that is shown appears as plain text" },
+    { "id": "S1-02", "grader": "code-reviewer", "text": "No interface code writes feed text as HTML" },
+    { "id": "S1-03", "grader": "qa-tester", "text": "A feed can set block offset from -15 to 15 m and block weight from 50 to 1000 kN, and both take effect" },
+    { "id": "S1-04", "grader": "qa-tester", "text": "Text, non-finite and out-of-range settings are refused and flagged, and the previous value stays" },
+    { "id": "S1-05", "grader": "qa-tester", "text": "Any other feed setting is ignored and flagged, and the developer console can still change it" },
+    { "id": "S1-06", "grader": "qa-tester", "text": "A check or browser test fails when each protection above is removed on a scratch copy" },
+    { "id": "S1-07", "grader": "qa-tester", "text": "A Playwright test covers S1-01 on the production build and is documented as a command to run by hand" },
+    { "id": "S1-08", "grader": "qa-tester", "text": "check, smoke and build pass, and the built page loads with no page errors" },
+    { "id": "S1-09", "grader": "code-reviewer", "text": "No High or Medium review findings, and no change outside this contract" }
+  ]
+}

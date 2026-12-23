@@ -12,6 +12,7 @@
 | [Glossary](../GLOSSARY.md) | Agreed project terms |
 | [Grill: feed hardening](grill/2026-12-23-feed-hardening.md) | Decisions from the design interview on 2026-12-23 |
 | [Spec 0001: feed hardening](specs/0001-feed-hardening.md) | Feed safety, shared rig rules, page fixes and their tests |
+| [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md) | Proposed stages, roles and pass gates |
 
 The images in this folder are the screenshots used by the project README.
 
@@ -26,6 +27,7 @@ The images in this folder are the screenshots used by the project README.
 - [Domain docs](agents/domain.md)
 - [Grill: feed hardening (2026-12-23)](grill/2026-12-23-feed-hardening.md)
 - [Issue tracker](agents/issue-tracker.md)
+- [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md)
 - [Spec 0001: feed hardening](specs/0001-feed-hardening.md)
 - [Triage labels](agents/triage-labels.md)
 <!-- backlinks:end -->

@@ -1,0 +1,82 @@
+[Docs home](../README.md) › Plans › Plan 0001: six-stage improvement
+
+# Plan 0001: six-stage improvement
+
+> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-23 · **Owner:** @kevyn
+
+**Status: proposed.** The owner asked for six stages, the loop and five helper roles. The choice of stages and the extra builder role still need the owner's OK. No stage starts without it.
+
+The stages take the simulator from safe, to correct, to good looking. Each stage is one PR and must clear its pass gate before the next one starts.
+
+## The loop
+
+```mermaid
+flowchart LR
+  P[Plan and contract] --> C[Code]
+  C --> R[Review]
+  R --> T[Test]
+  T --> G{Gate}
+  G -->|Fail, up to 3 fix rounds| F[Fix]
+  F --> R
+  G -->|Still failing| O[Owner decides]
+  G -->|Pass| M[PR for owner to merge]
+```
+
+The [stage-loop skill](../../.agents/skills/stage-loop/SKILL.md) has the full steps. `scripts/stage-gate.mjs` compares a written contract with the graders' results and saved evidence. It checks that the record is complete, not that the evidence is honest.
+
+## Who does what
+
+| Role | Job | Writes app code |
+|---|---|---|
+| Orchestrator | Plans, hands out work, runs the gate | No |
+| [Builder](../../.agents/agents/builder.md) (proposed extra) | Simulation, telemetry and interface | Yes |
+| [Shader engineer](../../.agents/agents/shader-engineer.md) | Shaders, materials, light, draw calls | Yes |
+| [Animator](../../.agents/agents/animator.md) | Rig motion, timing and camera | Yes |
+| [QA tester](../../.agents/agents/qa-tester.md) | Commands and Playwright tests | No |
+| [Art director](../../.agents/agents/art-director.md) | Visual target and visual grading | No |
+| [Code reviewer](../../.agents/agents/code-reviewer.md) | Correctness, repo rules and scope | No |
+
+Every helper needs web search and Playwright.
+
+## Stages
+
+Every gate also needs `check`, `smoke` and `build` to pass, no page errors, and no High or Medium review findings.
+
+| Stage | Work | Lead | Extra gate |
+|---|---|---|---|
+| 1. Safe feed | Feed text shown as text, feed settings limited | Builder | Script in feed text does not run in the built page |
+| 2. Correct live data | Timing, units, pumps, shared rig rules | Builder | Each of the 13 faults listed in spec 0001 makes a check fail |
+| 3. Page and phones | WebGL message, `wss://` prompt, number keys, control names, quality recovery, "Trip out" | Builder | Keyboard-only and phone-size runs pass in Playwright |
+| 4. Lighter graphics | Distant shadows, static parts merged, hose updated in place, hidden labels skipped | Shader engineer | Overview draw calls below the target in the contract, with no visible loss |
+| 5. Better picture | Ground and pad edge, wear, contact shadows, light | Shader engineer | Art director scores 4 or more on each named area, within the stage 4 budget |
+| 6. Better motion | Starts and stops, pipe handling, camera moves, full regression | Animator | Rig rules hold at every step and speed, and earlier gates still pass |
+
+Stages 1 to 3 build [spec 0001](../specs/0001-feed-hardening.md), except its distant shadow work, which is in stage 4. The rest of stage 4, and stages 5 and 6, each need a short spec agreed with the owner first.
+
+Stage 1 has a [draft contract](contracts/stage-1.json). The other contracts are written at the start of their stages.
+
+## Known limits
+
+- **Speed:** a software browser can count draw calls but cannot measure a real frame rate. Stages 4 to 6 need a check on a real computer and phone.
+- **Pictures:** some textures use unseeded random numbers, so shots can differ between loads. Stage 4 fixes the seed before pictures are compared pixel by pixel.
+- **CI:** browser tests are run by hand. In a trial, software rendering took 22 to 56 seconds a shot.
+- **Judgement:** the art director's scores are opinion backed by pictures. The owner has the final say.
+
+## Where the approach came from
+
+- [Anthropic: harness design for long-running apps](https://www.anthropic.com/engineering/harness-design-long-running-apps): a separate builder and evaluator, an agreed contract, and an evaluator that uses the running page.
+- [Anthropic: long-running agent examples](https://github.com/anthropics/cwc-long-running-agents): criteria start as failed, and passing needs evidence.
+- [Gatehouse Studio](https://dev.to/gatehousestudio1226/stop-letting-claude-code-mark-its-own-homework-2cpn): the lead writes no code, and retries are capped.
+- [Claude Code Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) and [GameForge](https://github.com/AlterLab-IEU/AlterLab_GameForge): studio roles and browser testing for 3D pages.
+
+The role files are written for this repo, not copied.
+
+## See also
+
+- [Spec 0001: feed hardening](../specs/0001-feed-hardening.md): the behaviour stages 1 to 3 build.
+
+## Linked from
+
+<!-- backlinks:start -->
+- [Docs home](../README.md)
+<!-- backlinks:end -->

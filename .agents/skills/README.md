@@ -13,6 +13,11 @@ Skills for coding agents working in this repo. Each folder is one skill.
 
 Use the `plain-english-epics-and-tickets` layout for any issue a person will read. Use `deep-review` or `improve-codebase-architecture` for a whole-repo look. `ask-matt` helps pick a skill.
 
+## Staged work
+
+`stage-loop` runs one stage of a plan in `docs/plans/` through plan, code, review, test and fix. The
+role briefs are in `.agents/agents/`. Both were written for this repo.
+
 ## Writing, docs and research
 
 | Skill | Use it to |
