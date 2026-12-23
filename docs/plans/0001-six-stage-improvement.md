@@ -78,5 +78,6 @@ The role files are written for this repo, not copied.
 ## Linked from
 
 <!-- backlinks:start -->
+- [AGENTS.md](../../AGENTS.md)
 - [Docs home](../README.md)
 <!-- backlinks:end -->
