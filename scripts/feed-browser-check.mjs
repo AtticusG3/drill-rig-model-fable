@@ -82,6 +82,20 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(String(e?.message ?? e).slice(0, 200)));
+  // Record every feed element ever inserted, not only those present at the end: the flag panel
+  // is rebuilt on each refresh, so an injected element may exist only briefly.
+  await page.addInitScript(() => {
+    window.__feedNodes = [];
+    const feedTags = new Set(['IMG', 'SVG', 'B', 'DETAILS']);
+    const isFeed = (n) => n.nodeType === 1 && (feedTags.has(n.tagName.toUpperCase()) || n.id === 'feedb' || [...n.attributes].some((a) => a.name.startsWith('on')));
+    const visit = (n) => {
+      if (n.nodeType !== 1) return;
+      if (isFeed(n) && n.closest('#ui')) window.__feedNodes.push(n.outerHTML.slice(0, 80));
+      for (const c of n.children) visit(c);
+    };
+    new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) visit(n); })
+      .observe(document, { childList: true, subtree: true });
+  });
 
   let sent = 0;
   await page.routeWebSocket(FEED_URL, (ws) => {
@@ -120,7 +134,7 @@ try {
     client: window.rig.live.client.state,
     received: window.rig.live.validator.stats.received,
     xss: window.__xss ?? null,
-    fromFeed: [...document.querySelectorAll('#feedb, [onerror], [onload], [ontoggle], #ui img, #ui svg, #ui details, #ui b')].map((e) => e.outerHTML.slice(0, 80)),
+    fromFeed: [...window.__feedNodes, ...[...document.querySelectorAll('#feedb, #ui [onerror], #ui [onload], #ui [ontoggle], #ui img, #ui svg, #ui details, #ui b')].map((e) => e.outerHTML.slice(0, 80))],
   }));
   check('Mocked feed connected and frames reached the validator', state.client === 'open' && state.received >= FRAMES.length && sent >= FRAMES.length,
     `client ${state.client}, frames sent ${sent}, received ${state.received}`);
