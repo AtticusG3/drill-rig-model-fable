@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
+      - name: Procedure and telemetry checks
+        run: npm run check
+      - name: Site smoke test
+        run: npm run smoke
+      - name: Build
+        run: npm run build
