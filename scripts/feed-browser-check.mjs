@@ -3,6 +3,9 @@
 // HTML in a unit, a slips value, a channel value, a setting name and a setting value, then checks:
 //   - no feed script ran, no feed element is in the page, the feed text shows as literal
 //     characters in the flags, the console configure() route still works, no uncaught page errors.
+// The feed sends one frame type at a time, every 150 ms, until that frame's text shows in a visible
+// flag or FRAME_MS passes, then moves to the next. Software rendering can freeze the page for tens
+// of seconds, so each frame gets its own time limit; a frame whose text never shows fails the check.
 // Run by hand: npm run check:browser   (builds first). Not part of CI.
 // Browser: set CHROMIUM_PATH to a Chromium or chrome-headless-shell binary, otherwise
 // Playwright's own installed browser is used. Exit code 1 on any failure.
@@ -14,8 +17,13 @@ import { chromium } from 'playwright-core';
 
 const DIST = path.resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const FEED_URL = 'ws://127.0.0.1:9/feed';     // never contacted: Playwright answers it inside the browser
-const READY_MS = 120000;
-const WATCH_MS = 150000;
+const READY_MS = 120000;                       // page load, and again for the app to start
+const FRAME_MS = 240000;                       // per contract frame: time for its text to show
+const SEND_MS = 150;                           // how often the current frame is sent
+const POLL_MS = 500;                           // how often the flag panel is read
+// Overall guard: page ready (twice READY_MS at most), five frame windows, and two minutes for the
+// connect step, the final checks and closing the browser.
+const GUARD_MS = 2 * READY_MS + 5 * FRAME_MS + 120000;
 
 // Exact frames from the stage 1 contract (S1-01).
 const FRAMES = [
@@ -25,7 +33,8 @@ const FRAMES = [
   '{"config":{"<img src=x onerror=__xss=3>":1}}',
   '{"config":{"blockWeight":"<details open ontoggle=__xss=4>"}}',
 ];
-// Feed text each flag must show as literal characters (flags may shorten long values).
+// Feed text each flag must show as literal characters (flags may shorten long values), in the same
+// order as FRAMES: LITERALS entry k is the text that FRAMES[k] puts in a flag.
 const LITERALS = {
   unit: "<img src=x onerror='window.__xss=1'>",
   slips: '<svg onload=__xss',
@@ -69,7 +78,7 @@ const bail = async (why) => {
 };
 process.on('SIGINT', () => bail('interrupted'));
 process.on('SIGTERM', () => bail('terminated'));
-const guard = setTimeout(() => bail('timed out after 6 minutes'), 360000);
+const guard = setTimeout(() => bail(`timed out after ${GUARD_MS / 60000} minutes`), GUARD_MS);
 guard.unref();
 
 try {
@@ -97,13 +106,16 @@ try {
       .observe(document, { childList: true, subtree: true });
   });
 
+  // The mocked feed keeps sending FRAMES[current]; the watch loop below moves `current` on.
   let sent = 0;
+  let current = 0;
+  const sentPer = FRAMES.map(() => 0);
   await page.routeWebSocket(FEED_URL, (ws) => {
-    let i = 0;
     clearInterval(feedTimer);
     feedTimer = setInterval(() => {
-      try { ws.send(FRAMES[i++ % FRAMES.length]); sent++; } catch { clearInterval(feedTimer); }
-    }, 150);
+      if (current >= FRAMES.length) return;
+      try { ws.send(FRAMES[current]); sent++; sentPer[current]++; } catch { clearInterval(feedTimer); }
+    }, SEND_MS);
   });
 
   await page.goto(base, { waitUntil: 'load', timeout: READY_MS });
@@ -111,24 +123,35 @@ try {
   await page.fill('#ui input.text', FEED_URL);
   await page.getByRole('button', { name: 'Connect' }).click();
 
-  // Watch the flag panel. It shows at most six flags and refreshes only a few times a second (much
-  // less under software rendering), so collect every text shown until each literal has been seen.
+  // Watch the flag panel. It shows at most six flags and refreshes only a few times a second (far
+  // less while software rendering stalls the page), so keep sending one frame type until its text
+  // has been seen in a visible flag, then move to the next. Every text shown is collected.
   const seen = new Set();
   const visibleSeen = new Set();
-  const allSeen = () => Object.values(LITERALS).every((l) => [...visibleSeen].some((t) => t.includes(l)));
-  const until = Date.now() + WATCH_MS;
-  while (Date.now() < until && !allSeen()) {
-    await page.waitForTimeout(500);
-    const flags = page.locator('#ui .tele-flags .flag');
-    const n = await flags.count();
-    for (let k = 0; k < n; k++) {
-      const f = flags.nth(k);
-      const text = await f.textContent().catch(() => null);
-      if (text === null) continue;
-      seen.add(text);
-      if (await f.isVisible().catch(() => false)) visibleSeen.add(text);
+  const waited = {};
+  const literals = Object.entries(LITERALS);
+  let fault = null;
+  for (current = 0; current < FRAMES.length && !fault; current++) {
+    const literal = literals[current][1];
+    const start = Date.now();
+    const until = start + FRAME_MS;
+    while (Date.now() < until && ![...visibleSeen].some((t) => t.includes(literal))) {
+      await page.waitForTimeout(POLL_MS);
+      const shown = await page.evaluate(() => [...document.querySelectorAll('#ui .tele-flags .flag')].map((f) => {
+        const r = f.getBoundingClientRect();
+        return { text: f.textContent, visible: r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' };
+      }));
+      for (const { text, visible } of shown) {
+        seen.add(text);
+        if (visible) visibleSeen.add(text);
+      }
+      // A script that ran or an inserted feed element already fails the check: stop waiting.
+      fault = await page.evaluate(() => (window.__xss !== undefined || window.__feedNodes.length > 0 ? 'feed script ran or feed element inserted' : null));
+      if (fault) break;
     }
+    waited[literals[current][0]] = Date.now() - start;
   }
+  current = FRAMES.length;
 
   const state = await page.evaluate(() => ({
     client: window.rig.live.client.state,
@@ -136,13 +159,14 @@ try {
     xss: window.__xss ?? null,
     fromFeed: [...window.__feedNodes, ...[...document.querySelectorAll('#feedb, #ui [onerror], #ui [onload], #ui [ontoggle], #ui img, #ui svg, #ui details, #ui b')].map((e) => e.outerHTML.slice(0, 80))],
   }));
-  check('Mocked feed connected and frames reached the validator', state.client === 'open' && state.received >= FRAMES.length && sent >= FRAMES.length,
-    `client ${state.client}, frames sent ${sent}, received ${state.received}`);
+  check('Mocked feed connected and frames reached the validator', state.client === 'open' && state.received >= FRAMES.length && sentPer.every((n) => n > 0),
+    `client ${state.client}, frames sent ${sent} (per frame ${sentPer.join(', ')}), received ${state.received}`);
   check('No feed script ran', state.xss === null, `window.__xss = ${JSON.stringify(state.xss)}`);
   check('No element from the feed is in the page', state.fromFeed.length === 0, state.fromFeed.join(' | '));
   for (const [what, literal] of Object.entries(LITERALS)) {
     const hit = [...visibleSeen].find((t) => t.includes(literal));
-    check(`Feed text in a ${what} shows as literal characters in a visible flag`, hit, hit ?? `"${literal}" not seen; flags seen: ${[...seen].map((t) => t.slice(0, 60)).join(' | ') || 'none'}`);
+    const how = what in waited ? `within ${(waited[what] / 1000).toFixed(0)} s` : `(frame not sent: the check stopped early, ${fault})`;
+    check(`Feed text in a ${what} shows as literal characters in a visible flag`, hit, hit ? `${hit}  (seen ${how})` : `"${literal}" not seen ${how}; flags seen: ${[...seen].map((t) => t.slice(0, 60)).join(' | ') || 'none'}`);
   }
   const stale = await page.evaluate(() => { window.rig.live.validator.configure({ staleAfterMs: 4321 }); return window.rig.live.validator.config.staleAfterMs; });
   check('Console route rig.live.validator.configure({ staleAfterMs: 4321 }) still works', stale === 4321, `staleAfterMs ${stale}`);
