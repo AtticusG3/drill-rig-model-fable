@@ -1,0 +1,1 @@
+Source: https://github.com/DietrichGebert/ponytail (skills/ponytail) at commit 09c434a, MIT licence (see LICENSE). Unmodified.

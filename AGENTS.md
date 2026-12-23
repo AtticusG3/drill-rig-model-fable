@@ -19,7 +19,7 @@ covers the architecture, world layout, procedures and telemetry format.
 | Procedure and telemetry checks | `npm run check` | No browser needed |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
 | Build | `npm run build` | Output goes to `dist/` |
-| Docs lint | `python3 <skills>/kevyn-docs-standard/scripts/docs_lint.py .` | `<skills>` is your skills folder |
+| Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
 `check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
 or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
@@ -44,6 +44,8 @@ in the PR what you looked at.
 
 ## Documentation rule
 
+Follow the `kevyn-docs-standard` skill.
+
 1. Update the matching docs in the same PR as any behaviour, command or telemetry change.
 2. Update `Last reviewed` on every page you touch that has one.
 3. List new pages in [docs/README.md](docs/README.md).
@@ -59,6 +61,10 @@ in the PR what you looked at.
 - Say what you tested, what you did not, and what could break.
 
 ## Agent skills
+
+Skills live in [.agents/skills/](.agents/skills/README.md), which also sets out the workflow: grill,
+spec, tickets, triage, build test-first, review, PR. Don't edit vendored skills without recording it
+in that README.
 
 ### Issue tracker
 
