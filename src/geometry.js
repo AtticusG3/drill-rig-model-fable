@@ -393,10 +393,24 @@ export function makeRailing(points, { height = 1.1, postSpacing = 1.6, closed = 
 /* ------------------------------------------------------------------ */
 /*  Hose generator                                                    */
 /* ------------------------------------------------------------------ */
+const HOSE_RADIAL = 8;          // ring vertices per tube section (plus one seam duplicate)
+const HOSE_ARC_DIVISIONS = 200; // same arc length table size as THREE.Curve
+const _hoseVec = new THREE.Vector3();
+const _hoseNormal = new THREE.Vector3();
+const _hoseP = new THREE.Vector3();
+const _hoseT1 = new THREE.Vector3();
+const _hoseT2 = new THREE.Vector3();
+const _hoseMat = new THREE.Matrix4();
+
 /**
- * Flexible hose hanging between two endpoints, rebuilt on demand.
+ * Flexible hose hanging between two endpoints.
  * The curve is a cubic Bezier whose control points sag below the endpoints
  * by an amount that grows as the endpoints move closer (fixed hose length).
+ *
+ * The tube keeps one geometry for its whole life. When an end moves, the
+ * positions and normals are rewritten in place with the same sampling and
+ * frames as THREE.TubeGeometry, so the shape matches a rebuilt tube while
+ * nothing is allocated per update.
  */
 export class Hose {
   constructor(radius = 0.08, material = MATERIALS.hoseBlack, { segments = 40, hoseLength = 25, minSag = 1.5 } = {}) {
@@ -408,13 +422,153 @@ export class Hose {
     this.a = new THREE.Vector3();
     this.b = new THREE.Vector3();
     this.curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3());
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+
+    // fixed buffers: rings of HOSE_RADIAL + 1 vertices, segments + 1 rings
+    const ring = HOSE_RADIAL + 1;
+    const count = (segments + 1) * ring;
+    const uvs = new Float32Array(count * 2);
+    for (let i = 0; i <= segments; i++) {
+      for (let j = 0; j <= HOSE_RADIAL; j++) {
+        const k = (i * ring + j) * 2;
+        uvs[k] = i / segments;
+        uvs[k + 1] = j / HOSE_RADIAL;
+      }
+    }
+    const indices = [];
+    for (let j = 1; j <= segments; j++) {
+      for (let i = 1; i <= HOSE_RADIAL; i++) {
+        const ia = ring * (j - 1) + (i - 1);
+        const ib = ring * j + (i - 1);
+        const ic = ring * j + i;
+        const id = ring * (j - 1) + i;
+        indices.push(ia, ib, id, ib, ic, id);
+      }
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setIndex(indices);
+    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geom.getAttribute('position').setUsage(THREE.DynamicDrawUsage);
+    geom.getAttribute('normal').setUsage(THREE.DynamicDrawUsage);
+
+    // scratch space for the arc length table and the moving frames
+    this._arc = new Float64Array(HOSE_ARC_DIVISIONS + 1);
+    this._tangents = [];
+    this._normals = [];
+    this._binormals = [];
+    for (let i = 0; i <= segments; i++) {
+      this._tangents.push(new THREE.Vector3());
+      this._normals.push(new THREE.Vector3());
+      this._binormals.push(new THREE.Vector3());
+    }
+    this._sin = new Float64Array(ring);
+    this._cos = new Float64Array(ring);
+    for (let j = 0; j <= HOSE_RADIAL; j++) {
+      const v = j / HOSE_RADIAL * Math.PI * 2;
+      this._sin[j] = Math.sin(v);
+      this._cos[j] = -Math.cos(v);
+    }
+
+    this.mesh = new THREE.Mesh(geom, material);
     this.mesh.castShadow = true;
-    this.mesh.frustumCulled = false;
     this._dirty = true;
   }
 
-  /** Set endpoints (world space); geometry rebuilds only if they changed. */
+  /** Curve parameter t for arc length fraction u (same search as THREE.Curve.getUtoTmapping). */
+  _uToT(u) {
+    const arc = this._arc;
+    const il = arc.length;
+    const target = u * arc[il - 1];
+    let low = 0, high = il - 1, i = 0;
+    while (low <= high) {
+      i = Math.floor(low + (high - low) / 2);
+      const cmp = arc[i] - target;
+      if (cmp < 0) low = i + 1;
+      else if (cmp > 0) high = i - 1;
+      else { high = i; break; }
+    }
+    i = high;
+    if (arc[i] === target) return i / (il - 1);
+    const before = arc[i];
+    const segLen = arc[i + 1] - before;
+    return (i + (target - before) / segLen) / (il - 1);
+  }
+
+  /** Rewrite positions, normals and bounds from the current curve. */
+  _writeTube() {
+    const c = this.curve;
+    const n = this.segments;
+    const arc = this._arc;
+    // arc length table
+    c.getPoint(0, _hoseT1);
+    arc[0] = 0;
+    let sum = 0;
+    for (let p = 1; p <= HOSE_ARC_DIVISIONS; p++) {
+      c.getPoint(p / HOSE_ARC_DIVISIONS, _hoseT2);
+      sum += _hoseT2.distanceTo(_hoseT1);
+      arc[p] = sum;
+      _hoseT1.copy(_hoseT2);
+    }
+    // tangents (same finite difference as THREE.Curve.getTangent)
+    const T = this._tangents, N = this._normals, B = this._binormals;
+    for (let i = 0; i <= n; i++) {
+      const t = this._uToT(i / n);
+      let t1 = t - 0.0001, t2 = t + 0.0001;
+      if (t1 < 0) t1 = 0;
+      if (t2 > 1) t2 = 1;
+      c.getPoint(t1, _hoseT1);
+      c.getPoint(t2, _hoseT2);
+      T[i].copy(_hoseT2).sub(_hoseT1).normalize();
+    }
+    // parallel transport frames (same as THREE.Curve.computeFrenetFrames, open curve)
+    let min = Number.MAX_VALUE;
+    const tx = Math.abs(T[0].x), ty = Math.abs(T[0].y), tz = Math.abs(T[0].z);
+    if (tx <= min) { min = tx; _hoseNormal.set(1, 0, 0); }
+    if (ty <= min) { min = ty; _hoseNormal.set(0, 1, 0); }
+    if (tz <= min) _hoseNormal.set(0, 0, 1);
+    _hoseVec.crossVectors(T[0], _hoseNormal).normalize();
+    N[0].crossVectors(T[0], _hoseVec);
+    B[0].crossVectors(T[0], N[0]);
+    for (let i = 1; i <= n; i++) {
+      N[i].copy(N[i - 1]);
+      B[i].copy(B[i - 1]);
+      _hoseVec.crossVectors(T[i - 1], T[i]);
+      if (_hoseVec.length() > Number.EPSILON) {
+        _hoseVec.normalize();
+        const theta = Math.acos(THREE.MathUtils.clamp(T[i - 1].dot(T[i]), -1, 1));
+        N[i].applyMatrix4(_hoseMat.makeRotationAxis(_hoseVec, theta));
+      }
+      B[i].crossVectors(T[i], N[i]);
+    }
+    // rings
+    const geom = this.mesh.geometry;
+    const pos = geom.getAttribute('position');
+    const nor = geom.getAttribute('normal');
+    const pa = pos.array, na = nor.array;
+    const r = this.radius;
+    let k = 0;
+    for (let i = 0; i <= n; i++) {
+      c.getPoint(this._uToT(i / n), _hoseP);
+      const Ni = N[i], Bi = B[i];
+      for (let j = 0; j <= HOSE_RADIAL; j++) {
+        const s = this._sin[j], co = this._cos[j];
+        _hoseNormal.set(co * Ni.x + s * Bi.x, co * Ni.y + s * Bi.y, co * Ni.z + s * Bi.z).normalize();
+        na[k] = _hoseNormal.x; na[k + 1] = _hoseNormal.y; na[k + 2] = _hoseNormal.z;
+        pa[k] = _hoseP.x + r * _hoseNormal.x;
+        pa[k + 1] = _hoseP.y + r * _hoseNormal.y;
+        pa[k + 2] = _hoseP.z + r * _hoseNormal.z;
+        k += 3;
+      }
+    }
+    pos.needsUpdate = true;
+    nor.needsUpdate = true;
+    // bounds reuse their existing Box3 / Sphere after the first call
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+  }
+
+  /** Set endpoints (world space); the tube is rewritten in place only if they changed. */
   update(a, b) {
     if (!this._dirty && a.distanceToSquared(this.a) < 1e-8 && b.distanceToSquared(this.b) < 1e-8) return;
     this.a.copy(a);
@@ -427,9 +581,7 @@ export class Hose {
     // leave the goosenecks heading up/outward then hang down
     c.v1.set(a.x + (b.x - a.x) * 0.15, a.y - sag, a.z + (b.z - a.z) * 0.15);
     c.v2.set(b.x - (b.x - a.x) * 0.15, b.y - sag, b.z - (b.z - a.z) * 0.15);
-    const old = this.mesh.geometry;
-    this.mesh.geometry = new THREE.TubeGeometry(c, this.segments, this.radius, 8, false);
-    old.dispose();
+    this._writeTube();
     this._dirty = false;
   }
 
