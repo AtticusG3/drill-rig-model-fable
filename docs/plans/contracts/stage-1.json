@@ -2,15 +2,44 @@
   "stage": 1,
   "title": "Safe feed",
   "maxFixRounds": 3,
+  "scope": [
+    "Builds the 'Feed safety' section of spec 0001 only. Feed timing, units, pumps and rig rules are stage 2.",
+    "The feed keys stay blockDatum (block offset) and blockWeight, so existing feeds keep working.",
+    "An accepted setting stays until the feed changes it. Going back to defaults on a new connection is stage 2, with the rest of the connection reset.",
+    "Each item in an array frame is a message, so its config is checked under the same rules."
+  ],
   "criteria": [
-    { "id": "S1-01", "grader": "qa-tester", "text": "HTML in a feed unit, slips value or unknown key runs no script in the built page, and any of it that is shown appears as plain text" },
-    { "id": "S1-02", "grader": "code-reviewer", "text": "No interface code writes feed text as HTML" },
-    { "id": "S1-03", "grader": "qa-tester", "text": "A feed can set block offset from -15 to 15 m and block weight from 50 to 1000 kN, and both take effect" },
-    { "id": "S1-04", "grader": "qa-tester", "text": "Text, non-finite and out-of-range settings are refused and flagged, and the previous value stays" },
-    { "id": "S1-05", "grader": "qa-tester", "text": "Any other feed setting is ignored and flagged, and the developer console can still change it" },
-    { "id": "S1-06", "grader": "qa-tester", "text": "A check or browser test fails when each protection above is removed on a scratch copy" },
-    { "id": "S1-07", "grader": "qa-tester", "text": "A Playwright test covers S1-01 on the production build and is documented as a command to run by hand" },
-    { "id": "S1-08", "grader": "qa-tester", "text": "check, smoke and build pass, and the built page loads with no page errors" },
-    { "id": "S1-09", "grader": "code-reviewer", "text": "No High or Medium review findings, and no change outside this contract" }
+    { "id": "S1-01", "grader": "qa-tester", "text": "In the production build, a mocked feed sends HTML in a unit, a slips value, a channel value, a setting name and a setting value. No feed script runs, no element from the feed appears in the page, and flags that show feed text show it as literal characters" },
+    { "id": "S1-02", "grader": "code-reviewer", "text": "No code in src/ passes a string to innerHTML, outerHTML, insertAdjacentHTML, document.write, srcdoc, DOMParser or createContextualFragment, except clearing with an empty string" },
+    { "id": "S1-03", "grader": "qa-tester", "text": "npm run check shows that a block offset of -15, 0 or 15 m moves the shown block height by that amount, and that block weights of 50 and 1000 kN change the slips state inferred from the hookload" },
+    { "id": "S1-04", "grader": "qa-tester", "text": "npm run check shows that a block offset or block weight that is not a finite number, or is outside -15 to 15 m or 50 to 1000 kN, is refused with a flag naming the setting. The previous value stays, whether default or set earlier, and a valid setting in the same message still applies" },
+    { "id": "S1-05", "grader": "qa-tester", "text": "npm run check shows that any other feed setting, and any config object under data or values, is ignored with a flag and changes no behaviour. In the built page, rig.live.validator.configure({ staleAfterMs: 4321 }) still works" },
+    { "id": "S1-06", "grader": "qa-tester", "text": "On a scratch copy, each mutation listed in this contract, applied one at a time, makes its named check fail" },
+    { "id": "S1-07", "grader": "qa-tester", "text": "The S1-01 browser check is committed and documented as one command to run by hand against the production build. It fails on the application code at 7bf65e9 and passes on the graded commit" },
+    { "id": "S1-08", "grader": "qa-tester", "text": "check, smoke and build pass, the docs lint has no errors that are not already on main, and the built page has no uncaught page errors from load to the end of the S1-01 run" },
+    { "id": "S1-09", "grader": "code-reviewer", "text": "The README telemetry section gives the two feed settings, their limits and the numbers-only rule, says that refused and ignored settings are flagged, and keeps the console route" },
+    { "id": "S1-10", "grader": "code-reviewer", "text": "No High or Medium review findings, and no change outside this contract" }
+  ],
+  "inputs": {
+    "S1-01": [
+      "{\"blockHeight\":10,\"units\":{\"blockHeight\":\"<img src=x onerror='window.__xss=1'>\"}}",
+      "{\"blockHeight\":10,\"slips\":\"<svg onload=__xss=2>\"}",
+      "{\"blockHeight\":\"<b id=feedb>x</b>\"}",
+      "{\"config\":{\"<img src=x onerror=__xss=3>\":1}}",
+      "{\"config\":{\"blockWeight\":\"<details open ontoggle=__xss=4>\"}}"
+    ],
+    "S1-03": "Block height 16 with offsets -15, 0 and 15 shows 1, 16 and 31 m. With no slips signal, weight 50 and hookload 250 infers slips out, and weight 1000 and hookload 900 infers slips set.",
+    "S1-04": "Values \"3\", \"x\", null, true, [5], {} and raw 1e999 for both settings, 15.01 and -15.01 for blockDatum, 49.9 and 1000.1 for blockWeight. Send each with defaults, then after a good value. Mixed message: {\"config\":{\"blockDatum\":2,\"blockWeight\":\"x\"}}.",
+    "S1-05": "Raw JSON configs {\"staleAfterMs\":1e12}, {\"spikeConfirm\":1}, {\"flagHoldMs\":0}, {\"__proto__\":{\"blockWeight\":5000}}, {\"foo\":1}, and {\"data\":{\"config\":{\"blockDatum\":5}}} and the same under values."
+  },
+  "mutations": [
+    { "id": "M1", "change": "Panel text is written as HTML again", "caughtBy": "browser check" },
+    { "id": "M2", "change": "Block offset limits removed", "caughtBy": "npm run check" },
+    { "id": "M3", "change": "Block weight limits removed", "caughtBy": "npm run check" },
+    { "id": "M4", "change": "Numeric text is accepted as a setting", "caughtBy": "npm run check" },
+    { "id": "M5", "change": "Other feed settings are applied", "caughtBy": "npm run check" },
+    { "id": "M6", "change": "Refused settings raise no flag", "caughtBy": "npm run check" },
+    { "id": "M7", "change": "Ignored settings raise no flag", "caughtBy": "npm run check" },
+    { "id": "M8", "change": "A refused setting resets or replaces the previous value", "caughtBy": "npm run check" }
   ]
 }
