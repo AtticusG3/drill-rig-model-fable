@@ -72,7 +72,7 @@
         "callsShadowsOff": 595
       }
     },
-    "startUpCheckDetails": "18 of 18 pass. Truck route minimum clearance: water 1.875 m at (36.212, -6.912), fuel 1.572 m at (-48.216, 7.675). collectBoxes over the obstacle roots returns 4160 boxes.",
+    "startUpCheckDetails": "18 of 18 pass. Truck route minimum clearance: water 1.875 m at (36.212, -6.912), fuel 1.572 m at (-48.216, 7.675). collectBoxes over the obstacle roots returns 4160 boxes in the smoke scene and 4161 in the built page, which adds the Deadline beam.",
     "lowSun": "At 17:24 the sun is 8.15 degrees up. The crown top is 50.43 m high, so the mast shadow runs about 352 m from the well, toward +X. Today's shadow camera (85 m half width, near 10, far 320, light 160 m from its target) ends 161 m along that line. The tip is outside the low-overview frame."
   },
   "criteria": [
@@ -99,7 +99,7 @@
     {
       "id": "S4-05",
       "grader": "qa-tester",
-      "text": "Running inputs.S4-05 on main and on the branch, every part listed there changes position, rotation, scale or visibility on the branch at the same sample steps as on main, with world positions within 1 mm of main's, and no part that is still on main moves on the branch. The bracing, drill string, mud system, equipment labels, wireframe, shadows, and traffic and livestock controls in the panel give the results in inputs.S4-05"
+      "text": "Running inputs.S4-05 on main and on the branch, every part listed there changes position, rotation, scale or visibility on the branch at the same sample steps as on main, with world positions within 1 mm of main's, and no part that is still on main moves on the branch. For RotaryHose and ServiceLoop only, the points along the hose are judged this way instead: the curve's control points are within 1 mm of main's and every ring centre is within 1 mm of that curve, because main spaces its rings from an out of date length table (owner approved this change after coding started). The bracing, drill string, mud system, equipment labels, wireframe, shadows, and traffic and livestock controls in the panel give the results in inputs.S4-05"
     },
     {
       "id": "S4-06",
@@ -124,7 +124,7 @@
     {
       "id": "S4-10",
       "grader": "qa-tester",
-      "text": "check, smoke, build and check:browser pass. The start-up checks all pass in smoke and in the built page with none removed or loosened, and the detail text of every start-up check is identical to main's, including both truck route clearances and positions, and collectBoxes over the obstacle roots still describes every fixed part (4160 boxes on main, or the same boxes within 0.01 m). The docs lint has no errors that are not already on main, and the built page has no uncaught page errors from load to the end of every S4 browser run"
+      "text": "check, smoke, build and check:browser pass. The start-up checks all pass in smoke and in the built page with none removed or loosened, and the detail text of every start-up check is identical to main's, including both truck route clearances and positions, and collectBoxes over the obstacle roots still describes every fixed part (the same boxes as main within 0.01 m: 4161 in the built page, 4160 in the smoke scene). The docs lint has no errors that are not already on main, and the built page has no uncaught page errors from load to the end of every S4 browser run"
     },
     {
       "id": "S4-11",
@@ -182,7 +182,7 @@
     {
       "id": "M3",
       "change": "One material group is left out of a merged mesh, for example the safetyRed parts of the tool storage (src/rig/auxiliary.js around line 114)",
-      "caughtBy": "S4-13 picture comparison and S4-02 triangle count"
+      "caughtBy": "S4-13 picture comparison"
     },
     {
       "id": "M4",
