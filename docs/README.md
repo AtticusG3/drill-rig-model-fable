@@ -11,6 +11,7 @@
 | [Domain docs](agents/domain.md) | Where terms and decisions are recorded |
 | [Glossary](../GLOSSARY.md) | Agreed project terms |
 | [Grill: feed hardening](grill/2026-12-23-feed-hardening.md) | Decisions from the design interview on 2026-12-23 |
+| [Spec 0001: feed hardening](specs/0001-feed-hardening.md) | Feed safety, shared rig rules, page fixes and their tests |
 
 The images in this folder are the screenshots used by the project README.
 
@@ -25,5 +26,6 @@ The images in this folder are the screenshots used by the project README.
 - [Domain docs](agents/domain.md)
 - [Grill: feed hardening (2026-12-23)](grill/2026-12-23-feed-hardening.md)
 - [Issue tracker](agents/issue-tracker.md)
+- [Spec 0001: feed hardening](specs/0001-feed-hardening.md)
 - [Triage labels](agents/triage-labels.md)
 <!-- backlinks:end -->

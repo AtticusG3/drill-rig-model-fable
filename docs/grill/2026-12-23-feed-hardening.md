@@ -33,6 +33,10 @@ The owner accepted every recommended answer.
 | Q13 | Does phone quality recover after a slow patch? | Yes, one step at a time after a steady spell. Time away from the tab does not count as slow | Settled |
 | Q14 | Do distant plants and rocks cast shadows? | No. Re-measure and correct the README. Merging static parts goes in the restructure spec | Settled |
 
+## Outcome
+
+The owner confirmed the full picture and the test plan on 2026-12-23. They are written up in [spec 0001](../specs/0001-feed-hardening.md).
+
 ## See also
 
 - [Glossary](../../GLOSSARY.md): terms settled in this interview.
@@ -41,4 +45,5 @@ The owner accepted every recommended answer.
 
 <!-- backlinks:start -->
 - [Docs home](../README.md)
+- [Spec 0001: feed hardening](../specs/0001-feed-hardening.md)
 <!-- backlinks:end -->

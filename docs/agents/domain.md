@@ -12,7 +12,7 @@ This is a single-context repo.
 | `docs/adr/` | Decisions that are hard to reverse and came from a real trade-off |
 | `docs/specs/` | Specs, also published as Gitea issues |
 
-`GLOSSARY.md` exists. Create the other two when there is a decision or spec to record.
+`GLOSSARY.md` and `docs/specs/` exist. Create `docs/adr/` when there is a decision to record.
 For terms the glossary does not cover, use the equipment names and coordinates in the project README.
 
 ## See also
