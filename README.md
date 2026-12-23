@@ -32,6 +32,7 @@ npm run preview    # serve the production bundle
 npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 checks
+npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 ```
 
 Requires Node 18+ and a WebGL2 browser. Built against three r170 and Vite 6.
@@ -208,8 +209,20 @@ Try it without a rig: `npm run telemetry` serves a simulated rig on `ws://localh
 
 Only `blockHeight` is needed to move the model; everything else is optional. Units default to the
 internal ones; send `"unitSystem": "imperial"` or `"units": { "blockHeight": "ft" }` to convert.
-`{"config": {"blockDatum": 1.2, "blockWeight": 310}}` re-zeros the block height and sets the
-empty-hook weight (kN) used to infer slips.
+
+**Feed settings.** A feed may send two settings in a top-level `config` object, for example
+`{"config": {"blockDatum": 1.2, "blockWeight": 310}}`:
+
+| Setting | Meaning | Allowed values | Default |
+|---|---|---|---|
+| `blockDatum` | Block offset: metres added to the reported block height, to re-zero it | -15 to 15 m | 0 |
+| `blockWeight` | Empty-hook weight (travelling block and top drive), used to infer slips | 50 to 1000 kN | 250 |
+
+Both must be finite JSON numbers. Text such as `"3"`, `null`, `true`, lists and objects are refused.
+A refused setting is flagged with its name and the previous value stays, whether that is the
+default or a value the feed set earlier. A valid setting in the same message still applies. An
+accepted setting stays until the feed changes it. Any other setting, and any `config` object under
+`data` or `values`, is ignored and flagged.
 
 **Out-of-spec data.** Nothing invalid reaches the model; every case below is flagged in the panel
 with the channel, the value and what was done about it.
@@ -238,7 +251,14 @@ down past a tall stump means that stand was racked back; a string picked up with
 operation line shows the detected rig state (drilling, sliding, connection, tripping,
 circulating). Leaving Live mode hands the rig back to the built-in procedures at a safe state.
 
-`rig.live.validator.configure({...})` in the browser console changes limits such as `staleAfterMs`.
+`rig.live.validator.configure({...})` in the browser console changes any limit, such as
+`staleAfterMs`. That route is for developers; a feed cannot use it.
+
+**Browser check.** `npm run check:browser` builds the site, opens `dist/` in headless Chromium and
+feeds it HTML through a mocked WebSocket. It passes when no feed script runs, no feed element enters
+the page and the flags show the feed text as plain characters. Run it by hand before merging feed or
+panel changes; CI does not run it. It needs a Chromium build: set `CHROMIUM_PATH` to a Chromium or
+`chrome-headless-shell` binary, or install one with `npx playwright-core install chromium-headless-shell`.
 
 ## 10. Known limitations
 
