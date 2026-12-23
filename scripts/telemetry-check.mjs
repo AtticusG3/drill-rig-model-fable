@@ -81,6 +81,85 @@ const T0 = 1.7e12;      // epoch ms base for message timestamps
   check('Unreadable slips status holds the last state', s.slips === true && hasFlag(s, 'slips.invalid'));
 }
 
+/* ---------------- feed settings (feed safety) ---------------- */
+// Shown block height and slips inferred from hookload after the given raw config frames.
+const afterConfig = (frames, hookload = 500) => {
+  const v = new TelemetryValidator();
+  let t = 0;
+  for (const f of frames) { t += 100; v.ingest(f, t); }
+  t += 100;
+  v.ingest({ ts: T0 + t, blockHeight: 16, hookload, rpm: 0 }, t);
+  return { v, s: v.snapshot(t + 1) };
+};
+const flagText = (snap, code) => snap.flags.find((f) => f.code === code)?.text ?? '';
+{
+  const shown = [-15, 0, 15].map((d) => afterConfig([`{"config":{"blockDatum":${d}}}`]).s.channels.blockHeight.value);
+  check('Feed block offset -15, 0 and 15 m moves block height 16 to 1, 16 and 31 m', near(shown[0], 1) && near(shown[1], 16) && near(shown[2], 31), `shown ${shown.join(', ')} m`);
+  const light = afterConfig(['{"config":{"blockWeight":50}}'], 250).s;
+  const heavy = afterConfig(['{"config":{"blockWeight":1000}}'], 900).s;
+  const lightDefault = afterConfig([], 250).s;
+  const heavyDefault = afterConfig([], 900).s;
+  check('Feed block weight 50 and 1000 kN change the slips state inferred from hookload',
+    light.slipsSource === 'inferred' && light.slips === false && heavy.slipsSource === 'inferred' && heavy.slips === true && lightDefault.slips === true && heavyDefault.slips === false,
+    `weight 50, hookload 250: ${light.slips ? 'SET' : 'out'}; weight 1000, hookload 900: ${heavy.slips ? 'SET' : 'out'} (default weight: ${lightDefault.slips ? 'SET' : 'out'}, ${heavyDefault.slips ? 'SET' : 'out'})`);
+}
+{
+  const common = ['"3"', '"x"', 'null', 'true', '[5]', '{}', '1e999'];
+  const bad = { blockDatum: [...common, '15.01', '-15.01'], blockWeight: [...common, '49.9', '1000.1'] };
+  const good = { blockDatum: 7, blockWeight: 600 };
+  const fails = [];
+  let cases = 0;
+  for (const [key, values] of Object.entries(bad)) {
+    for (const raw of values) {
+      for (const start of [null, good[key]]) {
+        cases++;
+        const frames = start === null ? [] : [`{"config":{"${key}":${start}}}`];
+        frames.push(`{"config":{"${key}":${raw}}}`);
+        // hookload 500 reads slips out with the default 250 kN weight and SET with 600 kN
+        const { v, s } = afterConfig(frames, 500);
+        const expect = start ?? (key === 'blockDatum' ? 0 : 250);
+        const kept = key === 'blockDatum' ? near(s.channels.blockHeight.value, 16 + expect) : s.slipsSource === 'inferred' && s.slips === (expect === 600);
+        const flagged = flagText(s, `config.${key}`).includes(key);
+        if (!kept || !flagged) fails.push(`${key}=${raw} after ${start ?? 'default'}: ${kept ? '' : `not kept (config ${JSON.stringify(v.config[key])}) `}${flagged ? '' : 'no flag'}`);
+      }
+    }
+  }
+  check('Invalid or out-of-range block offset and weight are refused, flagged by name, previous value kept', fails.length === 0, fails.slice(0, 6).join('; ') || `${cases} cases`);
+  const { v, s } = afterConfig(['{"config":{"blockDatum":2,"blockWeight":"x"}}'], 500);
+  check('A valid setting in the same message still applies when the other is refused', near(s.channels.blockHeight.value, 18) && s.slips === false && flagText(s, 'config.blockWeight').includes('blockWeight'),
+    `block ${s.channels.blockHeight.value} m, blockWeight ${JSON.stringify(v.config.blockWeight)}`);
+}
+{
+  const fails = [];
+  const ignored = (frame, test, flagCode = 'config.ignored') => {
+    const { v, s } = afterConfig([frame], 500);
+    const why = test(v, s);
+    if (why) fails.push(`${frame}: ${why}`);
+    if (!hasFlag(s, flagCode)) fails.push(`${frame}: no ${flagCode} flag`);
+  };
+  ignored('{"config":{"staleAfterMs":1e12}}', (v) => (v.snapshot(4000).link !== 'stale' ? 'link not stale after 4 s' : ''));
+  ignored('{"config":{"spikeConfirm":1}}', (v) => {
+    v.ingest({ ts: T0 + 500, blockHeight: 30 }, 500);
+    return v.snapshot(501).channels.blockHeight.value !== 16 ? 'single spike accepted' : '';
+  });
+  ignored('{"config":{"flagHoldMs":0}}', (v, s) => (s.flags.length === 0 ? 'flags no longer shown' : ''));
+  ignored('{"config":{"__proto__":{"blockWeight":5000}}}', (v, s) => (v.config.blockWeight !== 250 || s.slips !== false || Object.getPrototypeOf(v.config) !== Object.prototype || {}.blockWeight !== undefined ? 'block weight or prototype changed' : ''));
+  ignored('{"config":{"foo":1}}', (v) => ('foo' in v.config ? 'foo stored in config' : ''));
+  for (const k of ['data', 'values']) {
+    ignored(`{"${k}":{"config":{"blockDatum":5}}}`, (v, s) => (!near(s.channels.blockHeight.value, 16) ? 'nested block offset applied' : ''), 'config.nested');
+  }
+  // a feed sending endless different setting names must not grow the flag list
+  const v = new TelemetryValidator();
+  for (let i = 0; i < 500; i++) v.ingest(`{"config":{"name${i}":1}}`, i);
+  const longest = Math.max(0, ...[...v.flags.values()].map((f) => f.text.length));
+  if (v.flags.size > 3 || longest > 200) fails.push(`500 names: ${v.flags.size} flags, longest ${longest} chars`);
+  check('Other feed settings and config under data or values are ignored with a flag and change nothing', fails.length === 0, fails.slice(0, 6).join('; '));
+  const c = new TelemetryValidator();
+  c.configure({ staleAfterMs: 4321, spikeConfirm: 5 });
+  c.ingest({ ts: T0, blockHeight: 10 }, 0);
+  check('Console configure() still sets any limit', c.config.staleAfterMs === 4321 && c.config.spikeConfirm === 5 && c.snapshot(4000).link === 'live' && c.snapshot(4400).link === 'stale');
+}
+
 /* ---------------- live driver mirroring a simulated rig ---------------- */
 function mirror({ program, seconds, hz = 5, imperial = false, faults = null, until }) {
   const feed = new RigFeed({ program });

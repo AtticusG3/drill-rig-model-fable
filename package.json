@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "node scripts/check.mjs && node scripts/telemetry-check.mjs",
+    "check:browser": "vite build && node scripts/feed-browser-check.mjs",
     "telemetry": "node scripts/telemetry-sim.mjs",
     "smoke": "node scripts/site-smoke.mjs"
   },
@@ -16,6 +17,7 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "vite": "^6.0.0"
   }
 }
