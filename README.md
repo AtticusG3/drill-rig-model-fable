@@ -35,7 +35,7 @@ npm run smoke      # headless build of the whole site, 12 simulated minutes of s
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 ```
 
-Requires Node 18+ and a WebGL2 browser. Built against three r170 and Vite 6.
+Requires Node 18+ (Node 20+ for `check:browser`) and a WebGL2 browser. Built against three r170 and Vite 6.
 
 ## 2. Architecture
 

@@ -19,6 +19,7 @@ covers the architecture, world layout, procedures and telemetry format.
 | Procedure and telemetry checks | `npm run check` | No browser needed |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
 | Build | `npm run build` | Output goes to `dist/` |
+| Feed safety browser check | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9 |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
 `check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
