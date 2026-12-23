@@ -66,6 +66,12 @@ Skills live in [.agents/skills/](.agents/skills/README.md), which also sets out 
 spec, tickets, triage, build test-first, review, PR. Don't edit vendored skills without recording it
 in that README.
 
+### Staged work
+
+The improvement plan is [docs/plans/0001-six-stage-improvement.md](docs/plans/0001-six-stage-improvement.md).
+Run a stage with the `stage-loop` skill once the owner has approved it. Builders never grade their
+own work.
+
 ### Issue tracker
 
 Issues live in Gitea. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).

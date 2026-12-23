@@ -4,7 +4,7 @@
 
 > **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-23 · **Owner:** @kevyn
 
-**Status: proposed.** The owner asked for six stages, the loop and five helper roles. The choice of stages and the extra builder role still need the owner's OK. No stage starts without it.
+**Status: approved.** The owner approved the six stages, their order and the extra builder role on 2026-12-23, and gave the go-ahead for stage 1. Each later stage needs its own go-ahead.
 
 The stages take the simulator from safe, to correct, to good looking. Each stage is one PR and must clear its pass gate before the next one starts.
 
@@ -29,7 +29,7 @@ The [stage-loop skill](../../.agents/skills/stage-loop/SKILL.md) has the full st
 | Role | Job | Writes app code |
 |---|---|---|
 | Orchestrator | Plans, hands out work, runs the gate | No |
-| [Builder](../../.agents/agents/builder.md) (proposed extra) | Simulation, telemetry and interface | Yes |
+| [Builder](../../.agents/agents/builder.md) | Simulation, telemetry and interface | Yes |
 | [Shader engineer](../../.agents/agents/shader-engineer.md) | Shaders, materials, light, draw calls | Yes |
 | [Animator](../../.agents/agents/animator.md) | Rig motion, timing and camera | Yes |
 | [QA tester](../../.agents/agents/qa-tester.md) | Commands and Playwright tests | No |
@@ -78,5 +78,6 @@ The role files are written for this repo, not copied.
 ## Linked from
 
 <!-- backlinks:start -->
+- [AGENTS.md](../../AGENTS.md)
 - [Docs home](../README.md)
 <!-- backlinks:end -->
