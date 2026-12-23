@@ -32,7 +32,7 @@ in the PR what you looked at.
 - Keep `src/sim/` free of meshes and browser APIs. The checks run it in Node.
 - Don't weaken a check to make a change pass. If a rule is wrong, explain why in the PR.
 - Telemetry goes through `src/telemetry/validator.js` before it reaches the model.
-- Generate geometry in code. Don't add external model assets.
+- Generate geometry in code. Don't add external model assets. CC0 photo-scanned textures are allowed within the budgets in `docs/specs/0002-photoreal-picture.md`; record each one's source and licence.
 
 ## Boundaries
 

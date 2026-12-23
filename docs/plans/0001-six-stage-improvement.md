@@ -6,7 +6,9 @@
 
 **Status: approved.** The owner approved the six stages, their order and the extra builder role on 2026-12-23, and gave the go-ahead for stage 1. Each later stage needs its own go-ahead.
 
-The stages take the simulator from safe, to correct, to good looking. Each stage is one PR and must clear its pass gate before the next one starts.
+**Order changed on 2026-12-23.** Stage 1 is merged. The owner moved the visual work forward and set photorealism as the target. The stages now run 1, 4, 5, 6, 2, 3. They keep their numbers so contracts and results still match.
+
+Each stage is one PR and must clear its pass gate before the next one starts.
 
 ## The loop
 
@@ -51,7 +53,7 @@ Every gate also needs `check`, `smoke` and `build` to pass, no page errors, and 
 | 5. Better picture | Ground and pad edge, wear, contact shadows, light | Shader engineer | Art director scores 4 or more on each named area, within the stage 4 budget |
 | 6. Better motion | Starts and stops, pipe handling, camera moves, full regression | Animator | Rig rules hold at every step and speed, and earlier gates still pass |
 
-Stages 1 to 3 build [spec 0001](../specs/0001-feed-hardening.md), except its distant shadow work, which is in stage 4. The rest of stage 4, and stages 5 and 6, each need a short spec agreed with the owner first.
+Stages 1 to 3 build [spec 0001](../specs/0001-feed-hardening.md), except its distant shadow work, which is in stage 4. The rest of stage 4, and stages 5 and 6, build [spec 0002](../specs/0002-photoreal-picture.md), which the owner approved on 2026-12-23 along with the start of stage 4.
 
 Stage 1 has a [draft contract](contracts/stage-1.json). The other contracts are written at the start of their stages.
 
@@ -74,10 +76,12 @@ The role files are written for this repo, not copied.
 ## See also
 
 - [Spec 0001: feed hardening](../specs/0001-feed-hardening.md): the behaviour stages 1 to 3 build.
+- [Spec 0002: photoreal picture](../specs/0002-photoreal-picture.md): the picture and motion stages 4 to 6 build.
 
 ## Linked from
 
 <!-- backlinks:start -->
 - [AGENTS.md](../../AGENTS.md)
 - [Docs home](../README.md)
+- [Spec 0002: photoreal picture](../specs/0002-photoreal-picture.md)
 <!-- backlinks:end -->
