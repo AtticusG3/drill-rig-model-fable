@@ -22,13 +22,24 @@ function outsideMastFace(p, sx) {
 
 const _ib = new THREE.Box3();
 const _im = new THREE.Matrix4();
-/** World-space bounding boxes of every mesh (and every instance of instanced meshes) under the given roots. */
+/**
+ * World-space bounding boxes of every mesh (and every instance of instanced meshes) under the given roots.
+ * A mesh merged from static parts (src/merge.js) gives the box of each part it was made from.
+ */
 export function collectBoxes(roots) {
   const boxes = [];
   for (const root of roots) {
     root.updateMatrixWorld(true);
     root.traverse((o) => {
       if (!o.isMesh || !o.geometry) return;
+      const parts = o.userData.mergedParts;
+      if (parts) {
+        for (let i = 0; i < parts.boxes.length; i++) {
+          _im.fromArray(parts.matrices, i * 16).premultiply(o.matrixWorld);
+          boxes.push(_ib.copy(parts.boxes[i]).applyMatrix4(_im).clone());
+        }
+        return;
+      }
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       if (!o.geometry.boundingBox || o.geometry.boundingBox.isEmpty()) return;
       if (o.isInstancedMesh) {

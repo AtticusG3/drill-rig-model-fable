@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { MATERIALS } from './materials.js';
+import { markShared } from './merge.js';
 
 /* ------------------------------------------------------------------ */
 /*  Shared unit geometries                                            */
 /*  Every structural member is a scaled/rotated copy of one of these, */
 /*  so hundreds of beams share two GPU buffers.                       */
 /* ------------------------------------------------------------------ */
-export const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 10, 1);   // radius 1, height 1 along +Y, centred
-export const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-const UNIT_SPHERE = new THREE.SphereGeometry(1, 10, 8);
+export const UNIT_CYL = markShared(new THREE.CylinderGeometry(1, 1, 1, 10, 1));   // radius 1, height 1 along +Y, centred
+export const UNIT_BOX = markShared(new THREE.BoxGeometry(1, 1, 1));
+const UNIT_SPHERE = markShared(new THREE.SphereGeometry(1, 10, 8));
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
@@ -204,7 +205,7 @@ export function makePipeSection(length, od, tjOD, { jointSpacing = 9.5, tjLength
 const _tubularGeomCache = new Map();
 function cachedCyl(r, h, seg) {
   const key = `${r.toFixed(4)}|${h.toFixed(4)}|${seg}`;
-  if (!_tubularGeomCache.has(key)) _tubularGeomCache.set(key, new THREE.CylinderGeometry(r, r, h, seg));
+  if (!_tubularGeomCache.has(key)) _tubularGeomCache.set(key, markShared(new THREE.CylinderGeometry(r, r, h, seg)));
   return _tubularGeomCache.get(key);
 }
 
