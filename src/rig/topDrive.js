@@ -3,6 +3,7 @@ import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylZ, beamBetween, updateBeam, Hose, v3 } from '../geometry.js';
 import { elevatorPoint } from '../sim/rigState.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Hoisting assembly: integrated travelling block-hook + top drive. The group
@@ -230,5 +231,10 @@ export function buildHoistingAssembly(mast) {
   };
 
   api.update(20, 0, 0, 0, null);
+  // Rigid parts merge inside each moving group (quill, top drive, block, elevator). The
+  // sheaves, links, elevator gate, line runs and service loop move on their own.
+  // The body and block are measured by the start-up checks, so they keep their own parts.
+  mergeStatic(group, { owners: [rotating, body, block], keep: blockSheaves });
+  mergeStatic(linkGroup, { owners: [elevator], keep: [...links, gate] });
   return api;
 }

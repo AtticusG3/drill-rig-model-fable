@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, makePipeRun, makeSkid, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * BOP stack beneath the drill floor, coaxial with the wellbore:
@@ -80,6 +81,8 @@ export function buildWellControl() {
   group.add(chokeSkid);
   const kill = makePipeRun([v3(-0.6, 1.35, 0), v3(-3.3, 1.35, 0), v3(-3.3, 0.7, -3.0), v3(-6.5, 0.7, -8.0)], 0.1, MATERIALS.bopDark);
   group.add(kill);
+
+  mergeStatic(group);
 
   return {
     group,

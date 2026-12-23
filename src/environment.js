@@ -4,6 +4,7 @@ import { LAYOUT } from './layout.js';
 import { box, cyl, BeamBatch, v3 } from './geometry.js';
 import { mulberry32, terrainHeight, patchNoise, roadCenterX, nearRoad, insidePad, GATE_X, GATE_Z, ROAD_END_Z, WIND } from './site/terrain.js';
 import { makeSign } from './site/signs.js';
+import { mergeStatic } from './merge.js';
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -681,6 +682,8 @@ export function buildEnvironment() {
   }
 
   const wheel = buildWindmill(g);
+  // the windmill wheel turns; plants and rocks are named instanced meshes and stay as they are
+  mergeStatic(g, { keep: [wheel] });
 
   function update(dt, t) {
     skyMat.uniforms.time.value = t;

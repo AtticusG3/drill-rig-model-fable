@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylZ, BeamBatch, addTrussBay, ringNodes, makeStairs, makeRailing, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /** Shipping-container style building with corrugation ribs, doors and optional stacks/vents. */
 function container(length, width, height, material, { ribs = true } = {}) {
@@ -195,6 +196,8 @@ export function buildAuxiliary() {
   // small water tank near the mud tanks
   group.add(cyl(2.0, 2.0, 3.0, MATERIALS.containerWhite, 32, 14, 1.5, -34));
   group.add(cyl(2.1, 2.0, 0.3, MATERIALS.containerWhite, 32, 14, 3.1, -34));
+
+  mergeStatic(group);
 
   return { group, gens, towers, fence };
 }
