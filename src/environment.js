@@ -116,6 +116,7 @@ export function makeSkyEnvScene() {
 const ROAD_VISUAL_WIDTH = 13;   // 9 m running surface + soft shoulders that fade into the earth
 
 function makeRoadTexture() {
+  const rnd = mulberry32(2106);
   const w = 256;
   const h = 256;
   const c = document.createElement('canvas');
@@ -141,8 +142,8 @@ function makeRoadTexture() {
     ctx.fillRect(w * 0.2, y + (y % 16 ? 1 : 0), w * 0.6, 3);
   }
   for (let i = 0; i < 1400; i++) {
-    ctx.fillStyle = Math.random() < 0.5 ? 'rgba(60,32,20,0.35)' : 'rgba(230,200,170,0.3)';
-    ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(60,32,20,0.35)' : 'rgba(230,200,170,0.3)';
+    ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2);
   }
   // soft shoulders: alpha ramps to zero at both edges
   const img = ctx.getImageData(0, 0, w, h);
@@ -264,6 +265,7 @@ function buildRoad(g) {
 
 /** Fan of dry grass blades on a transparent background (alpha-tested tuft card). */
 function makeTuftTexture() {
+  const rnd = mulberry32(2107);
   const w = 128;
   const h = 128;
   const c = document.createElement('canvas');
@@ -273,12 +275,12 @@ function makeTuftTexture() {
   ctx.clearRect(0, 0, w, h);
   ctx.lineCap = 'round';
   for (let i = 0; i < 46; i++) {
-    const x0 = w * (0.3 + Math.random() * 0.4);
-    const lean = (Math.random() - 0.5) * 1.5;
-    const len = h * (0.45 + Math.random() * 0.5);
-    const shade = 150 + Math.floor(Math.random() * 90);
+    const x0 = w * (0.3 + rnd() * 0.4);
+    const lean = (rnd() - 0.5) * 1.5;
+    const len = h * (0.45 + rnd() * 0.5);
+    const shade = 150 + Math.floor(rnd() * 90);
     ctx.strokeStyle = `rgb(${shade + 10},${shade},${Math.floor(shade * 0.72)})`;
-    ctx.lineWidth = 2 + Math.random() * 2.5;
+    ctx.lineWidth = 2 + rnd() * 2.5;
     ctx.beginPath();
     ctx.moveTo(x0, h);
     ctx.quadraticCurveTo(x0 + lean * len * 0.25, h - len * 0.6, x0 + lean * len * 0.6, h - len);
@@ -405,7 +407,7 @@ export function buildEnvironment() {
   groundGeom.computeVertexNormals();
   const earthMat = registerMaterial(new THREE.MeshStandardMaterial({
     map: MATERIALS.earth.map, roughness: 1, metalness: 0, vertexColors: true,
-    bumpMap: makeNoiseTexture({ base: '#808080', variation: 120, repeat: 90 }), bumpScale: 0.5,
+    bumpMap: makeNoiseTexture({ base: '#808080', variation: 120, repeat: 90, seed: 2105 }), bumpScale: 0.5,
   }));
   const ground = new THREE.Mesh(groundGeom, earthMat);
   ground.receiveShadow = true;
