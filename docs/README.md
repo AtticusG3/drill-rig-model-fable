@@ -14,6 +14,7 @@
 | [Spec 0001: feed hardening](specs/0001-feed-hardening.md) | Feed safety, shared rig rules, page fixes and their tests |
 | [Spec 0002: photoreal picture](specs/0002-photoreal-picture.md) | Visual target, pass criteria and budgets for stages 4 to 6 |
 | [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md) | Crew, incidents and their consequences, environment and calendar easter eggs |
+| [Spec 0004: drilling accuracy](specs/0004-drilling-accuracy.md) | Procedures, depth, racking side and equipment for stage 7 |
 | [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md) | Stages, roles and pass gates |
 
 The images in this folder are the screenshots used by the project README.

@@ -4,7 +4,7 @@
 
 > **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
 
-**Status: draft.** The owner set the direction on 2026-12-24. Crew positions and the response to each incident wait for the drilling operations review. No code is written yet.
+**Status: draft.** The owner set the direction on 2026-12-24. Crew positions and the response to each incident wait for stage 7 in [spec 0004](0004-drilling-accuracy.md), which moves equipment and the racking side. No code is written yet.
 
 ## Owner's direction
 
@@ -71,7 +71,7 @@ The scene tells the story by itself. An optional caption can name the unsafe act
 
 - Dust, wind and heat haze build through the day. A dry storm may pass on the horizon with no effect on the rig.
 - Wildlife stays off the pad: cattle, horses, kites, kangaroos at dusk, and an emu that follows the fence.
-- Mud, cuttings and exhaust show only where a working rig has them. The operations review sets those places.
+- Mud, cuttings and exhaust show only where a working rig has them. Stage 7 settles the equipment those places depend on.
 - Litter is rare. A leasehand picks it up.
 
 ## Calendar easter eggs
@@ -115,16 +115,21 @@ The panel gets separate switches for incidents and easter eggs, and one for capt
 
 ## Still to settle
 
-- Crew positions, red zones and emergency steps, from the operations review.
-- A person qualified in drilling must confirm the procedures and incident responses before training use.
+- Crew positions, red zones and emergency steps, once stage 7 has moved the equipment.
+
+Training sign-off is handled separately and is not part of this build stage.
 
 ## See also
 
 - [Spec 0002: photoreal picture](0002-photoreal-picture.md): look, budgets and grading views.
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md): stage order and gates.
+- [Spec 0004: drilling accuracy](0004-drilling-accuracy.md): procedures, equipment and racking side.
 
 ## Linked from
 
 <!-- backlinks:start -->
 - [Docs home](../README.md)
+- [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
+- [Spec 0002: photoreal picture](0002-photoreal-picture.md)
+- [Spec 0004: drilling accuracy](0004-drilling-accuracy.md)
 <!-- backlinks:end -->
