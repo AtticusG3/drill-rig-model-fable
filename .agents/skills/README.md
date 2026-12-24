@@ -18,6 +18,11 @@ Use the `plain-english-epics-and-tickets` layout for any issue a person will rea
 `stage-loop` runs one stage of a plan in `docs/plans/` through plan, code, review, test and fix. The
 role briefs are in `.agents/agents/`. Both were written for this repo.
 
+## Site life
+
+`calendar-easter-eggs` adds small seasonal touches to the site. What each day shows is in
+`docs/specs/0003-site-life-and-safety.md`.
+
 ## Writing, docs and research
 
 | Skill | Use it to |
@@ -35,6 +40,7 @@ role briefs are in `.agents/agents/`. Both were written for this repo.
 |---|---|---|
 | `deep-review` | Written for this repo | Same as this repo |
 | `claude-opus-prompting`, `kevyn-docs-standard`, `plain-english-epics-and-tickets` | The owner's own skills, adapted for this repo | Same as this repo, except `kevyn-docs-standard`, which is marked MIT |
+| `calendar-easter-eggs` | The owner's own skill, adapted for this repo. Its date engine is unmodified | MIT |
 | `documentation-maintainer` | The owner's own skill, drawing on <https://github.com/prime-radiant-inc/maintaining-documentation> | MIT, [licence](_upstream/LICENSE-prime-radiant) |
 | `ux-researcher` | The owner's own skill, drawing on <https://github.com/richhemsley3/claude-design-skills> and <https://github.com/olehsvyrydov/AI-development-team> | MIT, [licence](_upstream/LICENSE-richhemsley3) and [licence](_upstream/LICENSE-olehsvyrydov) |
 | `writing-release-notes` | Adapted from <https://github.com/osmontero/opencode-skills> | MIT, [licence](_upstream/LICENSE-osmontero) |
