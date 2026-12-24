@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylZ, makeSkid, beamBetween, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Drawworks on the -X side of the drill floor. Drum axis is horizontal and
@@ -72,6 +73,9 @@ export function buildDrawworks(mast) {
   // the fast line leaves the drum and runs to the outboard side of the fast-line sheave, outside the mast face
   const fastLine = beamBetween(drumTopWorld, mast.fastLineTop, 0.02, MATERIALS.wireRope);
   fastLine.name = 'FastLine';
+
+  // the drum, rope and drum marks turn; everything else is static
+  mergeStatic(group, { keep: [drum, rope, ...drumMarks] });
 
   return {
     group,

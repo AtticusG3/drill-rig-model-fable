@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS, makePlateTexture, registerMaterial } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { BeamBatch, box, cyl, makeRailing, makeStairs, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Elevated box-on-box substructure, drill floor deck with a true circular
@@ -212,6 +213,10 @@ export function buildSubstructure() {
   drum.rotation.x = Math.PI / 2;
   anchor.add(drum);
   group.add(anchor);
+
+  // Nothing here moves. The bracing keeps its own parts for the panel toggle and the rotary
+  // table keeps its own (start-up checks use it); the deck is a named mesh and stays as it is.
+  mergeStatic(group, { owners: [bracing, rotary] });
 
   return {
     group,

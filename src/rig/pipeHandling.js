@@ -3,6 +3,7 @@ import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, makeSkid, makeRailing, makeTubular, poseTubular, beamBetween, updateBeam, cylX, v3 } from '../geometry.js';
 import { JOINT, RACK_PICK_LIST, rackLayerY, rackPipeX, rackRowZ, troughFrame } from '../sim/rigState.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Pipe racks (+X) and a hydraulic catwalk (+Z, in line with the V-door).
@@ -179,6 +180,10 @@ export function buildPipeHandling() {
     group.add(m);
     return m;
   });
+
+  // The rack pipes (instance matrices), skate and lift cylinders move on their own; the trough
+  // and the handled joints merge inside themselves.
+  mergeStatic(group, { owners: [racks, trough], keep: [bodies, joints, pins, skate, ...barrels, ...rods] });
 
   const frame = troughFrame(0);
   const _w = new THREE.Vector3();

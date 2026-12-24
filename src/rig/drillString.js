@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LAYOUT } from '../layout.js';
 import { makeTubular } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * The drill string in the hole. Its origin is the box tool joint at the top
@@ -18,6 +19,7 @@ export function buildDrillString() {
   const length = 95;
   const tub = makeTubular(length, { jointSpacing: LAYOUT.pipeJointLength, od: LAYOUT.pipeOD, tjOD: LAYOUT.toolJointOD });
   group.add(tub);
+  mergeStatic(group);
   return {
     group,
     length,

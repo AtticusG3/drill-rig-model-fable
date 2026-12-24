@@ -4,6 +4,7 @@ import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, cylZ, makeStairs, v3 } from '../geometry.js';
 import { makeSign } from '../site/signs.js';
 import { WIND } from '../site/terrain.js';
+import { mergeStatic } from '../merge.js';
 
 const paint = (color, roughness = 0.6, metalness = 0.1) => registerMaterial(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
 
@@ -249,6 +250,9 @@ export function buildThirdParty() {
     });
   }
   update(0, 0);
+
+  // the windsock moves; the cabins keep their own groups and userData
+  mergeStatic(group, { keep: [sock] });
 
   return { group, dd, mwd, mudLab, utes, update };
 }

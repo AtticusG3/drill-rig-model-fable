@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, cylZ, makeSkid, makeRailing, makeLadder, makePipeRun, polylineCurve, Hose, sphere, beamBetween, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Drilling-fluid circulation: mud pumps (-X, -Z) -> discharge header ->
@@ -244,6 +245,10 @@ export function buildMudSystem(hoist, bop) {
   }
   indicators.visible = false;
   group.add(indicators);
+
+  // Pony rods and flow particles move and the flow indicators turn on and off. Tanks and
+  // shakers are measured by the start-up checks. Everything stays inside MudSystem.
+  mergeStatic(group, { owners: [tanks, shakers, indicators], keep: [particles, ...ponyRods.map((r) => r.mesh)] });
 
   const _m = new THREE.Matrix4();
   const _pt = new THREE.Vector3();

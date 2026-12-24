@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
+import { mergeStatic } from '../merge.js';
 
 /**
  * Lattice drilling mast: four tapering corner legs, horizontal rings at every
@@ -225,6 +226,10 @@ export function buildMast() {
     ladder.add(v3(x, y, -2.2), v3(x, y, -1.8), 0.015);
   }
   group.add(ladder.build({ castShadow: false }));
+
+  // Nothing on the mast moves. The bracing (panel toggle) and the crown (start-up checks
+  // measure it) keep their own parts.
+  mergeStatic(group, { owners: [bracing, crown] });
 
   return {
     group,

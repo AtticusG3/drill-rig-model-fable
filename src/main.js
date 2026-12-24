@@ -25,6 +25,7 @@ import { createUI } from './ui.js';
 import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
+import { createSunShadowFit } from './sunShadow.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -65,6 +66,13 @@ const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife });
+
+/* ---------------- Sun shadow fit ----------------
+ * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
+ * sees, so a low sun's long shadows are not cut off and close views get finer shadows. Settings are
+ * in src/sunShadow.js, shared with the smoke test. */
+const shadowFit = createSunShadowFit(sun);
+scene.onBeforeRender = (r, s, cam) => shadowFit.update(cam);
 
 /* ---------------- Live telemetry ---------------- */
 const validator = new TelemetryValidator();
@@ -140,7 +148,8 @@ function frame() {
   cameraRig.update(dt);
   controls.update();
   renderer.render(scene, camera);
-  labelRenderer.render(scene, camera);
+  // hidden labels cost nothing: the main render has already updated the matrices
+  if (labels.visible) labelRenderer.render(scene, camera);
   ui.update(dt, performance.now());
   adaptQuality(dt, performance.now());
   if (!validated) {
@@ -156,4 +165,4 @@ frame();
 
 // expose for console inspection / scripted testing
 window.rig = rig;
-window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality };
+window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };

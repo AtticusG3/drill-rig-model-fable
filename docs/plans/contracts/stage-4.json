@@ -1,0 +1,263 @@
+{
+  "stage": 4,
+  "title": "Lighter graphics",
+  "maxFixRounds": 3,
+  "scope": [
+    "Builds the stage 4 paragraph of spec 0002: merge static parts by material, update both hoses in place, skip hidden labels, stop distant plants and rocks casting shadows, fit the sun's shadow so a low sun's long shadows are not cut off, and seed every generated texture.",
+    "The picture should look the same as main, except for longer low-sun shadows and missing shadows under plants and rocks more than 60 m outside the pad edge.",
+    "Both hoses built by the Hose class are in scope: the rotary hose (RotaryHose) and the top drive service loop (ServiceLoop).",
+    "New textures, materials, colours, post-processing, crew and clutter are stage 5. Motion is stage 6. Live data and page work are stages 2 and 3.",
+    "Main means the application code at be326420f2b8c0fc6d5e09c3ba3dedbf4293de8c. Baseline numbers in this contract were measured on it with the method in inputs.common."
+  ],
+  "baseline": {
+    "note": "Main, one renderer.render() counted with renderer.info.autoReset off, frames counted = 1. Desktop 1280x720 pixel ratio 1, shadow map 4096, PCF soft. Phone 390x844 touch, pixel ratio 1, shadow map 2048, PCF. 11:00, shadows on unless stated.",
+    "desktop": {
+      "overview": {
+        "calls": 3753,
+        "shadowPassCalls": 1856,
+        "triangles": 774958,
+        "callsShadowsOff": 1897
+      },
+      "front": {
+        "calls": 3807,
+        "triangles": 776166,
+        "callsShadowsOff": 1951
+      },
+      "side": {
+        "calls": 4011,
+        "triangles": 778090,
+        "callsShadowsOff": 2155
+      },
+      "top": {
+        "calls": 3900,
+        "triangles": 774626,
+        "callsShadowsOff": 2044
+      },
+      "floor": {
+        "calls": 2760,
+        "triangles": 726692,
+        "callsShadowsOff": 904
+      },
+      "pipe": {
+        "calls": 2951,
+        "triangles": 747598,
+        "callsShadowsOff": 1095
+      },
+      "mud": {
+        "calls": 3571,
+        "triangles": 763186,
+        "callsShadowsOff": 1715
+      },
+      "offices": {
+        "calls": 2598,
+        "triangles": 697144,
+        "callsShadowsOff": 742
+      },
+      "gate": {
+        "calls": 3708,
+        "triangles": 770894,
+        "callsShadowsOff": 1852
+      }
+    },
+    "phone": {
+      "overview": {
+        "calls": 3590,
+        "shadowPassCalls": 1856,
+        "triangles": 770998,
+        "callsShadowsOff": 1734
+      },
+      "floor": {
+        "calls": 2451,
+        "triangles": 721952,
+        "callsShadowsOff": 595
+      }
+    },
+    "startUpCheckDetails": "18 of 18 pass. Truck route minimum clearance: water 1.875 m at (36.212, -6.912), fuel 1.572 m at (-48.216, 7.675). collectBoxes over the obstacle roots returns 4160 boxes in the smoke scene and 4161 in the built page, which adds the Deadline beam.",
+    "lowSun": "At 17:24 the sun is 8.15 degrees up. The crown top is 50.43 m high, so the mast shadow runs about 352 m from the well, toward +X. Today's shadow camera (85 m half width, near 10, far 320, light 160 m from its target) ends 161 m along that line. The tip is outside the low-overview frame."
+  },
+  "criteria": [
+    {
+      "id": "S4-01",
+      "grader": "qa-tester",
+      "text": "With the method in inputs.common, the WebGL draw calls issued in one animation frame at overview, 11:00, shadows on, are 900 or fewer at 1280x720 and 600 or fewer at 390x844 with touch emulation. Every shadow map rendered for that frame is counted, renderer.shadowMap.enabled is true, the phone quality stepper has not turned shadows off, and renderer.info.render.calls for the same frame agrees with the WebGL count"
+    },
+    {
+      "id": "S4-02",
+      "grader": "qa-tester",
+      "text": "At each of the nine presets at 1280x720, and at overview and floor at 390x844 with touch, at 11:00 with shadows on and with shadows off, draw calls are no more than main's and triangles are no more than 110% of main's, both counted with the S4-01 method"
+    },
+    {
+      "id": "S4-03",
+      "grader": "art-director",
+      "text": "In before and after shots of every grading view in spec 0002, taken with inputs.S4-03, no part is missing, moved or recoloured, and no area scores lower than before. Allowed differences are missing shadows under far plants and rocks, longer low-sun shadows, and small changes in shadow edge softness that do not lower a score"
+    },
+    {
+      "id": "S4-04",
+      "grader": "art-director",
+      "text": "V5 in spec 0002: in low-overview (17:24, sun 8.15 degrees up) on desktop and phone, no hard straight line where shadows stop is in view, and the part of the mast shadow in view is unbroken. The tip test is S4-14"
+    },
+    {
+      "id": "S4-05",
+      "grader": "qa-tester",
+      "text": "Running inputs.S4-05 on main and on the branch, every part listed there changes position, rotation, scale or visibility on the branch at the same sample steps as on main, with world positions within 1 mm of main's, and no part that is still on main moves on the branch. For RotaryHose and ServiceLoop only, the points along the hose are judged this way instead: the curve's control points are within 1 mm of main's and every ring centre is within 1 mm of that curve, because main spaces its rings from an out of date length table (owner approved this change after coding started). The bracing, drill string, mud system, equipment labels, wireframe, shadows, and traffic and livestock controls in the panel give the results in inputs.S4-05"
+    },
+    {
+      "id": "S4-06",
+      "grader": "qa-tester",
+      "text": "While the block travels from 9.35 to 39.8 m and back to 20 m in Idle (inputs.S4-06), RotaryHose and ServiceLoop each keep the same geometry object and the same position attribute object, the position attribute version increases when the block moves, and each hose's first and last ring centres stay within 0.01 m of their end points (standpipe outlet and top drive inlet for RotaryHose, mast anchor and top drive fitting for ServiceLoop). renderer.info.memory.geometries and textures are no higher after the run than before"
+    },
+    {
+      "id": "S4-07",
+      "grader": "qa-tester",
+      "text": "With labels hidden, over 30 rendered frames the scene's traverseVisible is called 0 times and updateMatrixWorld at most once a frame (main: 1 and 2), and no element with class eq-label is displayed. With labels shown, all 21 labels are displayed and each one's screen position is within 1 px of its anchor's projected world position. Hiding them again hides all 21 in the next frame"
+    },
+    {
+      "id": "S4-08",
+      "grader": "qa-tester",
+      "text": "npm run smoke checks that, for every instanced plant, tree, rock and termite mound in the environment, an instance casts a shadow if and only if its centre is within 60 m of the pad edge (insidePad with a 60 m margin). It reports the count on each side of that line, and both counts are above zero for scrub and rocks. Pad berms and rig mats still cast shadows"
+    },
+    {
+      "id": "S4-09",
+      "grader": "qa-tester",
+      "text": "Two separate page loads of the production build, with Math.random left as the browser provides it, give byte-identical pixels in every canvas texture in the scene (all 24, including the 7 that differ between loads on main) and in a held overview frame at 11:00 with shadows on"
+    },
+    {
+      "id": "S4-10",
+      "grader": "qa-tester",
+      "text": "check, smoke, build and check:browser pass. The start-up checks all pass in smoke and in the built page with none removed or loosened, and the detail text of every start-up check is identical to main's, including both truck route clearances and positions, and collectBoxes over the obstacle roots still describes every fixed part (the same boxes as main within 0.01 m: 4161 in the built page, 4160 in the smoke scene). The docs lint has no errors that are not already on main, and the built page has no uncaught page errors from load to the end of every S4 browser run"
+    },
+    {
+      "id": "S4-11",
+      "grader": "code-reviewer",
+      "text": "Replaced and merged-away GPU resources are disposed, nothing new is allocated per frame, every new or merged material is in the wireframe registry, and merged parts keep the object names, userData and groups listed in inputs.S4-11"
+    },
+    {
+      "id": "S4-12",
+      "grader": "code-reviewer",
+      "text": "The README draw-call line is replaced with numbers measured by the S4-01 method, stating view, time, size, pixel ratio and shadow setting, with and without shadows. No High or Medium review findings, and no change outside this contract"
+    },
+    {
+      "id": "S4-13",
+      "grader": "qa-tester",
+      "text": "With the comparison method in inputs.S4-13, at every grading view, every 16x16 pixel block's mean luminance on the branch is within 6 of main's outside the allowed mask (within 16 at the top preset), and no more than 0.05% of pixels outside the mask differ by more than 32 in any colour channel. This is run twice: with shadows on, at the last commit before the sun's shadow is refitted, and with shadows off, at the graded commit. The allowed mask is the pixels that change on main when far plant and rock shadows are turned off"
+    },
+    {
+      "id": "S4-14",
+      "grader": "qa-tester",
+      "text": "With inputs.S4-14 at 17:24 on desktop, sampling every 10 m along the computed mast shadow line, the ground on the line is at least 5% darker than the mean of the points 4 m either side at 9 or more of the 18 samples from 170 m to 340 m, including at least 2 of the 5 samples from 300 m to 340 m. Measured before any code: main gives 0 of 18 and 0 of 5, and main with its shadow camera widened over the whole line gives 11 of 18 and 2 of 5. The lattice mast lets light through, so not every sample is dark"
+    },
+    {
+      "id": "S4-15",
+      "grader": "qa-tester",
+      "text": "On a scratch copy of the graded commit, each mutation listed in this contract, applied one at a time, makes its named check fail, and the unmutated copy passes the same checks. The new browser checks are committed under scripts/ and documented in the README as commands to run by hand against the production build"
+    }
+  ],
+  "inputs": {
+    "common": "Production build (npm run build), served locally. Chromium with a fresh profile, deviceScaleFactor 1. Desktop: viewport 1280x720. Phone: viewport 390x844, isMobile true, hasTouch true, so (pointer: coarse) matches. Before any page script runs, an init script holds requestAnimationFrame so only the first frame runs, and sets rigApp.quality.since to 1e15 as soon as rigApp is assigned so the phone quality stepper never acts. After load: rig.animator.reset(); rig.animator.paused = true; rig.dayNight.state.auto = false; rig.site.time = 0; rig.env.update(0, 0); rig.thirdParty.update(0, 0); no truck on site; labels hidden; panel left as the page sets it (open on desktop, collapsed on phone). Set the time with rig.dayNight.setTime(h) and shadows with the panel's Shadows checkbox. Set the view with rigApp.cameraRig.flyTo(preset, 0.01), then cameraRig.update(1) and controls.update(). Render once to compile, then count one frame: wrap WebGL drawArrays, drawElements, drawArraysInstanced and drawElementsInstanced, and with renderer.info.autoReset false and info.reset() called, release exactly one held animation frame and read both counts. info.render.frame must rise by exactly 1. Record viewport, pixel ratio, shadow map sizes and shadow type with each number.",
+    "S4-03": "Spec 0002 grading views: the nine presets at 11:00, overview and floor at 17:24 and 22:00, 1280x720 with panel and labels hidden; overview and floor at 390x844 portrait with the panel showing. Common state above, held frame. Main and branch shots are taken by the same script on the same browser.",
+    "S4-05": {
+      "run": "From the common state, unpause, sim speed 4, then Drilling for 1500 steps, Pipe Handling (build stands) for 1500, Hoisting (trip out) for 1500 and Idle for 1500, each step animator.update(0.1) and site.step(0.1), sampling every 5 steps. Then setTime(22) and setTime(11).",
+      "movingParts": "HoistingAssembly, TravellingBlock and its sheaves, TopDrive, RotatingQuill, ElevatorLinks (both links), Elevator and its gate, the 10 DrillingLine runs, ServiceLoop, DrillString, Drum, DrumRope and both drum marks, PowerSlips segments, IronRoughneck carriage, head, arm and rollers, the 12 Setback stands, CatwalkTrough and skate, both catwalk lift cylinders, TransferJoint, MouseholeJoint, MouseholeDouble, PipeRacks instance matrices, RotaryHose, FlowIndicators, MudPumps pony rods, windmill wheel, windsock and its segments, SiteTraffic trucks, FuelHose, WetGround, Wildlife, Particles, crown beacon. On main 222 objects change local transform or visibility in this run.",
+      "toggles": "Each panel checkbox off then on, at overview 11:00: Show structural bracing hides every MastBracing and SubstructureBracing member and nothing else; Show drill string hides DrillString only; Show mud system hides every MudSystem part including any merged mesh made from it; Traffic, livestock and tumbleweeds hides Wildlife; Wireframe sets wireframe on every material that main's registry reaches; Shadows off then on gives the same pixels as before the toggle, and shadows off matches main's shadows-off frame under S4-13."
+    },
+    "S4-06": "Common state, unpause, setMode('idle') and step until not busy, then setHoistTarget(39.8), 400 steps of animator.update(0.1); setHoistTarget(9.35), 400 steps; setHoistTarget(20), 400 steps. Record geometry uuid, position attribute identity and version, and ring centre distances every step. Ring centre is the mean of the first (or last) ring of tube vertices. On main both hoses replace their geometry 205 times in this run.",
+    "S4-07": "Overview, 11:00, desktop. Release 30 held frames with labels hidden and count calls by wrapping scene.traverseVisible and scene.updateMatrixWorld. Then tick Show equipment labels, release 2 frames, read every .eq-label element's computed display and transform, and compare with the projection of its CSS2DObject world position.",
+    "S4-08": "Pad edge test: insidePad(x, z, 60) from src/site/terrain.js. On main with seed 1234, instances within 60 m of the pad edge: scrub 32 of 1300, trees 6 of 130, canopy clumps 17 of 390, rocks 15 of 260, termite mounds 6 of 70. Grass tufts already cast no shadow.",
+    "S4-09": "Hash each canvas texture with getImageData over its whole size. Hash the held overview frame with readPixels after one render. Two loads in two fresh browser contexts.",
+    "S4-11": "Names and data that start-up checks, rig rules and the panel use: hoist.rotating, block, body, linkGroup and lines; mast.crown and mast.bracing; sub.deck, sub.rotary, sub.bracing and deadlineAnchor; pipe.racks and trough; drawworks.group, drum, rope and fastLine; mud.group, tanks, shakers and hose; string.group; bop.group; thirdParty.dd, mwd and mudLab with mwd.userData.roofY; floor slips segments with userData.angle; makeTubular groups with userData.length; makePipeRun groups with userData.points; rig lights with userData.k; env.treeSpots; rig.obstacleRoots; the group names Rig, Environment, MudSystem, PipeHandling, Auxiliary, ThirdPartyServices, SiteTraffic, Wildlife and Labels.",
+    "S4-13": "Common state with Math.random replaced by the same seeded generator on both builds, then every material's map and bumpMap set to null with needsUpdate before the shot, so texture noise cannot differ between builds. Read pixels from the drawing buffer after one render of the held frame. On main, two loads give 0 differing pixels. With textures left in, two different seeds differ on 18.8% of pixels by more than 2 but no 16x16 block mean luminance differs by more than 5.2, so the texture-free method is needed for a fair test. A merge of static parts simulated on main changed no 16x16 block by more than 4 at eight of the nine presets and by up to 14 at top. The sun's shadow fit is its own commit, made last, because refitting the shadow map moves every shadow edge slightly. The art director judges the refitted shadows under S4-03 and S4-04.",
+    "S4-14": "A check camera looking straight down from 260 m above (175, 0, -12), 45 degree field of view, panel and labels hidden. The shadow line is the ground projection of the crown top along the sun direction at 17:24 (about 352 m long toward +X, slightly -Z). Sample the mean luminance of a 3x3 pixel patch at each line point and 4 m either side, perpendicular to the line. Phone is covered by S4-04 and S4-13 because the check camera is the same on both."
+  },
+  "mutations": [
+    {
+      "id": "M1",
+      "change": "The drawworks drum (src/rig/drawworks.js lines 25 to 27) is merged into the static drawworks mesh, so spin() no longer turns it",
+      "caughtBy": "S4-05 motion run"
+    },
+    {
+      "id": "M2",
+      "change": "The power slips segments (src/rig/floorEquipment.js lines 101 to 104) are merged into a static mesh",
+      "caughtBy": "S4-05 motion run"
+    },
+    {
+      "id": "M3",
+      "change": "One material group is left out of a merged mesh, for example the safetyRed parts of the tool storage (src/rig/auxiliary.js around line 114)",
+      "caughtBy": "S4-13 picture comparison"
+    },
+    {
+      "id": "M4",
+      "change": "Scrub more than 60 m outside the pad casts a shadow again (src/environment.js line 529, or its far-plant equivalent)",
+      "caughtBy": "npm run smoke (S4-08)"
+    },
+    {
+      "id": "M5",
+      "change": "A near rock within 60 m of the pad edge stops casting a shadow (src/environment.js line 602 or its near-rock equivalent)",
+      "caughtBy": "npm run smoke (S4-08)"
+    },
+    {
+      "id": "M6",
+      "change": "The hose builds a new TubeGeometry on each update again (src/geometry.js lines 430 to 432)",
+      "caughtBy": "S4-06 hose run"
+    },
+    {
+      "id": "M7",
+      "change": "The hose end point is computed but not written, so one end lags a frame behind the block",
+      "caughtBy": "S4-06 hose run"
+    },
+    {
+      "id": "M8",
+      "change": "One generated texture goes back to Math.random, run once for each site: src/materials.js lines 22 to 33 (noise), line 66 (deck plate), lines 108 to 110 (pipe); src/environment.js lines 143 to 145 (road), lines 276 to 281 (grass tuft)",
+      "caughtBy": "S4-09 two-load check"
+    },
+    {
+      "id": "M9",
+      "change": "The sun's shadow stops at today's 85 m half width and 320 m far plane again (src/scene.js lines 125 to 130), or the new fit is capped at 200 m",
+      "caughtBy": "S4-14 long shadow check"
+    },
+    {
+      "id": "M10",
+      "change": "labelRenderer.render runs every frame whether labels are shown or not (src/main.js line 143)",
+      "caughtBy": "S4-07 label check"
+    },
+    {
+      "id": "M11",
+      "change": "A merged static mesh is added outside rig.obstacleRoots, or its parts' boxes are not passed to collectBoxes (src/validation.js lines 26 to 46)",
+      "caughtBy": "S4-10 start-up check detail comparison"
+    },
+    {
+      "id": "M12",
+      "change": "A merged mesh spans two separate parts so its box blocks a truck route (the per-group merge simulated on main gave a clearance of -1.25 m)",
+      "caughtBy": "npm run smoke start-up checks (S4-10)"
+    },
+    {
+      "id": "M13",
+      "change": "Mast bracing is merged into the mast's static mesh, so the bracing toggle (src/ui.js line 150) no longer hides it",
+      "caughtBy": "S4-05 toggle run"
+    },
+    {
+      "id": "M14",
+      "change": "Mud system static parts are merged into a mesh outside MudSystem, so Show mud system (src/ui.js line 152) leaves them showing",
+      "caughtBy": "S4-05 toggle run"
+    },
+    {
+      "id": "M15",
+      "change": "A merged mesh gets a new material that is not passed to registerMaterial (src/materials.js line 209)",
+      "caughtBy": "S4-05 wireframe toggle"
+    },
+    {
+      "id": "M16",
+      "change": "A second shadow map is rendered outside renderer.render or with info counting suspended",
+      "caughtBy": "S4-01 WebGL draw count"
+    },
+    {
+      "id": "M17",
+      "change": "The phone shadow map goes from 2048 to 4096 (src/scene.js line 124)",
+      "caughtBy": "S4-01 record of shadow map sizes, checked against inputs.common"
+    },
+    {
+      "id": "M18",
+      "change": "The original meshes are hidden but not removed and disposed after merging",
+      "caughtBy": "The merged originals line of the hose check (stage4-check.mjs hose) and of npm run smoke. The S4-06 memory counts and S4-02 triangle count stay in place but cannot see hidden meshes"
+    }
+  ]
+}

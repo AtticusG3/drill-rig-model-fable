@@ -3,6 +3,7 @@ import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, makeTubular, poseTubular, v3 } from '../geometry.js';
 import { SLOT_COUNT, STAND, slotPos, MOUSE_Z } from '../sim/rigState.js';
+import { mergeStatic } from '../merge.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -83,6 +84,10 @@ export function buildFloorEquipment() {
   // setback drip pan / timbers where stands stand on the floor
   group.add(box(2.8, 0.05, 0.9, MATERIALS.rigMat, 0, L.floorY + 0.025, -2.18));
   group.add(setback);
+
+  // Slips segments, roughneck carriage and head, and each stand merge inside themselves; the
+  // arm and rollers move on their own.
+  mergeStatic(group, { owners: [carriage, head], keep: [arm, ...rollers] });
 
   const swingAngle = Math.atan2(MOUSE_Z, L.roughneckWorkX);
   const mouseReach = Math.hypot(MOUSE_Z, L.roughneckWorkX);

@@ -147,4 +147,5 @@ Each of these faults passed the checks at review. Put back one at a time, each m
 - [Docs home](../README.md)
 - [Grill: feed hardening (2026-12-23)](../grill/2026-12-23-feed-hardening.md)
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
+- [Spec 0002: photoreal picture](0002-photoreal-picture.md)
 <!-- backlinks:end -->
