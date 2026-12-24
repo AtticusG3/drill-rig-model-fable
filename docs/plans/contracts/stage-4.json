@@ -257,7 +257,7 @@
     {
       "id": "M18",
       "change": "The original meshes are hidden but not removed and disposed after merging",
-      "caughtBy": "S4-06 memory counts and S4-02 triangle count"
+      "caughtBy": "The merged originals line of the hose check (stage4-check.mjs hose) and of npm run smoke. The S4-06 memory counts and S4-02 triangle count stay in place but cannot see hidden meshes"
     }
   ]
 }
