@@ -8,7 +8,8 @@
 // Checks:
 //   counts      S4-01, S4-02  draw calls and triangles for one animation frame, all views, shadows on and off
 //   motion      S4-05         motion run and every panel toggle, compared with main
-//   hose        S4-06         hose run on the branch: geometry identity, ring ends, memory counts
+//   hose        S4-06         hose run on the branch: geometry identity, ring ends, memory counts, and
+//                             merged originals left in the scene (M18)
 //   labels      S4-07         label work while hidden, label positions while shown
 //   seed        S4-09         two fresh loads of the branch: canvas textures and the held frame
 //   startup     S4-10         start-up check detail text and collectBoxes compared with main
@@ -28,6 +29,7 @@ import {
   parseArgs, Report, serve, launch, openPage, frameBuf, changedMask, compareFrames, writePng, writeDiffPng,
   PRESETS, LOW_SUN, log,
 } from './lib/stage4-browser.mjs';
+import { findMergedLeftovers } from './lib/merge-leftovers.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const CHECK = args._[0];
@@ -466,8 +468,12 @@ async function checkHose(rep) {
   const srv = await serve(args.branch); servers.push(srv);
   const pg = await openPage(browser, srv.base); pg.label = 'branch hose';
   const res = await pg.page.evaluate(hoseRun);
+  // merged originals left behind (M18): hidden meshes are never uploaded or drawn, so the memory
+  // counts above cannot see them; look for them in the scene instead
+  const left = await pg.page.evaluate(`(${findMergedLeftovers.toString()})(window.rig.scene)`);
   await pg.close();
   rep.data = res;
+  rep.data.mergedLeftovers = left;
   const [lo, hi, end] = res.blockTravel;
   rep.crit('S4-06 run reached the contract travel (9.35 to 39.8 m and back to 20 m)', res.idleReady && Math.abs(lo - 9.35) < 0.01 && Math.abs(hi - 39.8) < 0.01 && Math.abs(end - 20) < 0.01, `block ${lo.toFixed(3)} to ${hi.toFixed(3)} m, ended at ${end.toFixed(3)} m`);
   for (const [k, s] of Object.entries(res.hoses)) {
@@ -477,6 +483,9 @@ async function checkHose(rep) {
   }
   rep.crit('S4-06 renderer.info.memory no higher after the run', res.mem1.geometries <= res.mem0.geometries && res.mem1.textures <= res.mem0.textures,
     `geometries ${res.mem0.geometries} -> ${res.mem1.geometries}, textures ${res.mem0.textures} -> ${res.mem1.textures}`);
+  rep.crit('S4-06 merged originals removed from the scene, not hidden', left.mergedMeshes > 0 && left.leftovers === 0,
+    `${left.leftovers} merged originals still in the scene (${left.hiddenLeftovers} hidden), ${left.parts} merged parts in ${left.mergedMeshes} merged meshes, ${left.meshes} meshes (${left.hiddenMeshes} hidden)`,
+    left.examples.join(', '));
   reportErrors(rep, 'hose', [pg]);
 }
 

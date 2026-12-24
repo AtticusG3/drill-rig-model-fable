@@ -41,6 +41,7 @@ const { runValidation } = await imp('../src/validation.js');
 const { createLabels } = await imp('../src/labels.js');
 const { insidePad, nearRoad } = await imp('../src/site/terrain.js');
 const { MATERIALS } = await imp('../src/materials.js');
+const { findMergedLeftovers } = await imp('./lib/merge-leftovers.mjs');
 
 const scene = new THREE.Scene();
 const env = buildEnvironment();
@@ -130,4 +131,20 @@ let shadowFail = 0;
   if (!keepOk) shadowFail++;
   console.log(keepOk ? 'PASS' : 'FAIL', `Far shadows: grass tufts cast none, pad berms and rig mats still cast: grass casting ${grassShadow}, berms ${bermOk ? 'cast' : 'do not cast'}, rig mats ${matsOk ? 'cast' : 'do not cast'}`);
 }
-process.exit(failed.length || bad || shadowFail ? 1 : 0);
+
+// Merged originals (stage 4, M18): every part baked into a merged mesh is gone from the scene,
+// not hidden or left in place. Parts hidden on purpose are never merged, so they do not count.
+let leftoverFail = 0;
+{
+  const r = findMergedLeftovers(scene);
+  // again with every panel toggle off, so parts hidden on purpose are shown not to count
+  const toggled = [mast.bracing, sub.bracing, string.group, mud.group, wildlife.group];
+  for (const o of toggled) o.visible = false;
+  const t = findMergedLeftovers(scene);
+  for (const o of toggled) o.visible = true;
+  const ok = r.mergedMeshes > 0 && r.parts > 0 && r.leftovers === 0 && t.leftovers === 0;
+  if (!ok) leftoverFail++;
+  console.log(ok ? 'PASS' : 'FAIL', `Merged originals removed: ${r.leftovers} merged originals still in the scene (${r.hiddenLeftovers} of them hidden), ${r.parts} merged parts in ${r.mergedMeshes} merged meshes, ${r.meshes} meshes in the scene (${r.hiddenMeshes} hidden); with the panel toggles off ${t.leftovers} (${t.hiddenMeshes} meshes hidden)${r.examples.length ? `; e.g. ${r.examples.join(', ')}` : ''}`);
+}
+
+process.exit(failed.length || bad || shadowFail || leftoverFail ? 1 : 0);
