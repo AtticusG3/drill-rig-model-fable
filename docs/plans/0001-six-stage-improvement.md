@@ -2,13 +2,15 @@
 
 # Plan 0001: six-stage improvement
 
-> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
+> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-25 · **Owner:** @kevyn
 
 **Status: approved.** The owner approved the six stages, their order and the extra builder role on 2026-12-23, and gave the go-ahead for stage 1. Each later stage needs its own go-ahead.
 
 **Order changed on 2026-12-23.** Stage 1 is merged. The owner moved the visual work forward and set photorealism as the target. The stages now run 1, 4, 5, 6, 2, 3. They keep their numbers so contracts and results still match.
 
 **Stage 7 added on 2026-12-24.** The simulator will be used in training, so the owner approved a drilling accuracy stage. It runs after stage 4 and before stage 5. The stages now run 1, 4, 7, 5, 6, 2, 3. Crew, incidents and easter eggs join stages 5 and 6.
+
+**Stage 7 split on 2026-12-25.** The owner approved building it in two parts. Part A (7A) is the procedure, pumps, trip tank readings and racking layout, with its criteria in [contracts/stage-7.json](contracts/stage-7.json). Part B (7B) is the surface equipment, with its own contract and budget after part A.
 
 Each stage is one PR and must clear its pass gate before the next one starts.
 

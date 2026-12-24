@@ -2,9 +2,9 @@
 
 # Spec 0004: drilling accuracy
 
-> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
+> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-25 · **Owner:** @kevyn
 
-**Status: scope approved, details in draft.** On 2026-12-24 the owner approved this as stage 7, to run after stage 4 and before stage 5. Simulation changes and new rig equipment are allowed. No code is written yet.
+**Status: scope approved, details in draft.** On 2026-12-24 the owner approved this as stage 7, to run after stage 4 and before stage 5. Simulation changes and new rig equipment are allowed. No code is written yet. On 2026-12-25 the owner split the stage: part A builds sections 7a and 7b with the time compression line, and part B builds the surface equipment in 7c. Where this spec and the [stage 7 contract](../plans/contracts/stage-7.json) differ on part A, the contract holds.
 
 ## Problem
 
