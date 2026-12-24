@@ -31,7 +31,7 @@ npm run build      # production bundle in dist/
 npm run preview    # serve the production bundle
 npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
-npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks and 6 far-shadow checks
+npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
 ```
@@ -181,7 +181,7 @@ The clock runs 24 hours in 10 minutes by default (*Day / night cycle*), or set *
 hand. The sun rises over the pipe-rack side (+X) at 06:00, peaks at 65° at noon and sets over the
 drawworks side at 18:00; at night the same shadow-casting light becomes the moon. Its one shadow
 map is refitted to the camera every frame, so a low sun's long mast shadow is drawn to its tip when
-the view looks along it. Sun shadows come from the pad and the ground within 60 m of its edge. Sky,
+the view looks along it, and the pad and rig keep their shadows when zoomed all the way out. Sun shadows come from the pad and the ground within 60 m of its edge. Sky,
 horizon haze, fog, clouds and the image-based lighting follow the sun, with a warm glow at dawn and
 dusk and stars at night. At dusk the four floodlight towers, the mast and racking-board lights, the
 cabin windows and the red crown beacon switch on; kites roost and dust dims with the light.
@@ -276,7 +276,7 @@ node scripts/stage4-check.mjs <check> --main <main build> --branch <branch build
 |---|---|---|
 | `counts` | S4-01, S4-02 | Draw calls and triangles for one held animation frame, nine desktop presets and phone overview and floor, shadows on and off |
 | `motion` | S4-05 | Motion run and every panel toggle, compared with main |
-| `hose` | S4-06 | Hose run: geometry kept, ring ends on their end points, memory counts |
+| `hose` | S4-06 | Hose run: geometry kept, ring ends on their end points, memory counts, and no merged original left in the scene (hidden originals are never uploaded or drawn, so memory counts cannot see them) |
 | `labels` | S4-07 | Label work while hidden, label positions while shown |
 | `seed` | S4-09 | Two fresh loads: every canvas texture and the held frame |
 | `startup` | S4-10 | Start-up check details and collectBoxes compared with main |
@@ -289,6 +289,14 @@ node scripts/stage4-check.mjs <check> --main <main build> --branch <branch build
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
 and pictures to the results folder, serves only on 127.0.0.1 and exits 1 on any failure. Software
 rendering is slow: `all` takes about 90 minutes. Set `CHROMIUM_PATH` as for the browser check.
+
+`npm run smoke` adds two stage 4 checks that need no browser. *Merged originals removed* looks
+under every merged mesh's owner for a mesh whose box and placement match a part recorded in the
+merged mesh, visible or hidden, and repeats the search with every panel toggle off; parts hidden on
+purpose are never merged, so they cannot match. *Sun shadow at maximum zoom* runs the app's own
+shadow fit (`src/sunShadow.js`) for 1,800 cameras at the orbit controls' maximum distance (five
+times of day including 17:24 and night, panned targets, desktop with and without the panel, phone
+portrait) and fails if any pad or mast point in view falls outside the sun's shadow camera.
 
 ## 10. Known limitations
 

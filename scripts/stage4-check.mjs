@@ -20,8 +20,8 @@
 //   all         every check above in turn
 // Every check also reports uncaught page errors (S4-10). Checks that need only the branch (hose,
 // labels, seed) ignore --main. Browser: set CHROMIUM_PATH to a Chromium or chrome-headless-shell
-// binary, otherwise Playwright's own installed browser is used. Software rendering is slow: allow up
-// to an hour for "all".
+// binary, otherwise Playwright's own installed browser is used. Software rendering is slow: allow
+// about 90 minutes for "all".
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
