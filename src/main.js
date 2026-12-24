@@ -25,6 +25,9 @@ import { createUI } from './ui.js';
 import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
+import { createShadowFit } from './shadowFit.js';
+import { LAYOUT } from './layout.js';
+import { NEAR_SHADOW_MARGIN } from './environment.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -65,6 +68,24 @@ const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife });
+
+/* ---------------- Sun shadow fit ----------------
+ * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
+ * sees, so a low sun's long shadows are not cut off and close views get finer shadows. Casters are
+ * the pad and the near plants and rocks, the same zone that casts shadows in environment.js. */
+const shadowFit = createShadowFit(sun, {
+  maxSize: sun.shadow.camera.right - sun.shadow.camera.left,
+  zone: {
+    minX: -LAYOUT.siteX / 2 - NEAR_SHADOW_MARGIN, maxX: LAYOUT.siteX / 2 + NEAR_SHADOW_MARGIN,
+    minZ: -LAYOUT.siteZ / 2 - NEAR_SHADOW_MARGIN, maxZ: LAYOUT.siteZ / 2 + NEAR_SHADOW_MARGIN,
+    top: LAYOUT.mastTopY + 8,       // crown, beacon and their shadows on the mast
+  },
+  casterTop: 100,                   // kites circle up to 99 m
+  receiverMin: -2,
+  receiverMax: LAYOUT.mastTopY + 8,
+  viewDistance: 420,                // receivers further away get a shadow too small to see
+});
+scene.onBeforeRender = (r, s, cam) => shadowFit.update(cam);
 
 /* ---------------- Live telemetry ---------------- */
 const validator = new TelemetryValidator();
@@ -157,4 +178,4 @@ frame();
 
 // expose for console inspection / scripted testing
 window.rig = rig;
-window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality };
+window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
