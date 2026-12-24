@@ -9,8 +9,11 @@ import * as THREE from 'three';
  * else. The light itself is not moved: the fit only sets the shadow camera's window and depth range,
  * which are measured in the light's own frame.
  *
- * 1. Receivers: the view frustum, cut at `viewDistance`, clipped to the height band where shadows
- *    can land (`receiverMin` to `receiverMax`). Its corners are projected into the light's frame.
+ * 1. Receivers: the view frustum, cut at `viewDistance` or at the far side of the shadow zone,
+ *    whichever is further, clipped to the height band where shadows can land (`receiverMin` to
+ *    `receiverMax`). Its corners are projected into the light's frame. Because the cut always
+ *    reaches past the zone, the pad and rig keep their shadows however far the camera zooms out or
+ *    pans, with no limit to keep in step with the camera controls.
  * 2. Casters: only parts inside the shadow zone (the pad plus a margin) cast shadows worth drawing,
  *    so the window is limited to the zone's footprint as seen from the light. A long shadow needs no
  *    extra width here: seen from the light, the mast's shadow covers the same small area as the mast.
@@ -48,7 +51,8 @@ const EDGES = [0, 1, 1, 3, 3, 2, 2, 0, 4, 5, 5, 7, 7, 6, 6, 4, 0, 4, 1, 5, 2, 6,
  * @param {number} opts.casterTop      highest caster that may fly over the zone (birds), metres
  * @param {number} opts.receiverMin    lowest ground, metres
  * @param {number} opts.receiverMax    highest surface a shadow lands on, metres
- * @param {number} opts.viewDistance   receivers further than this from the camera are ignored
+ * @param {number} opts.viewDistance   receivers further than this from the camera are ignored, unless
+ *                                     they are inside the shadow zone
  */
 export function createShadowFit(light, { maxSize, zone, casterTop, receiverMin, receiverMax, viewDistance }) {
   const sc = light.shadow.camera;
@@ -75,7 +79,7 @@ export function createShadowFit(light, { maxSize, zone, casterTop, receiverMin, 
   // light-frame bounds, reused every frame
   const rb = { x0: 0, x1: 0, y0: 0, y1: 0, t0: 0, t1: 0, n: 0 };
   /** The fit in use, exposed for checks and probes. */
-  const state = { fitted: false, ix: 0, iy: 0, sizeX: maxSize, sizeY: maxSize, texelX: 0, texelY: 0, near: base.near, far: base.far, updates: 0 };
+  const state = { fitted: false, ix: 0, iy: 0, sizeX: maxSize, sizeY: maxSize, texelX: 0, texelY: 0, near: base.near, far: base.far, cut: viewDistance, updates: 0 };
 
   function addReceiver(p) {
     P.subVectors(p, L);
@@ -154,12 +158,20 @@ export function createShadowFit(light, { maxSize, zone, casterTop, receiverMin, 
     Y.crossVectors(Z, X);
 
     /* ---- receivers: view frustum cut at viewDistance, inside the receiver height band ---- */
+    // Never cut nearer than the far side of the shadow zone, so zooming out or panning away
+    // cannot drop the pad and rig from the window however far the camera is allowed to go.
+    let cut = viewDistance;
+    for (let i = 0; i < 8; i++) {
+      P.set(zoneX[i & 1], i & 4 ? receiverMax : receiverMin, zoneZ[(i >> 1) & 1]).applyMatrix4(camera.matrixWorldInverse);
+      if (-P.z > cut) cut = -P.z;
+    }
+    state.cut = cut;
     for (let i = 0; i < 8; i++) {
       corners[i].set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1).applyMatrix4(camera.projectionMatrixInverse);
     }
     for (let i = 0; i < 4; i++) {
       const n = corners[i], f = corners[i + 4];
-      const a = THREE.MathUtils.clamp((viewDistance + n.z) / (n.z - f.z), 0, 1);
+      const a = THREE.MathUtils.clamp((cut + n.z) / (n.z - f.z), 0, 1);
       f.sub(n).multiplyScalar(a).add(n);
     }
     for (let i = 0; i < 8; i++) corners[i].applyMatrix4(camera.matrixWorld);

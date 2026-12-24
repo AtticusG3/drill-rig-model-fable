@@ -25,9 +25,7 @@ import { createUI } from './ui.js';
 import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
-import { createShadowFit } from './shadowFit.js';
-import { LAYOUT } from './layout.js';
-import { NEAR_SHADOW_MARGIN } from './environment.js';
+import { createSunShadowFit } from './sunShadow.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -71,20 +69,9 @@ const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: e
 
 /* ---------------- Sun shadow fit ----------------
  * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
- * sees, so a low sun's long shadows are not cut off and close views get finer shadows. Casters are
- * the pad and the near plants and rocks, the same zone that casts shadows in environment.js. */
-const shadowFit = createShadowFit(sun, {
-  maxSize: sun.shadow.camera.right - sun.shadow.camera.left,
-  zone: {
-    minX: -LAYOUT.siteX / 2 - NEAR_SHADOW_MARGIN, maxX: LAYOUT.siteX / 2 + NEAR_SHADOW_MARGIN,
-    minZ: -LAYOUT.siteZ / 2 - NEAR_SHADOW_MARGIN, maxZ: LAYOUT.siteZ / 2 + NEAR_SHADOW_MARGIN,
-    top: LAYOUT.mastTopY + 8,       // crown, beacon and their shadows on the mast
-  },
-  casterTop: 100,                   // kites circle up to 99 m
-  receiverMin: -2,
-  receiverMax: LAYOUT.mastTopY + 8,
-  viewDistance: 420,                // receivers further away get a shadow too small to see
-});
+ * sees, so a low sun's long shadows are not cut off and close views get finer shadows. Settings are
+ * in src/sunShadow.js, shared with the smoke test. */
+const shadowFit = createSunShadowFit(sun);
 scene.onBeforeRender = (r, s, cam) => shadowFit.update(cam);
 
 /* ---------------- Live telemetry ---------------- */

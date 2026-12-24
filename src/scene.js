@@ -113,7 +113,7 @@ export function createScene(container) {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 2;
-  controls.maxDistance = 520;
+  controls.maxDistance = CAMERA_MAX_DISTANCE;
   controls.maxPolarAngle = Math.PI / 2 - 0.01; // never below ground
   controls.update();
 
@@ -181,3 +181,7 @@ export function createScene(container) {
 
   return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale };
 }
+
+/** Furthest the orbit camera may zoom out from its target, metres. The sun's shadow fit
+ * (src/shadowFit.js) needs no matching limit, and the smoke test checks shadows at this distance. */
+export const CAMERA_MAX_DISTANCE = 520;

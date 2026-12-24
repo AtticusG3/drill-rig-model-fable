@@ -42,6 +42,8 @@ const { createLabels } = await imp('../src/labels.js');
 const { insidePad, nearRoad } = await imp('../src/site/terrain.js');
 const { MATERIALS } = await imp('../src/materials.js');
 const { findMergedLeftovers } = await imp('./lib/merge-leftovers.mjs');
+const { shadowZoomCover } = await imp('./lib/shadow-zoom.mjs');
+const { CAMERA_MAX_DISTANCE } = await imp('../src/scene.js');
 
 const scene = new THREE.Scene();
 const env = buildEnvironment();
@@ -147,4 +149,14 @@ let leftoverFail = 0;
   console.log(ok ? 'PASS' : 'FAIL', `Merged originals removed: ${r.leftovers} merged originals still in the scene (${r.hiddenLeftovers} of them hidden), ${r.parts} merged parts in ${r.mergedMeshes} merged meshes, ${r.meshes} meshes in the scene (${r.hiddenMeshes} hidden); with the panel toggles off ${t.leftovers} (${t.hiddenMeshes} meshes hidden)${r.examples.length ? `; e.g. ${r.examples.join(', ')}` : ''}`);
 }
 
-process.exit(failed.length || bad || shadowFail || leftoverFail ? 1 : 0);
+// Sun shadow at maximum zoom: with the camera as far out as the orbit controls allow, every pad and
+// mast point in view is inside the fitted sun shadow camera, as it was in main's fixed window.
+let zoomFail = 0;
+{
+  const r = shadowZoomCover();
+  const ok = r.seeing > 0 && r.lost.length === 0;
+  if (!ok) zoomFail++;
+  const worst = r.lost.slice(0, 3).map((c) => `${c.hour} h, target ${c.target.join(',')}, azimuth ${c.az}, elevation ${c.el}, ${c.phone ? 'phone' : c.shift ? 'desktop with panel' : 'desktop'}: pad ${c.pad}, mast ${c.mast}`);
+  console.log(ok ? 'PASS' : 'FAIL', `Sun shadow at maximum zoom (${CAMERA_MAX_DISTANCE} m): ${r.lost.length} of ${r.seeing} cameras lose pad or mast shadow cover; Overview zoomed out at 11:00, pad covered ${r.zoomOut.map((z) => `${z.dist} m ${z.pad}%`).join(', ')}${worst.length ? `; e.g. ${worst.join(' | ')}` : ''}`);
+}
+process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail ? 1 : 0);
