@@ -11,12 +11,13 @@ Small surprises on the right day that never get in the way of the drilling. What
 
 - **Drilling comes first.** An egg never changes `src/sim/`, rig timing, a telemetry value or a start-up check. It never hides equipment, a safety sign or a control.
 - **Easy to miss.** Small, slow, silent, and in keeping with a real site. Put eggs at the offices, crib hut, gate, paddocks and sky, not on the drill floor or in a red zone.
+- **It just happens.** Never move the camera, pop up a message, play a sound or highlight an egg. Captions sit behind the `siteCaptions` flag, off by default.
 - **No unsafe jokes.** Costumes never replace or cover PPE. A fire, injury or breakdown is never a holiday gag. Incidents belong to the incident system in the spec, which always shows the consequence.
 - **Tone is enforced in code,** not per theme:
   - `playful`: any egg.
   - `gentle`: calm eggs, no incidents.
-  - `solemn`: no jokes, eggs or incidents. A plain line such as "Lest we forget." is fine. Drilling carries on.
-- **Cultural and commemorative days** use colour and stillness, never borrowed artwork. Ask the owner before adding one.
+  - `solemn`: no jokes or incidents. Drilling carries on. The day's own traditions are welcome: on Anzac Day that means a dawn service, gunfire breakfast, then two-up for off-shift crew from midday. Remembrance Day's minute stays still.
+- **Cultural and commemorative days** use real traditions, colour or stillness, never borrowed artwork. Ask the owner before adding one.
 - **Off switch.** The panel has one, and live telemetry mode turns eggs off.
 
 ## The engine

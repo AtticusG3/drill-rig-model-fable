@@ -13,6 +13,9 @@
 - Site life must not interfere with production.
 - Unsafe behaviour is always punished in the scene. Example: a fire is put out, then the crew who caused it are escorted to the office and leave the rig for good.
 - Calendar easter eggs are included.
+- Everything happens naturally, like a real crew at work. Nothing takes focus from the drilling or the camera.
+- Captions sit behind a flag that is off by default.
+- Anzac Day is marked with its traditions, two-up included. Reverence and celebration go together.
 
 ## Rules
 
@@ -22,6 +25,7 @@
 4. **Incidents stay off the drill floor and away from the well.** A real rig would stop work for a fire or a red zone breach there, so showing drilling carry on would teach the wrong lesson.
 5. **Only the people who caused it are punished.** Anyone who reports a hazard or stops a job is thanked.
 6. **Live telemetry mode shows no incidents or eggs,** so nobody mistakes one for a real event.
+7. **Nothing asks for attention.** Site life never moves the camera, opens a panel, pops up a message, plays a sound or highlights itself. It happens at normal working pace, whether or not anyone is looking.
 
 ## Normal crew work
 
@@ -61,7 +65,7 @@ flowchart LR
   F --> G[Replacement arrives and is inducted]
 ```
 
-A short caption names the unsafe act, the rule broken and the result, so a trainee does not have to guess. The person who left does not come back in that session.
+The scene tells the story by itself. An optional caption can name the unsafe act, the rule broken and the result. It sits behind the `siteCaptions` flag, which is off by default. The person who left does not come back in that session.
 
 ## Environment
 
@@ -80,7 +84,7 @@ The date engine and tone rules are in the [calendar-easter-eggs skill](../../.ag
 | New Year | Distant fireworks from the station homestead at night |
 | Australia Day | Barbecue at the crib hut, cricket stumps beside the car park |
 | Easter | A bilby near the fence at dusk, eggs on the crib hut table |
-| Anzac Day | Flag at half mast until midday, dawn light, "Lest we forget." No eggs or incidents |
+| Anzac Day | Dawn: off-shift crew gather at the flag, at half mast, for a short service, with rosemary on their shirts. Morning: gunfire breakfast and Anzac biscuits at the crib hut. From midday: flag to full mast, and off-shift crew play two-up in a ring beside the crib hut, with a spinner, a kip and pennies. No alcohol on site and no incidents |
 | Remembrance Day | Poppy on the office door. At 11:00, crew who are not on a task stand still for one minute |
 | R U OK? Day and World Mental Health Day | Two workers share a cuppa and a talk at the crib hut |
 | World Suicide Prevention Day | One small yellow light at the office and a plain check-in line |
@@ -93,7 +97,7 @@ The date engine and tone rules are in the [calendar-easter-eggs skill](../../.ag
 
 ## Controls
 
-The panel gets separate switches for incidents and easter eggs. A trainer can also start a chosen incident.
+The panel gets separate switches for incidents and easter eggs, and one for captions, which starts off. A trainer can also start a chosen incident.
 
 ## Pass criteria
 
@@ -105,8 +109,9 @@ The panel gets separate switches for incidents and easter eggs. A trainer can al
 | L4 | At every sampled step, no crew member is in the path of moving gear, except the named person in an incident |
 | L5 | Every crew member outside wears full PPE, except the named person in a PPE incident |
 | L6 | A dismissed worker leaves through the gate and does not return in that session |
-| L7 | The calendar test passes, every entry previews cleanly, and no incident or joke runs on a `solemn` day |
+| L7 | The calendar test passes, every entry previews cleanly, and no incident or joke runs on a `solemn` day. Anzac Day shows the service before the two-up, with off-shift crew only |
 | L8 | Stage budgets in [spec 0002](0002-photoreal-picture.md) still pass with the full crew and one incident running |
+| L9 | With default settings, no caption or message appears, and the camera path and panel state are identical with site life on and off |
 
 ## Still to settle
 
