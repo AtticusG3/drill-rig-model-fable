@@ -179,9 +179,11 @@ both truck routes are swept against every mesh on the pad and must keep more tha
 
 The clock runs 24 hours in 10 minutes by default (*Day / night cycle*), or set *Time of day* by
 hand. The sun rises over the pipe-rack side (+X) at 06:00, peaks at 65° at noon and sets over the
-drawworks side at 18:00; at night the same shadow-casting light becomes the moon. Sky, horizon
-haze, fog, clouds and the image-based lighting follow the sun, with a warm glow at dawn and dusk
-and stars at night. At dusk the four floodlight towers, the mast and racking-board lights, the
+drawworks side at 18:00; at night the same shadow-casting light becomes the moon. Its one shadow
+map is refitted to the camera every frame, so a low sun's long mast shadow is drawn to its tip when
+the view looks along it. Sun shadows come from the pad and the ground within 60 m of its edge. Sky,
+horizon haze, fog, clouds and the image-based lighting follow the sun, with a warm glow at dawn and
+dusk and stars at night. At dusk the four floodlight towers, the mast and racking-board lights, the
 cabin windows and the red crown beacon switch on; kites roost and dust dims with the light.
 
 ## 9. Live telemetry (external rig control)
@@ -294,10 +296,10 @@ rendering is slow: `all` takes about 90 minutes. Set `CHROMIUM_PATH` as for the 
 - Thread make-up advance (≈0.1 m) is not modelled; the derrickman and floor crew are implied by the motion, not modelled as figures.
 - The drill string below ground is a fixed 95 m visual; there is no hole depth, hookload or torque.
 - Over-crown drilling-line wraps are straight links rather than arcs.
-- Around 1,900 draw calls. Fine on a discrete GPU; integrated GPUs may prefer the Shadows toggle off.
+- Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 379 with shadows on and 211 with shadows off at 1280x720 (4096 PCF soft shadow map); 495 with shadows on and 209 with shadows off at 390x844 with touch (2048 PCF shadow map).
 - The directional-drilling side is surface kit only (DD and MWD cabins); there is no well path, survey or toolface display.
 - Live telemetry animates the hoist, rotation, slips, pumps and stand handling at well centre. The catwalk, mousehole and iron roughneck are not driven by the feed, and trip-in on elevators is shown as made up to the top drive until the block geometry says otherwise.
 - A fault that persists (for example a block-height sensor reading feet as metres) is accepted after three agreeing samples, then clamped if it leaves the model's travel.
 - Stand building assumes a deep, cased mousehole that takes a double; rigs with a single-joint mousehole build doubles only.
 - Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time.
-- Livestock and tumbleweeds sit outside the sun shadow map, so they use simple blob shadows.
+- Livestock and tumbleweeds roam mostly outside the area that casts sun shadows (the pad and 60 m around it), so they use simple blob shadows.
