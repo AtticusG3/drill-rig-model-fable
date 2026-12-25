@@ -164,6 +164,14 @@ export const LAYOUT = Object.freeze({
   drillDisplacementClosed: 0.375 / 28.5,  // m3/m, closed end with tool joints (float in the string), assumption
   tripTankCapacity: 8.0,          // m3, assumption
   tripTankReset: 4.0,             // m3 at reset, assumption
+  // Trip tank transfers (assumptions): before a stand run or the slug settling would take the tank above
+  // the high level it is dumped to the active system, and before a stand pull would take it below the
+  // low level it is refilled from the active system, each to the working level, as its own step with
+  // the string still. A trip out also brings the tank to the working level before it is lined up when
+  // the settling rise or the first pull would cross a level.
+  tripTankHighLevel: 7.0,         // m3, assumption: dump trigger, leaves 1 m3 of the 8 m3 tank as margin
+  tripTankLowLevel: 1.0,          // m3, assumption: refill trigger
+  tripTankWorkingLevel: 4.0,      // m3, assumption: level a dump or refill leaves (same as at reset)
   pillTankReset: 3.0,             // m3 at reset, assumption
   slugVolume: 3.0,                // m3, assumption
   slugDensity: 1.44,              // sg, assumption
@@ -227,6 +235,8 @@ export const LAYOUT = Object.freeze({
     slug: { name: 'Pumping the slug', screen: 12, real: 900 },                     // ramp and hold, assumption
     slugSettle: { name: 'Waiting for the slug to settle', screen: 5, real: 300 },
     lineUpTripTank: { name: 'Lining up the trip tank', screen: 2, real: 60 },
+    tripTankDump: { name: 'Dumping the trip tank to the active system', screen: 3, real: 180 },   // about 1 m3/min transfer pump, assumption
+    tripTankFill: { name: 'Filling the trip tank from the active system', screen: 3, real: 180 },  // about 1 m3/min transfer pump, assumption
     fillPipe: { name: 'Filling the pipe', screen: 5, real: 180 },                  // ramp and hold, assumption
     breakCirculation: { name: 'Breaking circulation', screen: 5, real: 300 },      // ramp and hold, 5 min (SWPSC: at least 5 min)
     tag: { name: 'Tagging bottom', screen: 2, real: 30 },

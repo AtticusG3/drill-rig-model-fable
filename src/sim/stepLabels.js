@@ -6,6 +6,8 @@
  *
  * `end(s)` reads a plain copy of the rig state at the end of the step.
  */
+import { LAYOUT as L } from '../layout.js';
+
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const bled = (s) => s.flow === 0 && s.spp <= 50;
 const inSlipsFree = (s) => s.slips >= 0.999 && !s.connected;
@@ -60,6 +62,8 @@ export const STEP_LABELS = {
   pumpSlug: T('Pump the slug from the pill tank and displace it into the pipe', 'slug', (s) => s.flow > 0 && s.connected),
   lineUpTripTank: T('Line up the trip tank on the well', 'lineUpTripTank', (s) => s.tripTankLinedUp === true),
   lineOffTripTank: T('Line the well back to the active system', 'lineUpTripTank', (s) => s.tripTankLinedUp === false),
+  tripTankDump: T('Dump the trip tank to the active system, string still', 'tripTankDump', (s) => near(s.tripTankVolume, L.tripTankWorkingLevel, 0.001) && s.flow === 0),
+  tripTankFill: T('Fill the trip tank from the active system, string still', 'tripTankFill', (s) => near(s.tripTankVolume, L.tripTankWorkingLevel, 0.001) && s.flow === 0),
   lowerToSlips: T('Lower the string to slip height', 'running', (s) => s.connected),
   setSlipsMidStand: T('Set slips under the lower connection, close the elevator round the stand', 'slips', (s) => s.slips >= 0.999 && s.connected && s.elevator === 1),
   slugSettle: T('Wait for the slug to settle: trip tank rises', 'slugSettle', (s) => s.tripTankLinedUp === true && s.flow === 0),

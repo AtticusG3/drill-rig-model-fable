@@ -321,6 +321,24 @@ const lineUpTripTank = (displacement) => tween('lineUpTripTank', ACT.lineUpTripT
 });
 const lineOffTripTank = () => tween('lineOffTripTank', ACT.lineUpTripTank.screen, {}, { end: (st) => { st.tripTankLinedUp = false; } });
 
+/**
+ * Trip tank dump or refill to the working level when a coming change of `rise` m3 (negative for a
+ * fall) would take it past the high or low level (src/layout.js). Its own step: the string does not
+ * move, so the volume changes only by the transfer.
+ */
+function* tripTankTransfer(s, rise) {
+  const v = s.tripTankVolume;
+  if (v + rise > L.tripTankHighLevel + 1e-9) {
+    yield tween('tripTankDump', ACT.tripTankDump.screen, { tripTankVolume: L.tripTankWorkingLevel }, { end: (st) => { st.tripTankVolume = L.tripTankWorkingLevel; } });
+  } else if (v + rise < L.tripTankLowLevel - 1e-9) {
+    yield tween('tripTankFill', ACT.tripTankFill.screen, { tripTankVolume: L.tripTankWorkingLevel }, { end: (st) => { st.tripTankVolume = L.tripTankWorkingLevel; } });
+  }
+}
+/** Trip tank change of one stand: steel displacement per metre times a stand. */
+const standVolume = (perMetre) => perMetre * STAND;
+/** Slug settling rise of the trip tank (m3). */
+const SETTLE_RISE = L.slugVolume * (L.slugDensity / L.mudDensity - 1);
+
 function breakOutTopDrive() {
   let q0 = 0;
   return spin('breakOutTopDrive', ACT.breakOut.screen, -3, (s, d) => { s.quillAngle += d; }, {
@@ -582,6 +600,7 @@ export function* drillingProgram(s) {
 /** Why Trip out cannot start from this state, or null. */
 export function tripOutRefusal(s) {
   if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand above the slips.';
+  if (!s.tripPrepared && tripNeedsMidStand(s) && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand picked up off bottom.';
   // the mid-stand pick-up goes to slip height plus one stand; from higher up that is a move down, which
   // must not reach bottom (a hoist position only Live can leave)
   if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) <= s.q - Q_MID_STAND + 0.01) {
@@ -597,11 +616,25 @@ export function tripOutRefusal(s) {
  * way down a stand (q more than 0.3 m above slip height) the pick-up goes to slip height plus one
  * stand with the pumps on, the slips go under the lower connection, and that stand is racked first.
  */
+/**
+ * The trip out picks up to slip height plus one stand when the block is part way down a stand, or
+ * when going to slip height would leave the bit less than 0.3 m off bottom (a string in the slips
+ * with the bit on bottom, which only Live can leave).
+ */
+function tripNeedsMidStand(s) {
+  if (s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9) return true;
+  const q = s.connected ? s.q : s.stringTopY + SAVER;       // block position once made up to the string
+  return offBottom(s) + (Q_SLIPS - q) < 0.3 - 1e-9;
+}
+
 function* tripOutPreparation(s) {
-  const midStand = s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9;
+  const midStand = tripNeedsMidStand(s);
   yield* stopRotation(s);
   if (s.slips > 0) yield pullSlips();
   if (s.tripTankLinedUp) yield lineOffTripTank();
+  // bring the trip tank to a level that takes the settling rise and the first pull before it is lined up
+  if (s.tripTankVolume + SETTLE_RISE > L.tripTankHighLevel + 1e-9) yield* tripTankTransfer(s, SETTLE_RISE);
+  else yield* tripTankTransfer(s, -standVolume(L.drillDisplacementDry));
   yield* pumpsUp(s);
   if (midStand) yield move('pickUpMidStand', Q_MID_STAND, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
   else if (Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
@@ -687,6 +720,7 @@ export function* tripOutProgram(s) {
       yield haltStep('haltSetbackFull');
       return;
     }
+    yield* tripTankTransfer(s, -standVolume(L.drillDisplacementDry));
     // guard on the step itself: the empty elevator is never lowered to the rotary table unless the
     // string is in the slips with the top drive broken out. Otherwise the trip is not prepared.
     if (!tripReadyToPull(s)) {
@@ -747,6 +781,8 @@ export function* tripInProgram(s) {
     // at the shoe: the bit is inside casing and the next stand would take it into open hole
     if (!s.shoeCirculated && s.bitDepth < L.shoeDepth && s.bitDepth + STAND > L.shoeDepth) yield* circulateAtShoe(s);
     const slot = nextFullSlot(s);
+    // the last stand (made up and washed down) also goes in on the trip tank until the top drive is made up
+    yield* tripTankTransfer(s, standVolume(L.drillDisplacementClosed));
     if (offBottom(s) <= STAND + L.standOffBottomMargin || slot < 0) break;
     yield* runStandIn(s, slot);
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
 import {
-  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth,
+  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth, setStringTop,
 } from '../sim/rigState.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -73,7 +73,8 @@ export class LiveDriver {
       s.slips = 0;                 // string on the hook, wherever the block is
     } else {
       s.slips = 1;
-      s.stringTopY = STUMP_Y;
+      // the string is handed back in the slips at the stump; the bit stays where the feed left it
+      setStringTop(s, STUMP_Y);
       s.q = Math.max(s.q, STUMP_Y + SAVER + 0.3);
       s.rpm = 0;
       s.pumpsOn = false;

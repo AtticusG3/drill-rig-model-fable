@@ -66,6 +66,24 @@ let afterOut = null;
   runs.push(['Build stands after a trip out stopped with 8 racked, until the setback is full', record(rig, { maxTime: 3000 })]);
 }
 {
+  // Trip out with the trip tank low: the refill step (the dump is reached by repeated trips, below)
+  const rig = makeRig();
+  const plain = JSON.parse(JSON.stringify(rig.state));
+  plain.tripTankVolume = 0.3;
+  rig.loadState(plain);
+  rig.setMode('hoisting');
+  runs.push(['Trip out from a low trip tank to the first stand racked', record(rig, { maxTime: 900, until: (r) => r.racked >= 2 && r.act === 'slips' })]);
+}
+if (afterOut) {
+  // a second and third trip out and trip in on the same rig: the trip tank dump steps
+  for (let c = 2; c <= 3; c++) {
+    afterOut.setMode('hoisting');
+    runs.push([`Trip out, cycle ${c}`, record(afterOut, { maxTime: 3000 })]);
+    afterOut.setMode('tripIn');
+    runs.push([`Trip in, cycle ${c}`, record(afterOut, { maxTime: 3000 })]);
+  }
+}
+{
   // a drilled-down stand then Trip out: the short pick-up to slip height
   const rig = makeRig();
   rig.setMode('drilling');
