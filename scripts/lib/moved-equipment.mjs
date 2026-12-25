@@ -11,6 +11,7 @@
 //    inside a rule's region that is not moved by that rule must still be on the branch.
 import { LAYOUT } from '../../src/layout.js';
 import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings } from '../../src/structure.js';
+import { hoseSag } from '../../src/hoseSag.js';
 
 /** Pairs boxes of A with boxes of B within `tol` on all six bounds. */
 export function matchBoxes(A, B, tol = 0.01) {
@@ -92,6 +93,64 @@ function cylBox(a, b, r, shape = 'cyl') {
   return [lo, hi];
 }
 const ballBox = (p, r) => [p.map((v) => v - r), p.map((v) => v + r)];
+
+/*
+ * Rotary hose box (fix round 2): the view draws the hose as a tube of radius r round the cubic Bezier
+ * from `a` to `b` whose inner control points come from the shared sag rule (src/hoseSag.js), the same
+ * call src/geometry.js Hose makes. Like the view, the curve is cut into `segments` pieces of equal arc
+ * length (from a 200 step arc length table) and a ring is placed at each cut. A circle of radius r
+ * square to the unit tangent t reaches r * sqrt(1 - t_i^2) along axis i, so the box is the ring
+ * centres pushed out by that much. The drawn ring has 8 vertices, which sit inside this circle by at
+ * most r (1 - cos 22.5 deg), under 0.008 m for the 0.1 m hose.
+ */
+function hoseBox(a, b, r, length, minSag, segments) {
+  const { v1, v2 } = hoseSag({ x: a[0], y: a[1], z: a[2] }, { x: b[0], y: b[1], z: b[2] }, length, minSag);
+  const at = (t) => { const s = 1 - t; return [0, 1, 2].map((i) => s * s * s * a[i] + 3 * s * s * t * v1[i] + 3 * s * t * t * v2[i] + t * t * t * b[i]); };
+  const tan = (t) => { const s = 1 - t; return [0, 1, 2].map((i) => 3 * s * s * (v1[i] - a[i]) + 6 * s * t * (v2[i] - v1[i]) + 3 * t * t * (b[i] - v2[i])); };
+  const DIV = 200, arc = [0];
+  for (let k = 1; k <= DIV; k++) { const p = at((k - 1) / DIV), q = at(k / DIV); arc.push(arc[k - 1] + Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])); }
+  const tOf = (u) => {
+    const target = u * arc[DIV];
+    let k = 0;
+    while (k < DIV - 1 && arc[k + 1] < target) k++;
+    return (k + (target - arc[k]) / (arc[k + 1] - arc[k])) / DIV;
+  };
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k <= segments; k++) {
+    const t = tOf(k / segments), p = at(t), d = tan(t);
+    const dl = Math.hypot(...d) || 1;
+    for (let i = 0; i < 3; i++) {
+      const reach = r * Math.sqrt(Math.max(0, 1 - (d[i] / dl) ** 2));
+      lo[i] = Math.min(lo[i], p[i] - reach);
+      hi[i] = Math.max(hi[i], p[i] + reach);
+    }
+  }
+  return [lo, hi];
+}
+const ROTARY_HOSE_RADIUS = 0.1, ROTARY_HOSE_SEGMENTS = 48;   // as src/rig/mudSystem.js builds the rotary hose (new Hose(...))
+
+/*
+ * Mousehole (fix round 2) as src/rig/substructure.js builds it from L.mousehole and
+ * L.mouseholeCollarTop: the scabbard sleeve (radius 0.2) from 0.15 m below the floor to the underside
+ * of the collar, and the safety yellow collar (radius 0.24, 0.08 m deep) whose top is the collar top.
+ * The scabbard pipe into the ground lies below the rule's region.
+ */
+function mouseholeParts(L) {
+  const [mx, my, mz] = L.mousehole, ct = L.mouseholeCollarTop;
+  const cylY = (r, y0, y1) => [[mx - r, y0, mz - r], [mx + r, y1, mz + r]];
+  return [cylY(0.2, my - 0.15, my + ct - 0.04), cylY(0.24, my + ct - 0.08, my + ct)];
+}
+
+/*
+ * Discharge ground run (fix round 2) inside its rule's region, as src/rig/mudSystem.js builds it: the
+ * 0.12 m pipe at HEADER_Y along z = L.standpipeRiserZ from GROUND_RUN_X to the standpipe riser at
+ * L.standpipeX, and the corner ball (1.05 x the pipe radius) at each end. The run's other legs and the
+ * riser lie outside the region.
+ */
+function groundRunParts(L) {
+  const a = [GROUND_RUN_X, HEADER_Y, L.standpipeRiserZ], b = [L.standpipeX, HEADER_Y, L.standpipeRiserZ];
+  return [cylBox(a, b, 0.12), ballBox(a, 0.12 * 1.05), ballBox(b, 0.12 * 1.05)];
+}
 
 /*
  * Racking board and fingerboard as src/rig/mast.js builds them from fingerboardGeometry(): each finger
@@ -186,7 +245,15 @@ function predictions(L, regions) {
     'racking board and fingerboard': { count: board.parts.length, parts: board.parts, groups: board.groups, partTol: 0.015, points: [], tol: 0.05 },
     'standpipe clamps': { count: standpipeClamps().length, points: standpipeClamps().map(([a, b]) => a.map((v, i) => (v + b[i]) / 2)), tol: 0.05 },
     'standpipe, manifold and gooseneck': { count: column.parts.length, parts: column.parts, groups: column.groups, partTol: 0.015, points: [[L.standpipeX, (L.standpipeTopY + 7) / 2, L.standpipeZ]], tol: 0.05 },
-    'rotary hose': { count: 1, points: [[out[0], out[1] - 1, out[2]]], tol: 0.3, contain: true },
+    // fix round 2: the whole hose box from the shared sag rule, its end points and radius (0.02 m on
+    // all six sides), in place of one point inside the box with 0.3 m to spare; the point is kept
+    'rotary hose': { count: 1, points: [[out[0], out[1] - 1, out[2]]], tol: 0.3, contain: true,
+      parts: [hoseBox(out, L.hoseInlet.map((v, i) => v + (i === 1 ? L.qReset : 0)), ROTARY_HOSE_RADIUS, L.rotaryHoseLength, L.rotaryHoseMinSag, ROTARY_HOSE_SEGMENTS)],
+      groups: { 'rotary hose': 1 }, partTol: 0.02 },
+    // fix round 2: the scabbard sleeve and the safety yellow collar on top (src/rig/substructure.js)
+    'mousehole collar (stand building)': { count: mouseholeParts(L).length, parts: mouseholeParts(L), groups: { 'scabbard sleeve': 1, 'yellow collar': 1 }, partTol: 0.015, points: [], tol: 0 },
+    // fix round 2: the run along the centre panel to the riser and a ball at each corner (src/rig/mudSystem.js)
+    'discharge ground run to the standpipe': { count: groundRunParts(L).length, parts: groundRunParts(L), groups: { 'ground run pipe': 1, 'corner balls': 2 }, partTol: 0.015, points: [], tol: 0 },
   };
 }
 
@@ -229,10 +296,10 @@ export function movedOnPurposeRules() {
       notMovedOnMain: (b) => b[4] - b[1] < 0.2 && Math.abs((b[1] + b[4]) / 2 - ringTopY) < 0.1 && b[3] - b[0] >= 2 * halfX(ringTopY) - 0.3 },
     { name: 'standpipe, manifold and gooseneck', owner: /^MudSystem(\/FlowIndicators)?$/, main: column(M.standpipeX, M.standpipeZ, GROUND_RUN_Z), branch: column(L.standpipeX, L.standpipeZ, GROUND_RUN_Z), expect: P['standpipe, manifold and gooseneck'] },
     { name: 'standpipe clamps', owner: /^MudSystem$/, main: clamps(M.standpipeX, M.standpipeZ, L.mastHalfZ - 0.1), branch: clamps(L.standpipeX, L.standpipeZ, L.standpipeZ), expect: P['standpipe clamps'] },
-    { name: 'discharge ground run to the standpipe', owner: /^MudSystem$/, main: groundRun(M.standpipeX), branch: groundRun(L.standpipeX) },
+    { name: 'discharge ground run to the standpipe', owner: /^MudSystem$/, main: groundRun(M.standpipeX), branch: groundRun(L.standpipeX), expect: P['discharge ground run to the standpipe'] },
     { name: 'rotary hose', owner: /^MudSystem\/RotaryHose$/, main: R([M.standpipeX - 0.5, M.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [M.hoseInlet[2] - 0.5, M.standpipeZ + 0.5]), branch: R([L.standpipeX - 0.5, L.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [L.standpipeZ - 0.5, L.hoseInlet[2] + 0.5]), expect: P['rotary hose'] },
     { name: 'top drive hose inlet', owner: /^Rig\/HoistingAssembly\/TopDrive$/, main: inlet(M.hoseInlet), branch: inlet(L.hoseInlet) },
-    { name: 'mousehole collar (stand building)', owner: /^Rig\/Substructure$/, main: mousehole, branch: mousehole },
+    { name: 'mousehole collar (stand building)', owner: /^Rig\/Substructure$/, main: mousehole, branch: mousehole, expect: P['mousehole collar (stand building)'] },
   ];
 }
 

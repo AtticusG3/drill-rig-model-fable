@@ -482,6 +482,15 @@ otherwise, and each was shown to fail with its fault put back:
   column). This is stricter than the old finger centres (0.05 m): deleting one finger, one girder or
   one grating bar, the gooseneck elbow or the fixed hose end fittings, or moving one finger tip
   0.05 m, now fails, as do the earlier faults.
+  Fix round 2 closed four edits that still passed: a 0.2 m sideways shift of the rotary hose, a hose
+  box of half its length, a deleted mousehole collar and a deleted ground run pipe at the standpipe.
+  The hose rule now predicts the whole hose box from the shared sag rule (`src/hoseSag.js`), the hose
+  end points at the reset hoist position, its radius and its 48 rings, and the built box must match
+  on all six sides within 0.02 m (before: one point inside the box with 0.3 m to spare, still kept).
+  The mousehole rule now predicts its two boxes (scabbard sleeve and yellow collar) from
+  `L.mousehole` and `L.mouseholeCollarTop`, and the ground run rule its three (the pipe along the
+  centre panel to the riser and a corner ball at each end) from `src/layout.js` and the ground run
+  numbers in `src/rig/mudSystem.js`, each within 0.015 m and with the count. Nothing was loosened.
 - *Pill tank over several trips* (`scripts/stage7-tank-check.mjs`, new): three trip out and trip in
   cycles without a reset, a trip out stopped part way through the slug and restarted, and a restart
   from a state saved part way through the slug. The pill tank must stay between 0 and 3.0 m³ on every
