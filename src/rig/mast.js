@@ -31,15 +31,20 @@ export function buildMast() {
   const halfXAt = (i) => THREE.MathUtils.lerp(L.mastBaseHalfX, L.mastTopHalfX, i / L.mastBays);
   const rings = [];
   for (let i = 0; i <= L.mastBays; i++) rings.push(ringNodes(0, L.mastBaseY + i * bayH, 0, halfXAt(i), L.mastHalfZ));
+  // ring faces run node f to f + 1 (ringNodes): face 0 is at -mastHalfZ, face 2 at +mastHalfZ. The open
+  // face is the one the fingerboard hangs from, and the knee braces leave out the V-door (catwalk) face.
+  const openFace = L.fingerboardFaceZ >= 0 ? 2 : 0;
+  const vDoorFace = L.catwalkZ0 >= 0 ? 2 : 0;
 
   for (let i = 0; i < L.mastBays; i++) {
     const bottom = rings[i];
     const top = rings[i + 1];
-    // Faces: 0 = -Z rear, 1 = +X, 2 = +Z front (V-door), 3 = -X
+    // Faces: 0 = -Z, 1 = +X, 2 = +Z, 3 = -X; the open face is on the fingerboard side (openFace)
     // The V-door face is open (no bracing, no ring member) up to mastFrontOpenTopY so racked
     // stands can be swung between well centre and the fingerboard in front of the mast.
     const frontOpen = top[0].y <= L.mastFrontOpenTopY + 1e-6;
-    const faces = [true, i >= 1, !frontOpen, i >= 1];
+    const faces = [true, i >= 1, true, i >= 1];
+    faces[openFace] = !frontOpen;
     const crownBay = i === L.mastBays - 1;
     const horizR = crownBay ? 0.11 : 0.085;
     addTrussBay(batches, bottom, top, {
@@ -50,7 +55,7 @@ export function buildMast() {
       topRing: false,
     });
     for (let f = 0; f < 4; f++) {
-      if (f === 2 && frontOpen && top[0].y < L.mastFrontOpenTopY - 1e-6) continue;   // keep the ring at the top of the opening
+      if (f === openFace && frontOpen && top[0].y < L.mastFrontOpenTopY - 1e-6) continue;   // keep the ring at the top of the opening
       horiz.add(top[f], top[(f + 1) % 4], horizR);
     }
     // mid-bay horizontal on braced faces (lattice panel points)
@@ -68,7 +73,7 @@ export function buildMast() {
   }
   const kneeR = 0.07;
   for (let f = 0; f < 4; f++) {
-    if (f === 2) continue; // V-door side
+    if (f === vDoorFace) continue; // V-door side
     const a = rings[0][f];
     const b = rings[0][(f + 1) % 4];
     const up = v3(0, 2.2, 0);

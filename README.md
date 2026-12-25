@@ -172,6 +172,17 @@ ticks of at most 1/30 s of simulated time (`LAYOUT.maxSimTick`), so the factor s
 rates and at sim speed 4; `npm run check` also measures every step on the wall clock at 60, 30 and
 10 fps with sim speeds 0.25, 1 and 4 through the same route the panel uses.
 | Pick up 0.5 m after tagging bottom | Trip in | Drilling manual practice 0.3 to 0.6 m |
+| Trapped standpipe pressure 200 kPa after the pumps stop, bled off at 50 kPa or less | Pumps | Assumption (bled-off level from the contract) |
+| Fill the pipe at 30% and break circulation at 60% of drilling flow | Trip in | Assumption |
+| Trip acceleration 0.3 m/s² real, multiplied by the factor squared on screen | Speeds | Assumption |
+| Wash down ends 0.3 m off bottom, then the bit is tagged at 0.15 m/s with 0.3 m/s² on screen | Drilling, trip in | Assumption |
+| Pick up after the tag at 0.3 m/s with 0.5 m/s² on screen | Trip in | Assumption |
+| Trip in runs a full stand only while more than one stand plus 0.5 m is left to bottom | Trip in | Assumption |
+| V-door face of the mast open to 40 m so stands swing between well centre and the fingerboard | Layout | Model value from the stage 7 layout study, an assumption |
+| Rotary hose 26 m long with at least 2 m of sag (sag rule in `src/hoseSag.js`) | Layout | Assumption; sag rule is a model value |
+| Pump discharge riser 1 m below the floor at z 0.6 m | Layout | Model value |
+| Live: links start tilting to the fingerboard 4 m below the latch height, and swing a stand top at 3 rad/s | Live | Model values (the feed has no link tilt) |
+| Each tick at most 1/30 s of simulated time | Time factor | Model value |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
 
 ## 5. Controls
@@ -214,7 +225,7 @@ site stays in view. On touch devices the render resolution is capped at 1.5x, sh
 map, and if the frame rate stays under 24 fps the resolution steps down (and finally shadows
 switch off; the *Shadows* box turns them back on).
 
-## 6. Validation (runs at start-up; 18 checks)
+## 6. Validation (runs at start-up; 19 checks)
 
 Spatial checks on the scene: well-centre alignment; crown above block at max hoist; block above
 top drive; top drive and drill-down elevator above the rotary/deck at min hoist; floor ≈ 8 m;
@@ -226,9 +237,11 @@ Procedure checks (headless dry runs, rules applied every 1/30 s tick): string al
 during pipe transfer; elevator never below the rotary clearance; saver sub never driven into a
 tubular; anything latched sits exactly in the elevator; no tubular through the deck, the stump or a
 racked stand; no tubular jumps between ticks; catwalk trough above deck height inside the floor
-footprint. Runs: one drilling connection, one trip-out stand, one complete stand build (three joints from
-the rack through the mousehole to the fingerboard), and a full cycle
-(drill until the setback is empty, then trip out until it is full).
+footprint. Runs: one drilling connection; a trip out from reset through its preparation, the stand
+above the slips racked and one stand pulled and racked; stand building from reset refused with the
+state untouched; one complete stand build inside casing (three joints from the rack through the
+mousehole to the fingerboard); and a full cycle (drill until the setback is empty, then trip out until
+it is full).
 
 Site checks: the three third-party cabins sit on the pad and do not overlap any other equipment;
 both truck routes are swept against every mesh on the pad and must keep more than 0.3 m clear
@@ -454,6 +467,11 @@ otherwise, and each was shown to fail with its fault put back:
   at x 0.25 or -0.25) passed all 7 runs; only the static slot rule in `npm run check` caught it. Now
   5 of the 7 runs fail. Nothing in the old measurement was removed.
 
+None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
+Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the
+layout. A tick by tick state trace of every program and of Live drilling and tripping from reset, and
+a hash of the built mast and mud system geometry, are identical before and after.
+
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
 and pictures to the results folder, serves only on 127.0.0.1 and exits 1 on any failure. Software
@@ -471,7 +489,7 @@ portrait) and fails if any pad or mast point in view falls outside the sun's sha
 
 - Animation time is accelerated (drilling 0.8 m/s); the drawworks drum turns at a quarter of its true 10-line speed so it reads at 60 fps.
 - Thread make-up advance (≈0.1 m) is not modelled; the derrickman and floor crew are implied by the motion, not modelled as figures.
-- The drill string below ground is a fixed 95 m visual; there is no hole depth, hookload or torque.
+- The drill string below ground is a fixed 95 m visual. The simulator tracks bit depth and hole depth, but there is no hookload or torque.
 - Over-crown drilling-line wraps are straight links rather than arcs.
 - Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 379 with shadows on and 211 with shadows off at 1280x720 (4096 PCF soft shadow map); 495 with shadows on and 209 with shadows off at 390x844 with touch (2048 PCF shadow map).
 - The directional-drilling side is surface kit only (DD and MWD cabins); there is no well path, survey or toolface display.

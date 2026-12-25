@@ -26,7 +26,7 @@ export const LAYOUT = Object.freeze({
   guideRailX: 1.5,
   guideRailZ: -1.5,
   monkeyBoardY: 35.0,      // racking board deck; fingers sit 0.25 m above it, stand tops at 36.55 m
-  mastFrontOpenTopY: 40.0, // V-door face has no bracing from the floor up to this ring, so racked stands swing through it
+  mastFrontOpenTopY: 40.0, // V-door face has no bracing from the floor up to this ring, so racked stands swing through it (assumption, stage 7 layout study)
 
   // Hoisting assembly, local datum 0 = quill bottom (top of saver sub thread)
   topDriveHeight: 5.0,    // quill bottom .. bail
@@ -102,6 +102,8 @@ export const LAYOUT = Object.freeze({
   hoseInlet: [-0.45, 5.0, -0.3],             // gooseneck on the top drive, local to the quill datum
   rotaryHoseLength: 26,                      // m, drawn rotary hose length, assumption; the sag rule is in src/hoseSag.js
   rotaryHoseMinSag: 2.0,                     // m, least sag of the drawn rotary hose, model value
+  standpipeRiserDrop: 1.0,                   // m below the floor where the pump discharge riser jogs to the standpipe, model value
+  standpipeRiserZ: 0.6,                      // z of the riser beside the BOP, clear of the kill line at z = 0, model value
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,
@@ -159,7 +161,14 @@ export const LAYOUT = Object.freeze({
   sppBledOff: 50,                 // kPa or less counts as bled off (contract S7-07)
   tagGap: 0.3,                    // m, wash down ends this far off bottom, then the bit is tagged gently, assumption
   pickUpAfterTag: 0.5,            // m, pick up after tagging bottom (0.3 to 0.6 m: drilling manual PDC practice), assumption
-  standOffBottomMargin: 0.5,      // m, trip in runs a full stand only while more than one stand plus this is left to bottom
+  tagSpeed: 0.15,                 // m/s on screen, easing the bit onto bottom, assumption
+  tagAccel: 0.3,                  // m/s2 on screen, assumption
+  pickUpAfterTagSpeed: 0.3,       // m/s on screen, short pick-up after the tag, assumption
+  pickUpAfterTagAccel: 0.5,       // m/s2 on screen, assumption
+  // Live telemetry link tilt (the feed has no link tilt, so the model infers it): model values
+  liveRackTiltBelowLatch: 4,      // m below the latch height where the empty elevator's links start tilting to the fingerboard, model value
+  liveStandSwingTiltRate: 3,      // rad/s link tilt while a stand top swings from the fingerboard to well centre, model value
+  standOffBottomMargin: 0.5,      // m, trip in runs a full stand only while more than one stand plus this is left to bottom, assumption
   drillDisplacementDry: 0.105 / 28.5,     // m3/m, 5 in 19.5 lb/ft with tool joints, dry (IWCF metal displacement table), assumption
   drillDisplacementClosed: 0.375 / 28.5,  // m3/m, closed end with tool joints (float in the string), assumption
   tripTankCapacity: 8.0,          // m3, assumption
@@ -184,8 +193,9 @@ export const LAYOUT = Object.freeze({
   tripSpeedOpenHole: 0.30,        // m/s pulling or running with the bit below the shoe
   tripSpeedCased: 0.60,           // m/s pulling or running with the bit inside casing
   emptyElevatorSpeed: 1.0,        // m/s, empty elevator
-  tripAccel: 0.3,                 // m/s2 real; on screen it is multiplied by the factor squared
-  maxSimTick: 1 / 30,             // s of simulated time: each rendered frame is split into ticks no longer than this
+  tripAccel: 0.3,                 // m/s2 real, assumption; on screen it is multiplied by the factor squared
+  maxSimTick: 1 / 30,             // s of simulated time, model value: each rendered frame is split into ticks no longer than this
+                                  // (also the tick a timed move works out its on-screen time at)
   realRop: 20,                    // m/h real rate of penetration, assumption (on screen it is rop above)
 
   /*

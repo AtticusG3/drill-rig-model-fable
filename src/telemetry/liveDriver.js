@@ -189,11 +189,11 @@ export class LiveDriver {
     if (s.connected && !this.stand) tiltGoal = s.q < 14 ? DRILL_TILT : 0;
     else if (this.stand && !this.stand.plumbed) tiltGoal = RACK_TILT * (1 - smooth(this.stand.plumb));   // links bring the stand top from the fingerboard to well centre
     else if (!this.stand && !s.connected && !s.stringInElevator && s.stringTopY <= STUMP_Y + 2) {
-      // empty elevator going up to fetch a stand: links tilt toward the fingerboard over the last 4 m
+      // empty elevator going up to fetch a stand: links tilt toward the fingerboard over the last few metres
       const slot = nextFullSlot(s);
-      if (slot >= 0 && s.q > this.latchQ(slot) - 4) tiltGoal = RACK_TILT;
+      if (slot >= 0 && s.q > this.latchQ(slot) - L.liveRackTiltBelowLatch) tiltGoal = RACK_TILT;
     }
-    s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? 3 : 0.7, dt);
+    s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, this.stand ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
 

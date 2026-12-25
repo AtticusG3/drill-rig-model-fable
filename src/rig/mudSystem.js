@@ -183,10 +183,10 @@ export function buildMudSystem(hoist, bop) {
   const dischargePts = [
     v3(L.mudPumpXs[2] + 1.1, headerY, headerZ),
     v3(-5.5, headerY, headerZ),
-    v3(-5.5, headerY, 0.6),
-    v3(spX, headerY, 0.6),
-    v3(spX, L.floorY - 1.0, 0.6),          // riser beside the BOP, clear of the kill line at z = 0
-    v3(spX, L.floorY - 1.0, spZ),          // jog under the deck beams to the standpipe line
+    v3(-5.5, headerY, L.standpipeRiserZ),
+    v3(spX, headerY, L.standpipeRiserZ),
+    v3(spX, L.floorY - L.standpipeRiserDrop, L.standpipeRiserZ),   // riser beside the BOP, clear of the kill line at z = 0
+    v3(spX, L.floorY - L.standpipeRiserDrop, spZ),                 // jog under the deck beams to the standpipe line
     v3(spX, L.standpipeTopY, spZ),
     v3(...gooseneckOutlet()),              // gooseneck turns toward well centre, away from the guide dolly
   ];

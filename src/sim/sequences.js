@@ -94,8 +94,8 @@ function accelFor(activity) {
   return L.tripAccel * f * f;
 }
 
-/** Tick the checks run at (s). A timed move works out its on-screen time at this tick. */
-const TICK = 1 / 30;
+/** Tick the checks run at (s), the controller's longest tick. A timed move works out its on-screen time at this tick. */
+const TICK = L.maxSimTick;
 
 /**
  * Speed profile of a move from rest over `dist` m: accelerate at `a`, never faster than `vmax`, and
@@ -567,7 +567,7 @@ function* washAndTag(s) {
     yield move('washDown', (st) => st.q - (offBottom(st) - L.tagGap), stringLimit('washDown'));
   }
   if (offBottom(s) > 0) {
-    yield move('tagBottom', (st) => st.q - offBottom(st), () => 0.15, { accel: 0.3, minDur: ACT.tag.screen });
+    yield move('tagBottom', (st) => st.q - offBottom(st), () => L.tagSpeed, { accel: L.tagAccel, minDur: ACT.tag.screen });
   }
 }
 
@@ -838,7 +838,7 @@ export function* tripInProgram(s) {
     return;
   }
   yield* addStandAndWashDown(s);
-  yield move('pickUpAfterTag', (st) => st.q + L.pickUpAfterTag, () => 0.3, { accel: 0.5, minDur: ACT.pickUp.screen });
+  yield move('pickUpAfterTag', (st) => st.q + L.pickUpAfterTag, () => L.pickUpAfterTagSpeed, { accel: L.pickUpAfterTagAccel, minDur: ACT.pickUp.screen });
   yield step('circulate', ACT.circulate.screen);
   yield* stopRotation(s);
   s.shoeCirculated = false;
