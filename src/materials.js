@@ -150,37 +150,6 @@ function makeToolJointTexture() {
   return t;
 }
 
-/** Rotary hose cover: charcoal rubber with a faint spiral wrap and a thin pale layline along its length (u along the hose). */
-function makeHoseTexture() {
-  const rnd = mulberry32(2105);
-  const w = 64;
-  const h = 64;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3f4347';
-  ctx.fillRect(0, 0, w, h);
-  // spiral wrap: one diagonal band per tile, so repeating along the hose makes a helix
-  ctx.strokeStyle = 'rgba(54,57,60,0.6)';
-  ctx.lineWidth = 7;
-  for (const o of [-w, 0, w]) { ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o + w, h); ctx.stroke(); }
-  // worn rubber speckle
-  for (let i = 0; i < 260; i++) {
-    ctx.fillStyle = rnd() < 0.5 ? 'rgba(22,23,24,0.45)' : 'rgba(88,92,96,0.3)';
-    ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
-  }
-  // layline: a thin pale stripe along the hose
-  ctx.fillStyle = 'rgba(168,168,160,0.75)';
-  ctx.fillRect(0, 31, w, 2);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(44, 1);        // about one wrap turn per 0.6 m of the 26 m hose
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
 export const MATERIALS = {
   // Structure (painted steel is a dielectric finish: low metalness)
   mastSteel: mat(0xe4e7e9, 0.5, 0.15),
@@ -222,7 +191,7 @@ export const MATERIALS = {
   drillCollar: mat(0xb4bbc1, 0.3, 0.9),
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
-  rotaryHose: mat(0xffffff, 0.58, 0.0, { map: makeHoseTexture() }),   // charcoal rubber, between the black service loop and the steel standpipe; the soft highlight reads round
+  rotaryHose: mat(0x3d4145, 0.58, 0.0),        // plain charcoal rubber (no texture: stage 7 adds none), between the black service loop and the steel standpipe; the soft highlight reads round
   standpipeSteel: mat(0x7d868d, 0.5, 0.55),    // standpipe, discharge line and gooseneck: weathered bare steel
   forgedSteel: mat(0xa7adb2, 0.35, 0.85),      // hose couplings and hammer unions
   cableJacket: mat(0x121212, 0.95, 0.0),       // electrical service loop: matt black, darker and flatter than the rotary hose
