@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
 import { createState, getElevatorPoint, tubularBottom, troughFrame, slotPos, STUMP_Y, SAVER, STAND, MOUSE_Z, MOUSE_TOP_Y } from './rigState.js';
 import { simulate } from './sequencer.js';
-import { drillingProgram, tripOutProgram, buildStandsProgram } from './sequences.js';
+import { drillingProgram, tripOutProgram, buildStandsProgram, buildStandsRefusal } from './sequences.js';
+import { ModeController } from './controller.js';
 
 const fmt = (n) => (Math.round(n * 1000) / 1000).toString();
 
@@ -43,7 +44,9 @@ function tickRules(s, prev, ctx) {
   if (s.q + L.blockTopLocal > L.crownUndersideY - 0.05) v.push('travelling block reached the crown');
   const supported = s.connected || s.slips >= 0.999 || (s.stringInElevator && s.elevator >= 0.999);
   if (!supported) v.push('drill string unsupported (not made up, not in slips, not latched)');
-  if (s.pumpsOn && !s.connected) v.push('pumps running with the top drive broken out');
+  // stage 7: pumps ramp, so a pump still ramping down or pressure not bled off also counts
+  if ((s.pumpsOn || s.flow > 0 || s.spp > L.sppBledOff) && !s.connected) v.push('pumps running or standpipe pressure not bled off with the top drive broken out');
+  if (!(s.bitDepth <= s.holeDepth + 1e-3)) v.push(`bit ${fmt(s.bitDepth)} m below the hole ${fmt(s.holeDepth)} m`);
   if (s.rpm > 0.5 && !(s.connected && s.slips < 0.01)) v.push('rotating while in the slips or broken out');
   if ((s.single || s.build) && s.rpm > 0.5) v.push('rotating during pipe transfer');
   if (E.y < L.elevatorMinY - 1e-3) v.push(`elevator at ${fmt(E.y)} m below rotary clearance`);
@@ -103,6 +106,7 @@ function runProgram(name, program, { until, maxTime = 400, prep, state, dt = 1 /
   const violations = [];
   let steps = 0;
   const labels = [];
+  const activities = [];
   const result = simulate(s, program(s), {
     dt,
     maxTime,
@@ -110,10 +114,11 @@ function runProgram(name, program, { until, maxTime = 400, prep, state, dt = 1 /
     onTick: (st, seq) => {
       steps++;
       if (labels[labels.length - 1] !== seq.label && seq.label) labels.push(seq.label);
+      if (activities[activities.length - 1] !== st.activity) activities.push(st.activity);
       for (const msg of tickRules(st, null, ctx)) if (violations.length < 8 && !violations.includes(`${seq.label}: ${msg}`)) violations.push(`${seq.label}: ${msg}`);
     },
   });
-  return { name, s, startSetback, violations, ctx, result, labels, steps };
+  return { name, s, startSetback, violations, ctx, result, labels, activities, steps };
 }
 
 /** Dry-run every procedure from the initial state and evaluate it. */
@@ -136,37 +141,64 @@ export function runProcedureChecks() {
     });
   }
 
+  // Stage 7 rewrite: from reset the bit is part way down a stand, so the first stand racked is the one
+  // picked up from part way down. Run until 2 stands are racked, then the next safe point. Every old pass
+  // condition stays (count, setback, slips, stump, nothing in hand), plus the preparation order.
   const trip = runProgram('trip', tripOutProgram, {
-    until: (st, seq) => st.standsRacked >= 1 && seq.step && seq.step.safePoint,
+    until: (st, seq) => st.standsRacked >= 2 && seq.step && seq.step.safePoint,
   });
   {
     const s = trip.s;
     const setbackDelta = s.setback.filter(Boolean).length - trip.startSetback;
-    const pass = trip.violations.length === 0 && s.standsRacked === 1 && setbackDelta === 1 && s.slips === 1 && Math.abs(s.stringTopY - STUMP_Y) < 1e-6 && !s.stand;
+    const want = ['pickUp', 'circulate', 'pumpsDown', 'bleedOff', 'flowCheck', 'slug', 'pumpsDown', 'bleedOff', 'lineUpTripTank', 'slips', 'breakOut', 'slugSettle', 'racking', 'pulling'];
+    let k = 0;
+    for (const a of trip.activities) if (k < want.length && a === want[k]) k++;
+    const pass = trip.violations.length === 0 && s.standsRacked === 2 && setbackDelta === 2 && s.slips === 1 && Math.abs(s.stringTopY - STUMP_Y) < 1e-6 && !s.stand && k === want.length;
     out.push({
-      name: 'Trip-out procedure (latch, pull stand, slips, break out, rack back)',
+      name: 'Trip-out procedure (circulate, flow check, slug, trip tank, mid-stand stand racked, then latch, pull, slips, break out, rack back)',
       pass,
       detail: pass
         ? `${trip.labels.length} steps in ${fmt(trip.result.time)} s, elevator seat error ${fmt(trip.ctx.maxSeatErr)} m`
-        : `violations: ${trip.violations.join(' | ') || 'none'}; racked ${s.standsRacked}, setback change ${setbackDelta}`,
+        : `violations: ${trip.violations.join(' | ') || 'none'}; racked ${s.standsRacked}, setback change ${setbackDelta}, order matched ${k}/${want.length}`,
     });
   }
 
+  // Stage 7 rewrite: stands are built only with the bit inside casing. From reset (open hole) the mode is
+  // refused with the state untouched; from a trip out stopped after 8 stands racked every old pass
+  // condition still holds.
+  {
+    const rig = new ModeController();
+    const before = JSON.stringify(rig.state);
+    rig.setMode('pipe');
+    const refused = !!buildStandsRefusal(rig.state) && /casing/i.test(rig.refusal || '') && JSON.stringify(rig.state) === before && !rig.busy;
+    out.push({
+      name: 'Stand building from reset (bit in open hole) is refused with the state untouched',
+      pass: refused,
+      detail: `refusal: ${rig.refusal}`,
+    });
+  }
+  const prepared = new ModeController();
+  prepared.setMode('hoisting');
+  for (let t = 0; t < 4000 && prepared.busy; t += 1 / 30) {
+    if (prepared.state.standsRacked >= 8 && !prepared.seq.stopRequested) prepared.seq.requestStop();
+    prepared.update(1 / 30);
+  }
   const pipe = runProgram('pipe', buildStandsProgram, {
     maxTime: 900,
+    state: prepared.state,
     until: (st, seq) => st.standsBuilt >= 1 && seq.step && seq.step.safePoint,
   });
   {
     const s = pipe.s;
     const setbackDelta = s.setback.filter(Boolean).length - pipe.startSetback;
     const pass = pipe.violations.length === 0 && pipe.result.reason === 'until' && s.standsBuilt === 1 && setbackDelta === 1 && s.rackPicked === 4
-      && s.slips === 1 && !s.connected && s.roughneck === 0 && !s.build && !s.stand;
+      && s.slips === 1 && !s.connected && s.roughneck === 0 && !s.build && !s.stand && s.bitDepth < L.shoeDepth;
     out.push({
-      name: 'Stand building: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free',
+      name: 'Stand building inside casing: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free',
       pass,
       detail: pass
         ? `${pipe.labels.length} steps in ${fmt(pipe.result.time)} s, max pipe step ${fmt(pipe.ctx.maxStep)} m/tick, elevator seat error ${fmt(pipe.ctx.maxSeatErr)} m, closest racked stand ${fmt(pipe.ctx.minRackGap)} m`
-        : `violations: ${pipe.violations.join(' | ') || 'none'}; result ${pipe.result.reason}, built ${s.standsBuilt}, setback change ${setbackDelta}, joints taken ${s.rackPicked}`,
+        : `violations: ${pipe.violations.join(' | ') || 'none'}; result ${pipe.result.reason}, built ${s.standsBuilt}, setback change ${setbackDelta}, joints taken ${s.rackPicked}, bit ${fmt(s.bitDepth)} m`,
     });
   }
   return { results: out, runs: { drill, trip, pipe } };
@@ -179,16 +211,18 @@ export function runProcedureChecks() {
 export function runFullCycleCheck() {
   const drill = runProgram('drill-all', drillingProgram, { maxTime: 5000, dt: 1 / 20 });
   const afterDrill = drill.s.setback.filter(Boolean).length;
+  const holeAfterDrill = drill.s.holeDepth;
   const trip = runProgram('trip-all', tripOutProgram, { maxTime: 5000, dt: 1 / 20, state: drill.s });
   const s = trip.s;
   const full = s.setback.every(Boolean);
+  // stage 7 addition: tripping out never changes the hole depth
   const pass = drill.violations.length === 0 && trip.violations.length === 0 && afterDrill === 0 && full
-    && drill.result.reason === 'halted' && trip.result.reason === 'halted';
+    && drill.result.reason === 'halted' && trip.result.reason === 'halted' && Math.abs(s.holeDepth - holeAfterDrill) <= 1e-3;
   return {
     name: 'Full cycle: drill until setback empty, trip out until full',
     pass,
     detail: pass
       ? `${s.connections} connections then ${s.standsRacked} stands racked; closest pass to a racked stand ${fmt(Math.min(drill.ctx.minRackGap, trip.ctx.minRackGap))} m`
-      : `violations: ${[...drill.violations, ...trip.violations].join(' | ') || 'none'}; setback after drilling ${afterDrill}, full after trip ${full}`,
+      : `violations: ${[...drill.violations, ...trip.violations].join(' | ') || 'none'}; setback after drilling ${afterDrill}, full after trip ${full}, hole ${fmt(holeAfterDrill)} then ${fmt(s.holeDepth)} m`,
   };
 }
