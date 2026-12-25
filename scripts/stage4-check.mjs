@@ -66,11 +66,14 @@ function labelCountFromSource() {
  */
 const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /, /^S4-10 collectBoxes .* same boxes as main/];
 const SUPERSEDED_WHY = 'superseded by the stage 7 layout change (stage 7 contract S7-11)';
-// The S4-10 collectBoxes comparison with main is not named in S7-11. The owner agreed on 25 December
-// 2026 to retire the stage 4 comparisons against main, this one included, and to list them in the PR.
+// The S4-10 collectBoxes comparison with main is not named in S7-11. On 25 December 2026 the owner
+// agreed in general to retire the stage 4 comparisons against main and list them in the PR; the owner
+// did not name this one. The person running the build retired it under that general agreement during
+// the stage. Neither the owner nor the stage 7 contract named it, and it is listed in the PR for the
+// owner to confirm.
 // It still runs and prints. In its place, S4-10 "every box that differs from main belongs to equipment
 // stage 7 moved on purpose" (MOVED_ON_PURPOSE below) counts towards the exit code.
-const SUPERSEDED_BY_OWNER = { '/^S4-10 collectBoxes .* same boxes as main/': 'retired with the owner\'s agreement of 25 December 2026; not named in the stage 7 contract S7-11' };
+const SUPERSEDED_BY_OWNER = { '/^S4-10 collectBoxes .* same boxes as main/': 'retired under the owner\'s general agreement of 25 December 2026 to retire the comparisons against main; not named by the owner or in the stage 7 contract S7-11; listed in the PR for the owner to confirm' };
 
 // Locked values from the contract, except the label count (see labelCountFromSource).
 const BASE = {

@@ -355,10 +355,13 @@ Stage 7 moved the racking side and the setback, so the checks that compare with 
 result marked `SUPERSEDED`, but do not set the exit code. S4-07 reads the label count from
 `src/labels.js`.
 
-Three stage 4 checks were settled by the owner's rulings of 25 December 2026:
+On 25 December 2026 the owner agreed to retire the stage 4 comparisons against main and to list them
+in the PR. The three decisions below were made during the stage by the person running the build, not
+by the owner:
 
-- **S4-10 collectBoxes against main** is superseded the same way. The stage 7 contract does not name
-  it; the owner agreed to retire it with the other comparisons against main. In its place, a counted
+- **S4-10 collectBoxes against main** is superseded the same way, under the owner's general agreement.
+  Neither the owner nor the stage 7 contract named it, and it is listed in the PR for the owner to
+  confirm. In its place, a counted
   check requires every box that differs from main to belong to equipment stage 7 moved on purpose
   (setback and pads, racking board and fingerboard, mast V-door face bracing, standpipe, clamps and
   rotary hose, top drive hose inlet, mousehole collar), matched by owning object and a tight region
