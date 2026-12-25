@@ -169,7 +169,7 @@ function mirror({ program, seconds, hz = 5, imperial = false, faults = null, unt
   deriveState(s);
   d.attach(s);
   const startSetback = s.setback.filter(Boolean).length;
-  const out = { maxErr: 0, bad: [], flags: new Set(), s, feed, startSetback, t: 0 };
+  const out = { maxErr: 0, bad: [], flags: new Set(), s, feed, startSetback, t: 0, modelInElevator: false, feedInElevator: false };
   const dt = 1 / 60;
   let now = 0;
   let nextSample = 0;
@@ -198,6 +198,8 @@ function mirror({ program, seconds, hz = 5, imperial = false, faults = null, unt
     if (s.rpm > 0.5 && (!s.connected || s.slips > 0.01)) out.bad.push('rotating in slips / broken out');
     if (!s.connected && !s.stringInElevator && s.q - 0.5 < s.stringTopY - 1e-3) out.bad.push('top drive inside the string');
     if (snap.link === 'live') out.maxErr = Math.max(out.maxErr, Math.abs(s.q - feed.state.q));
+    if (s.stringInElevator) out.modelInElevator = true;
+    if (feed.state.stringInElevator) out.feedInElevator = true;
     out.t = now / 1000;
     if (until && until(feed, s)) break;
   }
@@ -218,10 +220,14 @@ function mirror({ program, seconds, hz = 5, imperial = false, faults = null, unt
     `setback change ${delta}, max tracking error ${r.maxErr.toFixed(2)} m, violations: ${r.bad.join(', ') || 'none'}`);
 }
 {
-  const r = mirror({ program: 'trip', seconds: 200, until: (feed) => feed.state.standsRacked >= 1 && feed.state.q < 12 });
+  // Rewritten in fix round 1: the stage 7 trip out racks the stand above the slips first (mid-stand
+  // start), so stopping after one stand racked never pulled a stand on elevators. It now runs on
+  // through a real pull and racks that stand too (two racked, block back down), and requires that the
+  // string hung in the elevator in both the simulator and the model.
+  const r = mirror({ program: 'trip', seconds: 400, until: (feed) => feed.state.standsRacked >= 2 && feed.state.q < 12 });
   const delta = r.s.setback.filter(Boolean).length - r.startSetback;
-  check('Live driver mirrors pulling and racking a stand (trip out)', r.bad.length === 0 && delta === 1 && !r.s.connected && r.s.slips > 0.99 && Math.abs(r.s.stringTopY - (L.rotaryTopY + L.stickup)) < 0.3 && r.flags.size === 0,
-    `setback change ${delta}, stump at ${r.s.stringTopY.toFixed(2)} m, flags raised: ${[...r.flags].join(', ') || 'none'}, violations: ${r.bad.join(', ') || 'none'}`);
+  check('Live driver mirrors pulling and racking a stand (trip out)', r.bad.length === 0 && delta === 2 && r.feed.state.standsRacked >= 2 && r.feedInElevator && r.modelInElevator && !r.s.connected && r.s.slips > 0.99 && Math.abs(r.s.stringTopY - (L.rotaryTopY + L.stickup)) < 0.3 && r.flags.size === 0,
+    `${r.t.toFixed(0)} s, simulator racked ${r.feed.state.standsRacked}, setback change ${delta}, string in the elevator seen in the simulator ${r.feedInElevator} and in the model ${r.modelInElevator}, stump at ${r.s.stringTopY.toFixed(2)} m, flags raised: ${[...r.flags].join(', ') || 'none'}, violations: ${r.bad.join(', ') || 'none'}`);
 }
 {
   // faulty feed: spike, bad values, 5 s dropout, stuck slips sensor while drilling, corrupt frame, missing slips channel

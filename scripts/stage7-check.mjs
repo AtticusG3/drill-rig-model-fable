@@ -579,6 +579,8 @@ function liveRun(program, until, seconds = 900) {
   rig.setMode('live');
   const ticks = [];
   const feedBad = [];
+  // model against simulator on every tick, by the feed's phase (drilling, trip, tripIn)
+  const gap = {};
   let now = 0;
   let next = 0;
   for (let i = 0; i < seconds * 30; i++) {
@@ -596,9 +598,40 @@ function liveRun(program, until, seconds = 900) {
     }
     rig.update(DT, now);
     ticks.push(snap(rig, now / 1000));
+    // from the first sample on (before it the model has nothing to mirror)
+    if (now > 200) {
+      const ph = feed.current;
+      const g = gap[ph] || (gap[ph] = { bit: 0, hole: 0, n: 0, at: '' });
+      const db = Math.abs(rig.state.bitDepth - feed.state.bitDepth);
+      const dh = Math.abs(rig.state.holeDepth - feed.state.holeDepth);
+      g.n++;
+      if (db > g.bit) { g.bit = db; g.at = `t ${fmt(now / 1000, 1)}`; }
+      g.hole = Math.max(g.hole, dh);
+    }
     if (until(feed, rig)) break;
   }
-  return { ticks, feedBad };
+  return { ticks, feedBad, gap };
+}
+// Live mirror limits (fix round 1), from the largest gaps measured on this build with the 5 Hz feed:
+// drilling bit 0.172 m and hole 0.160 m (wash down and the tag, where the model lags one sample);
+// tripping (trip out and trip in) bit 0.40 m (a sample at the on-screen pulling speed) and hole 0.
+// The limits leave room for one more sample of lag and stay no looser than 0.5 m.
+const MIRROR = {
+  drilling: { bit: 0.25, hole: 0.25 },
+  trip: { bit: 0.5, hole: 0.05 },
+  tripIn: { bit: 0.5, hole: 0.05 },
+};
+function mirrorCheck(name, r, phases) {
+  const parts = [];
+  let ok = true;
+  for (const ph of phases) {
+    const g = r.gap[ph];
+    const lim = MIRROR[ph];
+    if (!g || g.n < 300) { ok = false; parts.push(`${ph}: ${g ? g.n : 0} ticks`); continue; }
+    if (!(g.bit <= lim.bit && g.hole <= lim.hole)) ok = false;
+    parts.push(`${ph}: bit ${fmt(g.bit)} m (limit ${lim.bit}, worst at ${g.at}), hole ${fmt(g.hole)} m (limit ${lim.hole}), ${g.n} ticks`);
+  }
+  rep.check('S7-12', `${name}: the model's bit depth and hole depth follow the simulator's on every tick (drilling: bit and hole within ${MIRROR.drilling.bit} m; tripping: bit within ${MIRROR.trip.bit} m, hole within ${MIRROR.trip.hole} m)`, ok, parts.join('; '));
 }
 guard('S7-12', 'live from the simulated feed', () => {
   if (!LIVE) return rep.check('S7-12', 'live modules load', false, 'import failed');
@@ -611,7 +644,12 @@ guard('S7-12', 'live from the simulated feed', () => {
     rep.check('S7-12', `Live ${program}: the feed takes bit depth, hole depth, flow and pressure from the simulator, and the model bit is never more than 0.001 m below the hole`,
       r.feedBad.length === 0 && worst === -Infinity && r.ticks.some((x) => x.flow > 1000) && r.ticks.every((x) => Number.isFinite(x.bit)),
       `${r.feedBad.slice(0, 2).join('; ') || 'feed matches the simulator'}; ${worst === -Infinity ? 'bit never below the hole' : `bit ${fmt(worst, 4)} m below the hole`}`);
+    mirrorCheck(`Live ${program}`, r, [program]);
   }
+  // the whole cycle: drilling, trip out, trip in and back to drilling
+  const seen = [];
+  const rc = liveRun('cycle', (f) => { if (seen[seen.length - 1] !== f.current) seen.push(f.current); return seen.length >= 4; }, 4000);
+  mirrorCheck('Live cycle (drilling, trip out, trip in)', rc, ['drilling', 'trip', 'tripIn']);
   const cyc = new LIVE.RigFeed({ program: 'cycle', seed: 7 });
   const order = [cyc.current];
   for (let i = 0; i < 30 * 9000 && order.length < 4; i++) { cyc.step(DT); if (cyc.current !== order[order.length - 1]) order.push(cyc.current); }

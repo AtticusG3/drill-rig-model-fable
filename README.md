@@ -413,6 +413,14 @@ otherwise, and each was shown to fail with its fault put back:
   run) or none (drilled-down run) may be racked before the first pull.
 - *Three-mode switches* (`scripts/stage7-switches3.mjs`): a third mode that never starts, because
   the second mode never reached a safe point, is now a failure instead of a note.
+- *Live mirror depths* (`scripts/stage7-check.mjs`, new): Live drilling, Live trip and the whole feed
+  cycle compare the model's bit depth and hole depth with the simulator's on every tick. Limits from
+  the largest gaps measured on this build (drilling 0.172 m bit and 0.160 m hole; tripping 0.40 m
+  bit, 0 hole): drilling 0.25 m for both, tripping 0.5 m bit and 0.05 m hole.
+- *Live driver mirrors pulling and racking a stand (trip out)* (`scripts/telemetry-check.mjs`): the
+  stage 7 trip out racks the stand above the slips first, so stopping after one racked stand never
+  pulled a stand on elevators. It now runs until two stands are racked, through a real pull, and
+  requires the string to hang in the elevator in both the simulator and the model.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
