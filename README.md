@@ -456,6 +456,17 @@ otherwise, and each was shown to fail with its fault put back:
   hose boxes, and the position of every stand body and tool joint (0.01 m), finger, board beam,
   clamp, the standpipe and the hose outlet. Main's unchanged mast ring members (rear face at y 34 and
   36, V-door face at y 40) no longer count as moved, so their loss fails. The old criterion is kept.
+  The racking board and standpipe predictions were later rewritten to match the parts as now built:
+  the board was predicted as one box centred on each whole finger, but each finger is now a steel
+  body plus a separate yellow tip box, so a correct board failed. Each part `src/structure.js` and
+  `src/layout.js` give (finger bodies, tips, latches, backbones, girders, end plates, gussets, walkway
+  frame, brace plates, grating bars by extent and pitch, railing posts, rails and toe boards, knee
+  braces: 128 boxes) must now match one box on all six bounds within 0.015 m, and the box count must
+  match. The standpipe rule likewise now predicts its 29 parts (riser, jog and standpipe, gooseneck
+  elbow, fixed hose end fittings and safety cable, manifold and valves, flow arrows, clamps in the
+  column). This is stricter than the old finger centres (0.05 m): deleting one finger, one girder or
+  one grating bar, the gooseneck elbow or the fixed hose end fittings, or moving one finger tip
+  0.05 m, now fails, as do the earlier faults.
 - *Pill tank over several trips* (`scripts/stage7-tank-check.mjs`, new): three trip out and trip in
   cycles without a reset, a trip out stopped part way through the slug and restarted, and a restart
   from a state saved part way through the slug. The pill tank must stay between 0 and 3.0 m³ on every

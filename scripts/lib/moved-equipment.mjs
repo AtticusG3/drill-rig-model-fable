@@ -10,7 +10,7 @@
 //    scene), and main's boxes that are unchanged on main and the branch may not vanish: a main box
 //    inside a rule's region that is not moved by that rule must still be on the branch.
 import { LAYOUT } from '../../src/layout.js';
-import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY } from '../../src/structure.js';
+import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings } from '../../src/structure.js';
 
 /** Pairs boxes of A with boxes of B within `tol` on all six bounds. */
 export function matchBoxes(A, B, tol = 0.01) {
@@ -57,11 +57,113 @@ export const MAIN_LAYOUT = {            // origin/main src/layout.js and src/rig
 };
 
 /*
- * What src/layout.js predicts for the branch, per rule: `count` boxes, and `points`, each a centre
- * (x, y, z) that some box of the rule must contain (within `tol` m). Points are taken from the same
- * numbers the view builds from (src/layout.js and src/structure.js), never from a built scene.
+ * What src/layout.js predicts for the branch, per rule: `count` boxes, `points`, each a centre
+ * (x, y, z) that some box of the rule must contain (within `tol` m), and (fix round 1, job 7) `parts`,
+ * each a predicted box [[min], [max]] that one box of the rule, used once, must match on all six
+ * bounds within `partTol` m. Everything is taken from the same numbers the view builds from
+ * (src/layout.js and src/structure.js), never from a built scene.
  */
-function predictions(L) {
+const HEADER_Y = 1.2, GROUND_RUN_X = -5.5, GROUND_RUN_Z = 0.6;   // discharge ground run (src/rig/mudSystem.js)
+const aabb = (a, b) => [[0, 1, 2].map((i) => Math.min(a[i], b[i])), [0, 1, 2].map((i) => Math.max(a[i], b[i]))];
+/**
+ * Box of a beam of radius r from a to b as collectBoxes sees it: the corners of the unit member's
+ * own bounding box (the unit cylinder spans -1 to 1 across, the unit box -0.5 to 0.5; src/geometry.js),
+ * scaled r x length x r and turned from +Y onto a to b by the shortest rotation as beamMatrix does.
+ */
+function cylBox(a, b, r, shape = 'cyl') {
+  const d = [0, 1, 2].map((i) => b[i] - a[i]);
+  const len = Math.hypot(...d) || 1;
+  const u = d.map((v) => v / len);
+  let q = u[1] + 1 < 1e-6 ? [0, 0, 1, 0] : [u[2], 0, -u[0], u[1] + 1];
+  const qn = Math.hypot(...q); q = q.map((v) => v / qn);
+  const rot = (v) => {                     // v + 2w(qv x v) + 2 qv x (qv x v)
+    const [x, y, z, w] = q;
+    const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+    return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]];
+  };
+  const h = shape === 'box' ? r / 2 : r;
+  const ring = [[h, h], [h, -h], [-h, h], [-h, -h]];
+  const c = [0, 1, 2].map((i) => (a[i] + b[i]) / 2);
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const [px, pz] of ring) for (const py of [-len / 2, len / 2]) {
+    const p = rot([px, py, pz]);
+    for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], c[i] + p[i]); hi[i] = Math.max(hi[i], c[i] + p[i]); }
+  }
+  return [lo, hi];
+}
+const ballBox = (p, r) => [p.map((v) => v - r), p.map((v) => v + r)];
+
+/*
+ * Racking board and fingerboard as src/rig/mast.js builds them from fingerboardGeometry(): each finger
+ * is a steel body from the side rail to its safety yellow tip plus the tip box, then latches,
+ * backbones, the frame (girders, end plates, gussets, walkway frame, brace plates), the grating bars
+ * at `gratingPitch` and `gratingCrossPitch` over the grating extent, the railing (posts every 1.2 m,
+ * top and mid rails and toe boards, src/geometry.js makeRailing) and the two knee braces.
+ */
+function boardParts(L) {
+  const board = fingerboardGeometry();
+  const steel = board.fingers.map(([a, b], i) => {
+    const t = board.fingerTips[i];
+    return a[0] < 0 ? [a, [t[0][0], b[1], b[2]]] : [[t[1][0], a[1], a[2]], b];
+  });
+  const [g0, g1] = board.grating;
+  const [bw] = L.gratingBar;
+  const bars = [];
+  for (let x = g0[0]; x <= g1[0] + 1e-6; x += L.gratingPitch) bars.push([[x - bw / 2, g0[1], g0[2]], [x + bw / 2, g1[1], g1[2]]]);
+  for (let z = g0[2]; z <= g1[2] + 1e-6; z += L.gratingCrossPitch) bars.push([[g0[0], g1[1] - 0.012, z - 0.004], [g1[0], g1[1], z + 0.004]]);
+  const dk = board.deck;
+  const [walk0, walk1] = L.boardWalkZ;
+  const pts = [[-dk.x, dk.top, walk0], [-dk.x, dk.top, walk1], [dk.x, dk.top, walk1], [dk.x, dk.top, walk0]];
+  const height = 1.1 - (dk.top - L.monkeyBoardY);
+  const rail = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    const n = Math.max(1, Math.round(len / 1.2));
+    for (let k = 0; k <= n; k++) {
+      if (k === n && i < pts.length - 2) continue;
+      const p = a.map((v, j) => v + (b[j] - a[j]) * k / n);
+      rail.push(cylBox(p, [p[0], p[1] + height, p[2]], 0.025));                         // post
+    }
+    for (const f of [1, 0.5]) rail.push(cylBox([a[0], a[1] + height * f, a[2]], [b[0], b[1] + height * f, b[2]], 0.022));   // top and mid rail
+    const alongX = Math.abs(b[0] - a[0]) > Math.abs(b[2] - a[2]);
+    const c = [(a[0] + b[0]) / 2, a[1] + 0.075, (a[2] + b[2]) / 2];
+    const h = alongX ? [len / 2, 0.075, 0.02] : [0.02, 0.075, len / 2];
+    rail.push([c.map((v, j) => v - h[j]), c.map((v, j) => v + h[j])]);                    // toe board
+  }
+  const braces = board.braces.map(([a, b, r]) => cylBox(a, b, r));
+  const groups = { 'finger bodies': steel, 'finger tips': board.fingerTips, latches: board.latches, backbones: board.backbones,
+    'frame, end plates and gussets': board.frame, 'grating bars': bars, railing: rail, 'knee braces': braces };
+  return groups;
+}
+
+/*
+ * Standpipe column as src/rig/mudSystem.js builds it: the discharge riser, the jog under the deck and
+ * the standpipe (0.12 m pipe run with a ball at each corner), the steel gooseneck elbow, the fixed
+ * end fittings of the rotary hose and its safety cable (src/structure.js), the manifold on the floor
+ * with its two valves, the flow arrows beside the standpipe and the standpipe clamps inside the column.
+ */
+function standpipeParts(L, region) {
+  const x = L.standpipeX, z = L.standpipeZ, rz = L.standpipeRiserZ, jogY = L.floorY - L.standpipeRiserDrop;
+  const run = [[x, HEADER_Y, rz], [x, jogY, rz], [x, jogY, z], [x, L.standpipeTopY, z]];
+  const pipe = [];
+  for (let i = 0; i < run.length - 1; i++) pipe.push(cylBox(run[i], run[i + 1], 0.12));
+  for (const p of run.slice(0, -1)) pipe.push(ballBox(p, 0.12 * 1.05));               // corner balls, the first at the ground run corner
+  const fit = hoseFixedEndFittings();
+  const inside = ([a, b]) => a[0] >= region.x[0] && b[0] <= region.x[1] && a[1] >= region.y[0] && b[1] <= region.y[1] && a[2] >= region.z[0] && b[2] <= region.z[1];
+  return {
+    'riser, jog and standpipe': pipe,
+    'gooseneck elbow': gooseneckElbow().map(([a, b, r]) => cylBox(a, b, r)),
+    'fixed hose end fittings': fit.steel.map(([a, b, r]) => cylBox(a, b, r)),
+    'fixed hose safety cable': fit.cable.map(([a, b, r]) => cylBox(a, b, r)),
+    manifold: [[[x - 0.3, L.floorY, z - 0.25], [x + 0.3, L.floorY + 1.4, z + 0.25]],
+      ...[0.4, 0.9].map((dy) => [[x + 0.36, L.floorY + dy - 0.18, z - 0.18], [x + 0.44, L.floorY + dy + 0.18, z + 0.18]])],
+    'flow arrows': [12, 17, 22, 27].map((y) => [[x - 0.35 - 0.16, y - 0.225, z - 0.16], [x - 0.35 + 0.16, y + 0.225, z + 0.16]]),
+    'standpipe clamps in the column': standpipeClamps().map(([a, b]) => cylBox(a, b, 0.05, 'box')).filter(inside),
+  };
+}
+
+function predictions(L, regions) {
   const STAND = L.pipeJointLength * L.standJoints;
   const nJoints = Math.max(1, Math.round(STAND / L.pipeJointLength));
   const slots = [];
@@ -71,17 +173,19 @@ function predictions(L) {
     [x, L.setbackY + STAND / 2, z],                                             // body centre
     ...Array.from({ length: nJoints }, (_, j) => [x, L.setbackY + STAND - j * L.pipeJointLength - 0.21, z]),   // box tool joints
   ]);
-  const board = fingerboardGeometry();
-  const mid = (a, b) => a.map((v, i) => (v + b[i]) / 2);
   const out = standpipeOutlet();
   const xs = L.setbackXs.map(Math.abs), zs = L.setbackZs;
   const padX = (Math.min(...xs) - 0.2 + Math.max(...xs) + 0.2) / 2, padZ = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const groupsOf = (g) => ({ parts: Object.values(g).flat(), groups: Object.fromEntries(Object.entries(g).map(([k, v]) => [k, v.length])) });
+  const board = groupsOf(boardParts(L));
+  const column = groupsOf(standpipeParts(L, regions.column));
   return {
     'setback stands': { count: slots.length * (2 * nJoints + 2), points: standPoints, tol: 0.01 },
     'setback pads': { count: 2, points: [[-padX, L.floorY + 0.025, padZ], [padX, L.floorY + 0.025, padZ]], tol: 0.01 },
-    'racking board and fingerboard': { points: [...board.fingers.map(([a, b]) => mid(a, b)), ...board.beams.map(([a, b]) => mid(a, b)), [0, board.deck.y, (board.deck.z0 + board.deck.z1) / 2]], tol: 0.05 },
-    'standpipe clamps': { count: standpipeClamps().length, points: standpipeClamps().map(([a, b]) => mid(a, b)), tol: 0.05 },
-    'standpipe, manifold and gooseneck': { points: [[L.standpipeX, (L.standpipeTopY + 7) / 2, L.standpipeZ]], tol: 0.05 },
+    // fix round 1, job 7: every part as built (count and box), not one centre per whole finger
+    'racking board and fingerboard': { count: board.parts.length, parts: board.parts, groups: board.groups, partTol: 0.015, points: [], tol: 0.05 },
+    'standpipe clamps': { count: standpipeClamps().length, points: standpipeClamps().map(([a, b]) => a.map((v, i) => (v + b[i]) / 2)), tol: 0.05 },
+    'standpipe, manifold and gooseneck': { count: column.parts.length, parts: column.parts, groups: column.groups, partTol: 0.015, points: [[L.standpipeX, (L.standpipeTopY + 7) / 2, L.standpipeZ]], tol: 0.05 },
     'rotary hose': { count: 1, points: [[out[0], out[1] - 1, out[2]]], tol: 0.3, contain: true },
   };
 }
@@ -95,7 +199,6 @@ export function movedOnPurposeRules() {
   const span = (v, m) => [Math.min(...v) - m, Math.max(...v) + m];
   const R = (x, y, z) => ({ x, y, z });
   const q = L.qReset;
-  const HEADER_Y = 1.2, GROUND_RUN_X = -5.5, GROUND_RUN_Z = 0.6;   // discharge ground run (src/rig/mudSystem.js)
   const stands = (xs, zs) => R(span(xs, 0.15), [L.setbackY - 0.15, L.setbackY + STAND + 0.15], span(zs, 0.15));
   const pads = (xs, zs) => R(span(xs.map(Math.abs).flatMap((x) => [x, -x]), 0.3), [L.floorY - 0.01, L.floorY + 0.06], span(zs, 0.3));
   const column = (x, z, z2) => R([x - 0.55, x + 0.75], [HEADER_Y - 0.15, L.standpipeTopY + 0.6], [Math.min(z, z2) - 0.4, Math.max(z, z2) + 0.4]);
@@ -108,7 +211,7 @@ export function movedOnPurposeRules() {
   // the top of the opening (mastFrontOpenTopY), not the ring at its top; main's board region is only
   // the board and fingers behind the rear face, so the unchanged rear ring members are not in it
   const ringTopY = L.mastFrontOpenTopY;
-  const P = predictions(L);
+  const P = predictions(L, { column: column(L.standpipeX, L.standpipeZ, GROUND_RUN_Z) });
   return [
     { name: 'setback stands', owner: /^Rig\/FloorEquipment\/Setback$/, main: stands(M.setbackXs, M.setbackZs), branch: stands(L.setbackXs, L.setbackZs), expect: P['setback stands'] },
     { name: 'setback pads', owner: /^Rig\/FloorEquipment$/, main: pads(M.setbackXs, M.setbackZs), branch: pads(L.setbackXs, L.setbackZs), expect: P['setback pads'] },
@@ -164,6 +267,23 @@ export function movedEquipmentFails(rules, branch) {
       if (!hit) { missing++; if (!example) example = p.map((v) => v.toFixed(2)).join(','); }
     }
     if (missing) fails.push(`${r.name}: ${missing} of ${e.points.length} predicted positions have no box (e.g. ${example})`);
+    if (e.parts) {
+      // each predicted part must match one box of the rule (each box used once) on all six bounds
+      const used = new Uint8Array(mine.length);
+      let off = 0, gi = 0, miss = 0, ex = '';
+      const names = Object.entries(e.groups || {});
+      const missByGroup = {};
+      e.parts.forEach(([a, b], k) => {
+        while (gi < names.length && k >= off + names[gi][1]) { off += names[gi][1]; gi++; }
+        const j = mine.findIndex((m, i) => !used[i] && Math.max(...[0, 1, 2].map((c) => Math.max(Math.abs(m[c] - a[c]), Math.abs(m[c + 3] - b[c])))) <= e.partTol);
+        if (j >= 0) { used[j] = 1; return; }
+        miss++;
+        const g = names[gi]?.[0] ?? 'part';
+        missByGroup[g] = (missByGroup[g] || 0) + 1;
+        if (!ex) ex = `${g} at ${a.map((v, c) => ((v + b[c]) / 2).toFixed(2)).join(',')}`;
+      });
+      if (miss) fails.push(`${r.name}: ${miss} of ${e.parts.length} predicted parts have no matching box (${Object.entries(missByGroup).map(([g, n]) => `${g} ${n}`).join(', ')}; e.g. ${ex})`);
+    }
   }
   return fails;
 }
