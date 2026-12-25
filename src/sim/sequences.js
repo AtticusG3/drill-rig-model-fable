@@ -569,8 +569,11 @@ const tripFlowCheck = () => step('flowCheck', ACT.flowCheck.screen);
  */
 export function* tripOutProgram(s) {
   if (!s.tripPrepared) {
+    // a new trip: clear every per-trip field (declared together in createState)
     s.tripRacked = 0;
+    s.fiveChecked = false;
     s.shoeChecked = s.bitDepth < L.shoeDepth;
+    s.shoeCirculated = false;
     if (!s.connected) yield* makeUpToString();
     yield* tripOutPreparation(s);
   }

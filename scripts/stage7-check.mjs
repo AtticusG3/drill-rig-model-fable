@@ -398,7 +398,18 @@ guard('S7-06', 'speeds', () => {
   if (!T_OUT || !T_IN) throw new Error('missing trip runs');
   speedCheck('trip out from reset', T_OUT.ticks);
   speedCheck('trip in to bottom', [T_OUT.ticks[T_OUT.ticks.length - 1], ...T_IN.ticks]);
-  const t = T_OUT.ticks;
+  const r = tripFlowChecks(T_OUT.ticks);
+  rep.check('S7-06', 'flow checks (flow 0, q still, table duration) after the 5th stand racked and at the first slips set with the bit above the shoe, before the next pull', r.ok, r.detail);
+  // A second trip out on the same rig (trip out, trip in, trip out) must make both flow checks again:
+  // per-trip state must not carry over from the first trip.
+  if (!T_IN) throw new Error('missing trip in run');
+  T_IN.rig.setMode('hoisting');
+  const t2 = run(T_IN.rig, { maxTime: 3000 });
+  const r2 = tripFlowChecks(t2);
+  rep.check('S7-06', 'second trip out after a trip in: flow checks after the 5th stand racked by that trip and at the first slips set above the shoe, before the next pull', r2.ok, r2.detail);
+});
+/** Flow checks of one trip out run: after the 5th stand racked by this trip and at the first slips set above the shoe. */
+function tripFlowChecks(t) {
   const sps = spans(t);
   const checkAfter = (i) => {
     const sp = sps.find((x) => x.value === 'flowCheck' && x.i0 >= i);
@@ -412,9 +423,8 @@ guard('S7-06', 'speeds', () => {
   const a = i5 >= 0 ? checkAfter(i5) : { ok: false, why: 'fewer than 5 racked' };
   const iShoe = t.findIndex((r, i) => i > 0 && r.act === 'slips' && r.slips >= 0.999 && r.bit < SHOE);
   const b = iShoe >= 0 ? checkAfter(iShoe) : { ok: false, why: 'never in slips above the shoe' };
-  rep.check('S7-06', 'flow checks (flow 0, q still, table duration) after the 5th stand racked and at the first slips set with the bit above the shoe, before the next pull', a.ok && b.ok,
-    `after 5th: ${JSON.stringify(a)}, at shoe: ${JSON.stringify(b)}`);
-});
+  return { ok: a.ok && b.ok, detail: `after 5th: ${JSON.stringify(a)}, at shoe: ${JSON.stringify(b)}` };
+}
 
 /* ---------------- S7-07 pumps and pressure ---------------- */
 guard('S7-07', 'pumps and pressure', () => {

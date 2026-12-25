@@ -232,9 +232,12 @@ export function createState() {
     steelDisplacement: L.drillDisplacementDry,   // m3 per metre of string moved while the trip tank keeps the hole full
     slugInPipe: 0,           // slug volume pumped and not yet settled (m3)
     external: false,         // true while a live feed drives the state
+    // per-trip fields: a new trip out (tripPrepared false) clears all of them; trip in clears
+    // tripPrepared and, at its end, shoeCirculated
     tripPrepared: false,     // trip out preparation done (circulated, flow checked, slugged, trip tank lined up)
     shoeCirculated: false,   // trip in: pipe filled and circulation broken at the shoe
     tripRacked: 0,           // stands racked by the current trip out, counting the one picked up from part way down
+    fiveChecked: false,      // flow check after the 5th stand racked done on this trip
     shoeChecked: false,      // flow check at the casing shoe done on this trip
     activity: 'idle',
     timeFactor: 1,
