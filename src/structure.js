@@ -14,8 +14,14 @@ export const mastHalfXAtY = (y) => mastHalfXAt((y - L.mastBaseY) / bayH);
 
 /**
  * Fingerboard and racking board on the mast face the stands rack against (`fingerboardFaceZ`).
- * Fingers run along X from the side rails to the centre lane, one either side of every stand row.
- * Returns { fingers: [[a, b]], fingerR, beams: [[a, b, r]], boxes: [[min, max]], fingerY }.
+ * Fingers are level steel box sections along X from the backbone at the side rail to the centre lane,
+ * one either side of every stand row. Each bank of fingers joins a backbone beam at its outer end; the
+ * backbones and the walkway sit on girders below deck level that end on the mast legs at end plates,
+ * with knee braces from a leg node up to the girders. Nothing solid lies under the finger slots.
+ * Every solid part is an axis-aligned box [[min], [max]] apart from the knee braces ([a, b, r]).
+ * Returns { fingers, fingerTips, latches, backbones, frame, grating, railings, braces, boxes, beams, fingerY, deck }:
+ * `fingers` and `latches` make up the fingerboard; `boxes` (frame, grating, railings) and `beams`
+ * (knee braces) make up the racking board.
  */
 export function fingerboardGeometry() {
   const mbY = L.monkeyBoardY;
@@ -26,24 +32,59 @@ export function fingerboardGeometry() {
   const zs = L.setbackZs;
   const out = Math.sign(walk1 - walk0);          // direction away from the mast face, from the walkway order
   const rowZ = [zs[0] - out * L.fingerPitchZ / 2, ...zs.map((z) => z + out * L.fingerPitchZ / 2)];
-  const fingers = [];
-  for (const z of rowZ) for (const sx of [-1, 1]) fingers.push([[sx * rx, fy, z], [sx * L.fingerTipX, fy, z]]);
-  const legX = mastHalfXAtY(mbY);
-  const supportY = L.mastBaseY + Math.floor((mbY - L.mastBaseY) / bayH) * bayH;
-  const beams = [];
-  for (const sx of [-1, 1]) {
-    beams.push([[sx * legX, fy, faceZ], [sx * rx, fy, faceZ], 0.06]);                          // side rail off the mast leg
-    beams.push([[sx * rx, fy, faceZ], [sx * rx, fy, walk1], 0.06]);                            // side rail out to the walkway
-    beams.push([[sx * rx, mbY - 0.05, walk1 - out * 0.1], [sx * mastHalfXAtY(supportY), supportY, faceZ], 0.05]);   // knee brace
+  const hw = L.fingerW / 2, hd = L.fingerD / 2;
+  const B = (x0, y0, z0, x1, y1, z1) => [[Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)]];
+  const fingers = [], fingerTips = [], latches = [];
+  for (const z of rowZ) {
+    for (const sx of [-1, 1]) {
+      fingers.push(B(sx * rx, fy - hd, z - hw, sx * L.fingerTipX, fy + hd, z + hw));
+      fingerTips.push(B(sx * (L.fingerTipX + L.fingerTipLen), fy - hd, z - hw, sx * L.fingerTipX, fy + hd, z + hw));
+    }
+  }
+  // a latch on top of the finger on the walkway side of every stand, inside the finger's own width
+  const [lx, ly, lz] = L.fingerLatch;
+  for (const z of zs) {
+    const fz = z + out * L.fingerPitchZ / 2;
+    for (const x of L.setbackXs) latches.push(B(x - lx / 2, fy + hd, fz - lz / 2, x + lx / 2, fy + hd + ly, fz + lz / 2));
   }
   const zLo = Math.min(walk0, walk1);
   const zHi = Math.max(walk0, walk1);
-  const boxes = [
-    [[-rx, mbY - 0.04, zLo], [rx, mbY + 0.04, zHi]],                                           // walkway deck
-    [[-rx - 0.03, mbY, walk1 - 0.03], [rx + 0.03, mbY + 1.1, walk1 + 0.03]],                   // outer railing
-    ...[-1, 1].map((sx) => [[sx * rx - 0.03, mbY, zLo], [sx * rx + 0.03, mbY + 1.1, zHi]]),     // end railings
+  const lastFinger = rowZ[rowZ.length - 1] + out * hw;
+  const legX = mastHalfXAtY(mbY);
+  const legFaceZ = faceZ + out * 0.11;            // outer face of the 0.22 m mast leg
+  const deckBot = mbY - 0.06, deckTop = mbY + 0.04;
+  const [gw, gd] = L.boardGirder;
+  const bw = L.boardBackboneW;
+  const frame = [], backbones = [];
+  for (const sx of [-1, 1]) {
+    frame.push(B(sx * (legX - gw / 2), deckBot - gd, legFaceZ, sx * (legX + gw / 2), deckBot, walk1));        // girder from the leg out under the walkway
+    backbones.push(B(sx * rx, deckBot, legFaceZ, sx * (rx + bw), fy + hd + 0.05, lastFinger + out * 0.02));     // backbone along the outer ends of the fingers
+    frame.push(B(sx * (legX - 0.15), deckBot - gd - 0.1, legFaceZ, sx * (legX + 0.15), fy + hd + 0.1, legFaceZ + out * 0.03));   // end plate on the leg
+    frame.push(B(sx * (legX - 0.01), deckBot - gd - 0.35, legFaceZ + out * 0.03, sx * (legX + 0.01), deckBot - gd, legFaceZ + out * 0.35));   // gusset under the girder
+    frame.push(B(sx * (rx - 0.05), deckBot, zLo, sx * (rx + bw), deckTop, zHi));                                // walkway end frame, on the girder
+  }
+  frame.push(B(-rx - bw, deckBot, zLo, rx + bw, deckTop, zLo + out * 0.05));                                              // walkway edge frame, finger side
+  frame.push(B(-rx - bw, deckBot, zHi - out * 0.05, rx + bw, deckTop, zHi));                                              // walkway edge frame, outer side
+  const grating = B(-rx + 0.05, deckTop - L.gratingBar[1], zLo + 0.05, rx - 0.05, deckTop, zHi - 0.05);
+  // knee braces from the leg node below the board up to the underside of the girders, with plates at both ends
+  const supportY = L.mastBaseY + Math.floor((mbY - L.mastBaseY) / bayH) * bayH;
+  const braces = [];
+  const braceTopZ = walk1 - out * 0.3;
+  for (const sx of [-1, 1]) {
+    const footX = mastHalfXAtY(supportY);
+    braces.push([[sx * footX, supportY, faceZ], [sx * legX, deckBot - gd, braceTopZ], L.boardKneeBraceR]);
+    frame.push(B(sx * (footX - 0.1), supportY - 0.05, legFaceZ, sx * (footX + 0.09), supportY + 0.3, legFaceZ + out * 0.03));   // brace foot plate on the leg
+    frame.push(B(sx * (legX - 0.1), deckBot - gd - 0.03, braceTopZ - 0.15, sx * (legX + 0.1), deckBot - gd, braceTopZ + 0.15)); // brace head plate under the girder
+  }
+  const railings = [
+    [[-rx - 0.03, mbY, walk1 - 0.03], [rx + 0.03, mbY + 1.1, walk1 + 0.03]],                    // outer railing
+    ...[-1, 1].map((sx) => [[sx * rx - 0.03, mbY, zLo], [sx * rx + 0.03, mbY + 1.1, zHi]]),      // end railings
   ];
-  return { fingers, fingerR: L.fingerR, beams, boxes, fingerY: fy, deck: { x: rx, z0: zLo, z1: zHi, y: mbY } };
+  const boxes = [...backbones, ...frame, grating, ...railings];
+  return {
+    fingers, fingerTips, latches, backbones, frame, grating, railings, braces, boxes, beams: braces, fingerY: fy,
+    deck: { x: rx, z0: zLo, z1: zHi, y: mbY, top: deckTop },
+  };
 }
 
 /** Standpipe clamps, from the standpipe straight out to the drawworks face of the mast. Returns [[a, b]]. */

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
+import { UNIT_BOX, BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
 import { fingerboardGeometry } from '../structure.js';
 
@@ -203,20 +203,42 @@ export function buildMast() {
   const mbY = L.monkeyBoardY;
   const mb = new THREE.Group();
   mb.name = 'RackingBoard';
-  // derrickman's walkway across the front of the fingerboard
+  // Every part below is an axis-aligned box from src/structure.js, drawn as one instanced box per material.
+  const boxBatch = (list, mat) => {
+    const m = new THREE.InstancedMesh(UNIT_BOX, mat, list.length);
+    const p = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion(), mx = new THREE.Matrix4();
+    list.forEach(([a, b], i) => {
+      p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      sc.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      m.setMatrixAt(i, mx.compose(p, q, sc));
+    });
+    m.castShadow = m.receiveShadow = true;
+    m.computeBoundingSphere();
+    return m;
+  };
+  // fingers: dark galvanised box sections with a short safety yellow tip at the lane, latches beside each stand
+  const steelPart = board.fingers.map(([a, b], i) => {
+    const t = board.fingerTips[i];
+    return a[0] < 0 ? [a, [t[0][0], b[1], b[2]]] : [[t[1][0], a[1], a[2]], b];
+  });
+  mb.add(boxBatch(steelPart, MATERIALS.fingerSteel));
+  mb.add(boxBatch(board.fingerTips, MATERIALS.safetyYellow));
+  mb.add(boxBatch(board.latches, MATERIALS.safetyYellowDark));
+  mb.add(boxBatch(board.backbones, MATERIALS.fingerSteel));
+  // girders off the leg end plates, gussets, brace plates and the walkway frame
+  mb.add(boxBatch(board.frame, MATERIALS.mastSteelDark));
+  // walkway: open grating of real bearing and cross bars inside the edge frame, so it reads see-through
+  const [g0, g1] = board.grating;
+  const [bw, bd] = L.gratingBar;
+  const bars = [];
+  for (let x = g0[0]; x <= g1[0] + 1e-6; x += L.gratingPitch) bars.push([[x - bw / 2, g0[1], g0[2]], [x + bw / 2, g1[1], g1[2]]]);
+  for (let z = g0[2]; z <= g1[2] + 1e-6; z += L.gratingCrossPitch) bars.push([[g0[0], g1[1] - 0.012, z - 0.004], [g1[0], g1[1], z + 0.004]]);
+  mb.add(boxBatch(bars, MATERIALS.galvanised));
   const dk = board.deck;
   const [walk0, walk1] = L.boardWalkZ;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(dk.x * 2, 0.08, dk.z1 - dk.z0), MATERIALS.grating);
-  deck.position.set(0, mbY, (dk.z0 + dk.z1) / 2);
-  deck.castShadow = deck.receiveShadow = true;
-  mb.add(deck);
-  mb.add(makeRailing([v3(-dk.x, mbY, walk0), v3(-dk.x, mbY, walk1), v3(dk.x, mbY, walk1), v3(dk.x, mbY, walk0)], { postSpacing: 1.2 }));
-  // side rails from the legs out to the walkway, with knee braces down to the legs
-  for (const [a, b, r] of board.beams) mb.add(beamBetween(v3(...a), v3(...b), r, MATERIALS.mastSteelDark));
-  // fingers along X from the side rails to the centre lane, one either side of every stand row
-  const fingers = new BeamBatch(MATERIALS.safetyYellow, 'cyl');
-  for (const [a, b] of board.fingers) fingers.add(v3(...a), v3(...b), board.fingerR);
-  mb.add(fingers.build({ castShadow: false }));
+  mb.add(makeRailing([v3(-dk.x, dk.top, walk0), v3(-dk.x, dk.top, walk1), v3(dk.x, dk.top, walk1), v3(dk.x, dk.top, walk0)], { postSpacing: 1.2, height: 1.1 - (dk.top - mbY) }));
+  // knee braces from the leg node below up to plates under the girders
+  for (const [a, b, r] of board.braces) mb.add(beamBetween(v3(...a), v3(...b), r, MATERIALS.mastSteelDark));
   group.add(mb);
 
   /* ---- Ladder up the -X face (inside the legs) ---- */

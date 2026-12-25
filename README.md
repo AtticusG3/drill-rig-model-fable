@@ -166,6 +166,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 10 fps with sim speeds 0.25, 1 and 4 through the same route the panel uses.
 | Pick up 0.5 m after tagging bottom | Trip in | Drilling manual practice 0.3 to 0.6 m |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
+| Fingerboard steelwork: finger box section 0.08 m by 0.12 m, backbone, girders, knee braces, latches and walkway grating bar sizes | Layout | Assumption, chosen to read like a typical board (`src/layout.js`, fingerboard steelwork block) |
 
 ## 5. Controls
 

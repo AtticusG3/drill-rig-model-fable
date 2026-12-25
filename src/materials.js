@@ -157,6 +157,7 @@ export const MATERIALS = {
   subSteel: mat(0x50565d, 0.65, 0.25),
   subSteelLight: mat(0x6a7178, 0.6, 0.25),
   galvanised: mat(0x9aa3a9, 0.45, 0.8),
+  fingerSteel: mat(0x555b61, 0.5, 0.55),     // fingerboard fingers: dark galvanised box section
   deckPlate: mat(0xb8bec4, 0.7, 0.4, { map: makePlateTexture(10) }),
   grating: mat(0xc0c6cc, 0.8, 0.4, { map: makeGratingTexture(12) }),
 
