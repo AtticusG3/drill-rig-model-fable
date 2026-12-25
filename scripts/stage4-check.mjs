@@ -31,6 +31,7 @@ import {
 } from './lib/stage4-browser.mjs';
 import { findMergedLeftovers } from './lib/merge-leftovers.mjs';
 import { ownedBoxes } from './lib/box-owners.mjs';
+import { matchBoxes, movedOnPurposeRules, movedOnPurpose, movedEquipmentFails } from './lib/moved-equipment.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const CHECK = args._[0];
@@ -733,90 +734,6 @@ function parseStartup(lines) {
   return out;
 }
 
-function matchBoxes(A, B, tol = 0.01) {
-  const cell = (x) => Math.floor(x / 0.05);
-  const grid = new Map();
-  const nb = B.length / 6, used = new Uint8Array(nb);
-  for (let i = 0; i < nb; i++) {
-    const k = `${cell(B[i * 6])},${cell(B[i * 6 + 2])}`;
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(i);
-  }
-  let unmatched = 0, worst = 0;
-  const examples = [], unmatchedIdx = [];
-  for (let i = 0; i < A.length / 6; i++) {
-    const cx = cell(A[i * 6]), cz = cell(A[i * 6 + 2]);
-    let hit = -1;
-    for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dz = -1; dz <= 1 && hit < 0; dz++) {
-      for (const j of grid.get(`${cx + dx},${cz + dz}`) || []) {
-        if (used[j]) continue;
-        let d = 0;
-        for (let c = 0; c < 6; c++) d = Math.max(d, Math.abs(A[i * 6 + c] - B[j * 6 + c]));
-        if (d <= tol) { hit = j; worst = Math.max(worst, d); break; }
-      }
-    }
-    if (hit < 0) { unmatched++; unmatchedIdx.push(i); if (examples.length < 3) examples.push(A.slice(i * 6, i * 6 + 6).map((v) => +v.toFixed(3)).join(',')); } else used[hit] = 1;
-  }
-  const extraIdx = [];
-  for (let j = 0; j < nb; j++) if (!used[j]) extraIdx.push(j);
-  return { unmatched, extra: extraIdx.length, worst, examples, unmatchedIdx, extraIdx };
-}
-
-/*
- * Equipment stage 7 moved on purpose, for the S4-10 check that replaces the collectBoxes comparison
- * with main. A box of main's that the branch no longer has, or a branch box main does not have, must
- * belong to one of these: its owner (the names of its named ancestors, scripts/lib/box-owners.mjs)
- * must match and the box must lie inside that rule's region. Regions are tight boxes in src/layout.js
- * terms: the branch's from src/layout.js, main's from the values main's src/layout.js had (MAIN_LAYOUT),
- * with a 0.1 to 0.2 m margin for tube radii. There is no region over the whole rig, so a cabin, tank or
- * any other part shifted by even 0.5 m is not covered and fails the check.
- */
-const MAIN_LAYOUT = {            // origin/main src/layout.js and src/rig, before stage 7
-  setbackXs: [-1.1, -0.7, -0.3, 0.3, 0.7, 1.1], setbackZs: [-2.0, -2.35],
-  boardZ: [-LAYOUT.mastHalfZ - 1.5, -1.75],     // racking board deck behind the rear face, fingers out to z -1.75
-  standpipeX: -2.1, standpipeZ: 2.15,
-  hoseInlet: [0.35, 5.0, 0.6],
-};
-function movedOnPurposeRules() {
-  const L = LAYOUT, M = MAIN_LAYOUT;
-  const STAND = L.pipeJointLength * L.standJoints;
-  const halfX = (y) => L.mastBaseHalfX + (L.mastTopHalfX - L.mastBaseHalfX) * ((y - L.mastBaseY) / (L.mastTopY - L.mastBaseY));
-  const bayH = (L.mastTopY - L.mastBaseY) / L.mastBays;
-  const supportY = L.mastBaseY + Math.floor((L.monkeyBoardY - L.mastBaseY) / bayH) * bayH;
-  const span = (v, m) => [Math.min(...v) - m, Math.max(...v) + m];
-  const R = (x, y, z) => ({ x, y, z });
-  const q = L.qReset;
-  const HEADER_Y = 1.2, GROUND_RUN_X = -5.5, GROUND_RUN_Z = 0.6;   // discharge ground run (src/rig/mudSystem.js)
-  const stands = (xs, zs) => R(span(xs, 0.15), [L.setbackY - 0.15, L.setbackY + STAND + 0.15], span(zs, 0.15));
-  const pads = (xs, zs) => R(span(xs.map(Math.abs).flatMap((x) => [x, -x]), 0.3), [L.floorY - 0.01, L.floorY + 0.06], span(zs, 0.3));
-  const column = (x, z, z2) => R([x - 0.55, x + 0.75], [HEADER_Y - 0.15, L.standpipeTopY + 0.6], [Math.min(z, z2) - 0.4, Math.max(z, z2) + 0.4]);
-  const clamps = (x, z, z2) => R([-L.mastBaseHalfX, x + 0.15], [L.floorY, L.standpipeTopY], [Math.min(z, z2) - 0.1, Math.max(z, z2) + 0.1]);
-  const groundRun = (x) => R([GROUND_RUN_X - 0.15, x + 0.15], [HEADER_Y - 0.15, HEADER_Y + 0.15], [GROUND_RUN_Z - 0.15, GROUND_RUN_Z + 0.15]);
-  const inlet = (h) => R([h[0] - 0.5, h[0] + 0.5], [q + h[1] - 0.5, q + h[1] + 0.5], [h[2] - 0.5, h[2] + 0.5]);
-  const mh = L.mousehole;
-  const mousehole = R([mh[0] - 0.3, mh[0] + 0.3], [L.floorY - 0.2, L.floorY + 0.7], [mh[2] - 0.3, mh[2] + 0.3]);
-  return [
-    { name: 'setback stands', owner: /^Rig\/FloorEquipment\/Setback$/, main: stands(M.setbackXs, M.setbackZs), branch: stands(L.setbackXs, L.setbackZs) },
-    { name: 'setback pads', owner: /^Rig\/FloorEquipment$/, main: pads(M.setbackXs, M.setbackZs), branch: pads(L.setbackXs, L.setbackZs) },
-    { name: 'racking board and fingerboard', owner: /^Rig\/Mast(\/RackingBoard)?$/,
-      main: R([-halfX(L.monkeyBoardY) - 0.1, halfX(L.monkeyBoardY) + 0.1], [supportY - 0.1, L.monkeyBoardY + 1.2], [M.boardZ[0] - 0.1, M.boardZ[1] + 0.1]),
-      branch: R([-Math.max(L.fingerRailX, halfX(supportY)) - 0.1, Math.max(L.fingerRailX, halfX(supportY)) + 0.1], [supportY - 0.1, L.monkeyBoardY + 1.2], [L.fingerboardFaceZ - 0.1, L.boardWalkZ[1] + 0.1]) },
-    // removed only: the branch has no bracing on this face below mastFrontOpenTopY
-    { name: 'mast V-door face bracing', owner: /^Rig\/Mast(\/MastBracing)?$/,
-      main: R([-L.mastBaseHalfX - 0.1, L.mastBaseHalfX + 0.1], [L.mastBaseY - 0.1, L.mastFrontOpenTopY + 0.1], [L.mastHalfZ - 0.1, L.mastHalfZ + 0.1]), branch: null },
-    { name: 'standpipe, manifold and gooseneck', owner: /^MudSystem(\/FlowIndicators)?$/, main: column(M.standpipeX, M.standpipeZ, GROUND_RUN_Z), branch: column(L.standpipeX, L.standpipeZ, GROUND_RUN_Z) },
-    { name: 'standpipe clamps', owner: /^MudSystem$/, main: clamps(M.standpipeX, M.standpipeZ, L.mastHalfZ - 0.1), branch: clamps(L.standpipeX, L.standpipeZ, L.standpipeZ) },
-    { name: 'discharge ground run to the standpipe', owner: /^MudSystem$/, main: groundRun(M.standpipeX), branch: groundRun(L.standpipeX) },
-    { name: 'rotary hose', owner: /^MudSystem\/RotaryHose$/, main: R([M.standpipeX - 0.5, M.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [M.hoseInlet[2] - 0.5, M.standpipeZ + 0.5]), branch: R([L.standpipeX - 0.5, L.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [L.standpipeZ - 0.5, L.hoseInlet[2] + 0.5]) },
-    { name: 'top drive hose inlet', owner: /^Rig\/HoistingAssembly\/TopDrive$/, main: inlet(M.hoseInlet), branch: inlet(L.hoseInlet) },
-    { name: 'mousehole collar (stand building)', owner: /^Rig\/Substructure$/, main: mousehole, branch: mousehole },
-  ];
-}
-function movedOnPurpose(rules, side, box, owner) {
-  const inside = (r) => r && box[0] >= r.x[0] && box[3] <= r.x[1] && box[1] >= r.y[0] && box[4] <= r.y[1] && box[2] >= r.z[0] && box[5] <= r.z[1];
-  return rules.find((r) => r.owner.test(owner) && inside(r[side]))?.name ?? null;
-}
-
 async function checkStartup(rep) {
   const res = {}, pages = [];
   for (const [who, dir] of [['main', args.main], ['branch', args.branch]]) {
@@ -887,6 +804,10 @@ async function checkStartup(rep) {
   rep.crit('S4-10 every box that differs from main belongs to equipment stage 7 moved on purpose', nm > 0 && nbx > 0 && alignedBoth && strayCount === 0,
     `${mm.unmatched} unmatched and ${mm.extra} extra boxes; ${strayCount} outside the moved equipment; owners line up with the start-up check boxes on both builds ${alignedBoth}`,
     stray.join(' | '));
+  // fix round 1: inside each rule, the branch's boxes match what src/layout.js predicts (count and positions)
+  const layoutFails = alignedBoth ? movedEquipmentFails(rules, res.branch.owned) : ['owners do not line up'];
+  rep.crit('S4-10 the moved equipment on the branch has the count and positions src/layout.js predicts, rule by rule', nbx > 0 && layoutFails.length === 0,
+    `${rules.filter((r) => r.expect && r.branch).length} rules compared with src/layout.js; ${layoutFails.length} differ`, layoutFails.join(' | '));
   reportErrors(rep, 'startup', pages);
 }
 

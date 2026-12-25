@@ -430,6 +430,13 @@ otherwise, and each was shown to fail with its fault put back:
   a trip tank refill and the three halts of Trip in and Build stands). The self test passes a made-up
   label and a mousehole lowering that stops 0.6 m short through the checker itself and expects both
   to fail.
+- *S4-10 moved equipment* (`scripts/stage4-check.mjs startup`, rules now in
+  `scripts/lib/moved-equipment.mjs`): the collectBoxes replacement only bounded the moved equipment
+  to a region, so racked stands or the rotary hose could vanish or move inside it. A new criterion
+  compares each rule with what `src/layout.js` predicts: the count of setback stand, pad, clamp and
+  hose boxes, and the position of every stand body and tool joint (0.01 m), finger, board beam,
+  clamp, the standpipe and the hose outlet. Main's unchanged mast ring members (rear face at y 34 and
+  36, V-door face at y 40) no longer count as moved, so their loss fails. The old criterion is kept.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
