@@ -355,6 +355,22 @@ Stage 7 moved the racking side and the setback, so the checks that compare with 
 result marked `SUPERSEDED`, but do not set the exit code. S4-07 reads the label count from
 `src/labels.js`.
 
+Three stage 4 checks were settled by the owner's rulings of 25 December 2026:
+
+- **S4-10 collectBoxes against main** is superseded the same way. The stage 7 contract does not name
+  it; the owner agreed to retire it with the other comparisons against main. In its place, a counted
+  check requires every box that differs from main to belong to equipment stage 7 moved on purpose
+  (setback and pads, racking board and fingerboard, mast V-door face bracing, standpipe, clamps and
+  rotary hose, top drive hose inlet, mousehole collar), matched by owning object and a tight region
+  from `src/layout.js`.
+- **S4-10 start-up checks**: every branch check passes, and every check on main is still there,
+  matched by name. The two rewritten and renamed under S7-11 (trip out, stand building) are mapped
+  from their old names. Checks added since main are printed by name.
+- **S4-06** starts from the reset state with the string two joints shorter, still made up. From reset
+  the bit is 0.5 m off bottom, and the block may not go lower than that, so the contract travel
+  (9.35 to 39.8 m) would not be reachable. Every tick of the run is checked against the simulator's
+  own rules.
+
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
 and pictures to the results folder, serves only on 127.0.0.1 and exits 1 on any failure. Software
