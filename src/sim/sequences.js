@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYOUT as L, screenSpeed } from '../layout.js';
+import { LAYOUT as L, screenSpeed, realDuration } from '../layout.js';
 import {
   TAU, JOINT, STAND, STUMP_Y, SAVER, Q_SLIPS, Q_TRIP_LATCH, Q_MID_STAND, DRILL_TILT, PICK_TILT, RACK_TILT, fingerExit,
   smooth, lerp, clamp01, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot,
@@ -31,7 +31,7 @@ const DRILL_RANGE = Q_SLIPS + 0.3 - L.hoistMin;
 /** A step from the label table. */
 function step(key, duration, update = noop, extra = {}) {
   const e = S[key];
-  return { label: e.text, activity: e.activity, duration, update, ...extra };
+  return { key, label: e.text, activity: e.activity, duration, update, ...extra };
 }
 
 /** Tween numeric state fields to targets (numbers or functions of state resolved at step start). */
@@ -40,6 +40,7 @@ function tween(key, duration, targets, opts = {}) {
   const to = {};
   const e = S[key];
   return {
+    key,
     label: e.text,
     activity: e.activity,
     duration,
@@ -68,6 +69,7 @@ function spin(key, duration, turns, apply, opts = {}) {
   let prev = 0;
   const e = S[key];
   return {
+    key,
     label: e.text,
     activity: e.activity,
     duration,
@@ -92,10 +94,38 @@ function accelFor(activity) {
   return L.tripAccel * f * f;
 }
 
+/** Tick the checks run at (s). A timed move works out its on-screen time at this tick. */
+const TICK = 1 / 30;
+
+/**
+ * Speed profile of a move from rest over `dist` m: accelerate at `a`, never faster than `vmax`, and
+ * slow down at `a` to stop at the goal (the same rule as move() below). Returns the ticks it takes at
+ * TICK and whether it reaches vmax.
+ */
+function moveProfile(q0, goal, vmax, a) {
+  let q = q0;
+  let v = 0;
+  let n = 0;
+  let reached = false;
+  while (Math.abs(goal - q) >= 1e-9 && n < 1e6) {
+    const d = goal - q;
+    v = Math.min(vmax, v + a * TICK, Math.sqrt(2 * a * Math.abs(d)));
+    if (v >= vmax - 1e-9) reached = true;
+    q += Math.sign(d) * Math.min(Math.abs(d), v * TICK);
+    n++;
+  }
+  return { ticks: n, reached };
+}
+
 /**
  * Move the hoist to a target with a trapezoid speed profile, never faster than `vmax(s, dir)` m/s on
  * screen, accelerating at `accel`. The limit is read every tick, so a string crossing the casing
  * shoe changes limit there. `during(s, frac)` gets the fraction of the travel done.
+ *
+ * Kind of step (contract S7-10): a move whose limit is its activity's speed limit (stringLimit or
+ * emptyLimit) and whose travel is long enough to reach that limit is a moving step, shown at the row's
+ * fixed factor. Any other move is a timed step: its real duration comes from the table by label key,
+ * and its on-screen time is worked out here at begin.
  */
 function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePoint = false } = {}) {
   let goal = 0;
@@ -104,16 +134,24 @@ function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePo
   let t = 0;
   const e = S[key];
   return {
+    key,
     label: e.text,
     activity: e.activity,
     duration: Infinity,
     safePoint,
+    moving: false,
+    screen: 0,
+    screenTime() { return this.screen; },
     begin(s) {
       goal = typeof target === 'function' ? target(s) : target;
       q0 = s.q;
       v = 0;
       t = 0;
       if (begin) begin(s, goal);
+      const dir = Math.sign(goal - s.q);
+      const p = moveProfile(s.q, goal, vmax(s, dir), accel ?? accelFor(e.activity));
+      this.moving = !!vmax.rowLimit && p.reached;
+      this.screen = Math.max(p.ticks, Math.ceil(minDur / TICK - 1e-6)) * TICK;
     },
     update(s, k, dt) {
       t += dt;
@@ -136,7 +174,7 @@ function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePo
 }
 
 /** On-screen string speed limit for a moving activity: open hole below the shoe, cased above it. */
-const stringLimit = (activity) => (s, dir) => {
+const stringLimit = (activity) => Object.assign((s, dir) => {
   const vOpen = screenSpeed(activity, L.shoeDepth + 1);
   const vCased = screenSpeed(activity, L.shoeDepth - 1);
   if (s.bitDepth > L.shoeDepth) return vOpen;
@@ -147,16 +185,29 @@ const stringLimit = (activity) => (s, dir) => {
     return Math.min(vCased, Math.max(vOpen, Math.sqrt(Math.max(0, vOpen * vOpen + 2 * a * room))));
   }
   return vCased;
-};
-const emptyLimit = () => screenSpeed('emptyElevator', 0);
+}, { rowLimit: true });
+const emptyLimit = Object.assign(() => screenSpeed('emptyElevator', 0), { rowLimit: true });
 
-/** Ramp the flow toward `target` (L/min) at the ramp rate; done when reached. */
+/**
+ * Ramp the flow toward `target` (L/min) at the ramp rate; done when reached. A timed step: its
+ * on-screen time follows from the flow change, and pump rows scale their real time with it.
+ * `extra.timeFactor(s)` gives the factor when the ramp is part of a longer span (rampAndHold).
+ */
 function ramp(key, target, extra = {}) {
   return {
+    key,
     label: S[key].text,
     activity: S[key].activity,
     duration: Infinity,
-    begin(s) { if (extra.begin) extra.begin(s); },
+    flowChange: 0,
+    screen: 0,
+    screenTime() { return this.screen; },
+    timeFactor: extra.timeFactor,
+    begin(s) {
+      if (extra.begin) extra.begin(s);
+      this.flowChange = target - s.flow;
+      this.screen = Math.ceil(Math.abs(this.flowChange) / (RAMP_RATE * TICK) - 1e-6) * TICK;
+    },
     update(s, k, dt) {
       const d = target - s.flow;
       s.flow += Math.sign(d) * Math.min(Math.abs(d), RAMP_RATE * dt);
@@ -166,6 +217,26 @@ function ramp(key, target, extra = {}) {
     done(s) { return s.flow === target; },
     end(s) { if (extra.end) extra.end(s); },
   };
+}
+
+/**
+ * A pump ramp to `target` then a hold of `hold` s on screen, under one label. They are one timed span
+ * (contract S7-10): the real duration in the table covers both, and both show the same factor.
+ */
+function* rampAndHold(s, key, target, hold, { during, holdUpdate = noop, begin, end } = {}) {
+  const real = realDuration(S[key].activity, key);
+  let factor = NaN;
+  const timeFactor = () => factor;
+  yield ramp(key, target, {
+    timeFactor,
+    begin: (st) => {
+      const rampScreen = Math.ceil(Math.abs(target - st.flow) / (RAMP_RATE * TICK) - 1e-6) * TICK;
+      factor = real / (rampScreen + hold);
+      if (begin) begin(st);
+    },
+    during,
+  });
+  yield step(key, hold, holdUpdate, { timeFactor, end });
 }
 
 /* ---------------- shared geometry helpers ---------------- */
@@ -291,7 +362,7 @@ function* makeUpTopDriveTo(key) {
 /* ------------------------------------------------------------------ */
 /*  Stand handling (setback <-> well centre)                           */
 /* ------------------------------------------------------------------ */
-function* pickStandFromSetback(slot) {
+function* pickStandFromSetback(s, slot) {
   const P = slotPos(slot);
   const B = new V3(P.x, L.setbackY, P.z);
   const X = fingerExit(slot);
@@ -302,7 +373,9 @@ function* pickStandFromSetback(slot) {
   const latchTop = { x: probe.top.x, z: probe.top.z };
 
   let tilt0 = 0;
-  yield move('hoistToBoard', qLatch, emptyLimit, {
+  // already at the racking board with the links tilted out (trip in, first stand): nothing to move, so skip
+  if (Math.abs(s.q - qLatch) < 1e-6 && Math.abs(s.linkTilt - RACK_TILT) < 1e-6) s.elevator = 0;
+  else yield move('hoistToBoard', qLatch, emptyLimit, {
     minDur: 3,
     begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; },
     during: (st) => { st.linkTilt = tiltProfileUp(st.q, tilt0, qLatch); },
@@ -375,7 +448,7 @@ function* rackStandBack(slot, { lift = true, built = false } = {}) {
 function* addStandAndWashDown(s) {
   const slot = nextFullSlot(s);
   if (offBottom(s) > DRILL_RANGE && slot >= 0) {
-    yield* pickStandFromSetback(slot);
+    yield* pickStandFromSetback(s, slot);
     yield* stabAndSpinIn('stand');
     yield* makeUpTopDriveTo('stand');
   } else {
@@ -400,8 +473,10 @@ export function* idleProgram(s) {
 /** Drill ahead on bottom. The last 0.3 m above connection height is not interrupted: the stand is drilled down. */
 function drillAhead() {
   return {
+    key: 'drillAhead',
     label: S.drillAhead.text,
     activity: S.drillAhead.activity,
+    moving: true,             // drills at rop on screen from its first tick: realRop times the drilling factor
     duration: Infinity,
     interruptible: (s) => s.q > Q_SLIPS + 0.3 + 1e-9,
     update(s, k, dt) {
@@ -441,7 +516,7 @@ function* drillingConnection(s) {
   yield* pumpsOffAndBleed(s);
   yield setSlips();
   yield breakOutTopDrive();
-  yield* pickStandFromSetback(nextFullSlot(s));
+  yield* pickStandFromSetback(s, nextFullSlot(s));
   yield* stabAndSpinIn('stand');
   yield* makeUpTopDriveTo('stand');
   yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
@@ -512,11 +587,10 @@ function* tripOutPreparation(s) {
   // slug: the pumps take suction from the pill tank while they ramp up, then displace it down the pipe
   let pill0 = 0;
   const slugRate = L.slugVolume / (ACT.pumpsUp.screen / 2 + ACT.slug.screen);    // m3 per on-screen second at full flow
-  yield ramp('pumpSlug', FLOW, {
+  yield* rampAndHold(s, 'pumpSlug', FLOW, ACT.slug.screen, {
     begin: (st) => { pill0 = st.pillTankVolume; },
     during: (st, dt) => { st.pillTankVolume -= slugRate * (st.flow / FLOW) * dt; },
-  });
-  yield step('pumpSlug', ACT.slug.screen, (st, k, dt) => { st.pillTankVolume -= slugRate * dt; }, {
+    holdUpdate: (st, k, dt) => { st.pillTankVolume -= slugRate * dt; },
     end: (st) => { st.pillTankVolume = pill0 - L.slugVolume; st.slugInPipe = L.slugVolume; },
   });
   yield* pumpsOffAndBleed(s);
@@ -652,7 +726,7 @@ export function* tripInProgram(s) {
 
 /** Run one racked stand into the hole on elevators. */
 function* runStandIn(s, slot) {
-  yield* pickStandFromSetback(slot);
+  yield* pickStandFromSetback(s, slot);
   yield* stabAndSpinIn('stand');
   // the stand is now part of the string; the elevator seats below its box and takes the weight
   yield tween('latchForRun', ACT.latch.screen, { q: (st) => qForElevatorY(st.stand.top.y - L.elevatorSeat, 0), elevator: 1 }, {
@@ -676,10 +750,8 @@ function* runStandIn(s, slot) {
 function* circulateAtShoe(s) {
   yield* makeUpToString();
   yield lineOffTripTank();
-  yield ramp('fillPipe', FLOW * L.fillPipeFlow);
-  yield step('fillPipe', ACT.fillPipe.screen);
-  yield ramp('breakCirculation', FLOW * L.breakCirculationFlow);
-  yield step('breakCirculation', ACT.breakCirculation.screen);
+  yield* rampAndHold(s, 'fillPipe', FLOW * L.fillPipeFlow, ACT.fillPipe.screen);
+  yield* rampAndHold(s, 'breakCirculation', FLOW * L.breakCirculationFlow, ACT.breakCirculation.screen);
   yield* pumpsOffAndBleed(s);
   yield lineUpTripTank(L.drillDisplacementClosed);
   yield breakOutTopDrive();
@@ -707,6 +779,7 @@ function hoistOffCatwalk(tiltEnd) {
   const w = new V3();
   let left = false;
   return {
+    key: 'hoistOffCatwalk',
     label: S.hoistOffCatwalk.text,
     activity: S.hoistOffCatwalk.activity,
     duration: 8,
@@ -795,6 +868,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
   let t0 = 0;
   let sk0 = 0;
   yield {
+    key: 'catwalkRaise',
     label: S.catwalkRaise.text,
     activity: S.catwalkRaise.activity,
     duration: 6,

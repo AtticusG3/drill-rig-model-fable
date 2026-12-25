@@ -180,46 +180,90 @@ export const LAYOUT = Object.freeze({
   realRop: 20,                    // m/h real rate of penetration, assumption (on screen it is rop above)
 
   /*
-   * Time table, one row per activity (contract S7-10, S7-11). Timed rows give the on-screen duration
-   * (screen, s) and the real duration it stands for (real, s), so the factor is real / screen. Moving
-   * rows give the factor that multiplies their real speed limit, and the shortest on-screen time of
-   * the step. Handling rows give a factor and the shortest step time. Real times are assumptions within
-   * the ranges in the stage 7 procedure study unless a source is named.
+   * Time table, one row per activity (contract S7-10, S7-11). `screen` is the shortest on-screen time
+   * of a step in the row (s, at sim speed 1). There are three kinds of row:
+   *   - Real time (basis 'real'): Idle, Live and Stopped are shown at factor 1.
+   *   - Moving rows (`limit`): a move long enough to reach its speed limit is a moving step. It runs at
+   *     the real limit times `factor`, so the factor is the measured peak speed over the real limit.
+   *   - Timed rows (`real`): the real duration in seconds, one number for the row or one per step label
+   *     key (src/sim/stepLabels.js) where steps differ. The factor of a timed step is its real duration
+   *     over its actual on-screen duration, worked out by the sequencer when the step starts
+   *     (src/sim/sequencer.js). No factor is typed in for a timed step. `scale: 'flow'` means the real
+   *     time is for the full flow range and scales with the size of the flow change.
+   * A move too short to reach its limit is a timed step with its own real duration (key in `real`).
+   * Ramp and hold of fillPipe, breakCirculation and slug are one timed span: the real time covers both.
+   *
+   * Handling times are ASSUMPTIONS: the stage 7 procedure study gives only whole-job figures, also
+   * assumptions (a connection about 3 min, building a stand about 10 min). The step times below are
+   * chosen to be plausible one by one and to add up to roughly those totals (see the README). Each is
+   * at least its on-screen time, so no step is shown slower than real. Other real times are
+   * assumptions within the procedure study ranges unless a source is named.
    */
   activities: {
-    idle: { name: 'Idle', factor: 1 },
-    live: { name: 'Live telemetry', factor: 1 },
-    liveDrilling: { name: 'Live: drilling', factor: 1 },
-    drilling: { name: 'Drilling', screen: 1, factor: 0.8 / (20 / 3600) },          // rop 0.8 m/s on screen, realRop 20 m/h
+    idle: { name: 'Idle', basis: 'real', factor: 1 },
+    live: { name: 'Live telemetry', basis: 'real', factor: 1 },
+    liveDrilling: { name: 'Live: drilling', basis: 'real', factor: 1 },
+    halt: { name: 'Stopped', basis: 'real', screen: 0.5, factor: 1 },
+    drilling: { name: 'Drilling', screen: 1, factor: 0.8 / (20 / 3600), limit: 'rop' },   // rop 0.8 m/s on screen, realRop 20 m/h
     rotation: { name: 'Starting or stopping rotation', screen: 2, real: 10 },
-    pickUp: { name: 'Picking up', screen: 1.5, factor: 4, limit: 'string' },
-    circulate: { name: 'Circulating', screen: 20, real: 1200 },                    // 20 min, more than one bottoms up (AER D036 11.3)
-    pumpsUp: { name: 'Pumps ramping up', screen: 5, real: 60 },
-    pumpsDown: { name: 'Pumps ramping down', screen: 5, real: 60 },
-    bleedOff: { name: 'Bleeding off standpipe pressure', screen: 3, real: 30 },
-    flowCheck: { name: 'Flow check', screen: 10, real: 900 },                      // 15 min (AER D036 11.3.1 minimum 10 min)
-    slug: { name: 'Pumping the slug', screen: 12, real: 900 },
-    slugSettle: { name: 'Waiting for the slug to settle', screen: 5, real: 300 },
-    lineUpTripTank: { name: 'Lining up the trip tank', screen: 2, real: 60 },
-    fillPipe: { name: 'Filling the pipe', screen: 5, real: 180 },
-    breakCirculation: { name: 'Breaking circulation', screen: 5, real: 300 },
-    tag: { name: 'Tagging bottom', screen: 2, real: 30 },
-    washDown: { name: 'Washing down', screen: 2, factor: 4, limit: 'string' },
+    // moving rows: factors are assumptions (contract inputs.speeds: between 2 and 6)
+    pickUp: {
+      name: 'Picking up', screen: 1.5, factor: 4, limit: 'string',
+      real: { pickUpToSlips: 6, pickUpAfterTag: 10 },        // short pick-ups (0.3 m and 0.5 m): assumption
+    },
+    washDown: { name: 'Washing down', screen: 2, factor: 4, limit: 'string', real: { washDown: 3 } },  // short wash (under 0.3 m): assumption
     pulling: { name: 'Pulling a stand', screen: 4, factor: 4, limit: 'string' },
     running: { name: 'Running a stand', screen: 4, factor: 4, limit: 'string' },
-    emptyElevator: { name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty' },
-    slips: { name: 'Slips', screen: 1.5, factor: 2 },
-    breakOut: { name: 'Breaking out', screen: 2.5, factor: 2 },
-    makeUp: { name: 'Making up the top drive', screen: 1.5, factor: 2 },
-    roughneck: { name: 'Iron roughneck travel', screen: 1.5, factor: 2 },
-    connection: { name: 'Making or breaking a connection', screen: 1, factor: 2 },
-    latch: { name: 'Elevator', screen: 1, factor: 2 },
-    standPick: { name: 'Picking a stand from the setback', screen: 1, factor: 2 },
-    racking: { name: 'Racking a stand', screen: 1, factor: 2 },
-    buildStand: { name: 'Building a stand', screen: 0.8, factor: 2 },
-    tripTankDump: { name: 'Dumping the trip tank', screen: 4, real: 300 },
-    tripTankFill: { name: 'Filling the trip tank', screen: 4, real: 300 },
-    halt: { name: 'Stopped', screen: 0.5, factor: 1 },
+    emptyElevator: {
+      name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty',
+      real: { lowerToString: 5, liftElevatorClear: 6, lowerToRotary: 5 },   // short moves (under 1.5 m): assumption
+    },
+    circulate: { name: 'Circulating', screen: 20, real: 1200 },                    // 20 min, more than one bottoms up (AER D036 11.3)
+    pumpsUp: { name: 'Pumps ramping up', screen: 5, real: 60, scale: 'flow' },     // 1 min for the full range, assumption
+    pumpsDown: { name: 'Pumps ramping down', screen: 5, real: 60, scale: 'flow' },
+    bleedOff: { name: 'Bleeding off standpipe pressure', screen: 3, real: 30 },
+    flowCheck: { name: 'Flow check', screen: 10, real: 900 },                      // 15 min (AER D036 11.3.1 minimum 10 min)
+    slug: { name: 'Pumping the slug', screen: 12, real: 900 },                     // ramp and hold, assumption
+    slugSettle: { name: 'Waiting for the slug to settle', screen: 5, real: 300 },
+    lineUpTripTank: { name: 'Lining up the trip tank', screen: 2, real: 60 },
+    fillPipe: { name: 'Filling the pipe', screen: 5, real: 180 },                  // ramp and hold, assumption
+    breakCirculation: { name: 'Breaking circulation', screen: 5, real: 300 },      // ramp and hold, 5 min (SWPSC: at least 5 min)
+    tag: { name: 'Tagging bottom', screen: 2, real: 30 },
+    // handling rows: every real time is an ASSUMPTION (see above)
+    slips: {
+      name: 'Slips', screen: 1.5,
+      real: { setSlips: 5, pullSlips: 5, slackOffSlips: 5, setSlipsMidStand: 8, pickUpRun: 5, slackOffRun: 5 },
+    },
+    breakOut: { name: 'Breaking out', screen: 2.5, real: { breakOutTopDrive: 12 } },
+    makeUp: { name: 'Making up the top drive', screen: 1.5, real: { lowerTopDriveToStand: 8, spinInSaver: 10 } },
+    roughneck: {
+      name: 'Iron roughneck travel', screen: 1.5,
+      real: { roughneckIn: 6, roughneckOut: 6, roughneckToMousehole: 8, roughneckPark: 8 },
+    },
+    connection: {
+      name: 'Making or breaking a connection', screen: 1,
+      real: { stabPin: 8, roughneckSpinIn: 12, torqueUp: 8, breakOutLower: 15, breakOutStand: 15, roughneckSpinMousehole: 12 },
+    },
+    latch: {
+      name: 'Elevator', screen: 1,
+      real: { latchBelowBox: 6, tiltDrillDown: 6, latchStump: 5, latchForRun: 5, openElevator: 4 },
+    },
+    standPick: {
+      name: 'Picking a stand from the setback', screen: 1,
+      real: { derrickmanPull: 25, swingToCentre: 10, pickOffSetback: 8, guidePin: 15 },
+    },
+    racking: {
+      name: 'Racking a stand', screen: 1,
+      real: { seatUnderBox: 5, liftClear: 4, walkPin: 12, setDownOnSetback: 8, swingToBoard: 10, openElevatorRack: 5, rackInBoard: 20 },
+    },
+    buildStand: {
+      name: 'Building a stand', screen: 0.8,
+      real: {
+        rackIndexer: 15, kickerArms: 6, catwalkRaise: 40, skatePush: 12, hoistOffCatwalk: 25, catwalkLower: 15,
+        lowerIntoMousehole: 20, jointLanded: 5, stabMousehole: 8, doubleMadeUp: 4, lowerDouble: 20, doubleLanded: 5,
+        tripleMadeUp: 4, pullFromMousehole: 30, swingFromMousehole: 8,
+      },
+    },
   },
 });
 
@@ -229,9 +273,15 @@ export function screenSpeed(activity, bit) {
   if (row.limit === 'empty') return LAYOUT.emptyElevatorSpeed * row.factor;
   return (bit > LAYOUT.shoeDepth ? LAYOUT.tripSpeedOpenHole : LAYOUT.tripSpeedCased) * row.factor;
 }
-/** Display factor of an activity: real time over on-screen time. */
-export function activityFactor(activity) {
+/**
+ * Real duration (s) of a timed step from the table: the row's number, or the entry for the step label
+ * key. Rows with `scale: 'flow'` give the time for the full flow range; `flowChange` (L/min) scales it.
+ * Undefined when the table has none.
+ */
+export function realDuration(activity, key, flowChange = 0) {
   const row = LAYOUT.activities[activity];
-  if (!row) return 1;
-  return row.factor ?? row.real / row.screen;
+  if (!row) return undefined;
+  const r = typeof row.real === 'object' && row.real !== null ? row.real[key] : row.real;
+  if (typeof r !== 'number') return undefined;
+  return row.scale === 'flow' ? r * Math.abs(flowChange) / LAYOUT.drillingFlow : r;
 }

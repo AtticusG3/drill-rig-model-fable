@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYOUT as L, activityFactor } from '../layout.js';
+import { LAYOUT as L } from '../layout.js';
 
 /**
  * Pure simulation state for the rig (no meshes). The scene view reads this
@@ -240,7 +240,8 @@ export function createState() {
     fiveChecked: false,      // flow check after the 5th stand racked done on this trip
     shoeChecked: false,      // flow check at the casing shoe done on this trip
     activity: 'idle',
-    timeFactor: 1,
+    timeFactor: 1,               // factor of the running step before the sim speed setting (set by the sequencer)
+    timeBasis: 'real',           // 'real' (Idle, Live, Stopped), 'speed' (moving step) or 'time' (timed step)
     stand: null,
     single: null,
     build: null,             // joint or double standing in the mousehole while a stand is built
@@ -296,7 +297,11 @@ export function deriveWell(s) {
   // the trip tank keeps the hole full: it falls as steel leaves and rises as steel goes in
   if (s.returnsTo === 'tripTank' && moved !== 0) s.tripTankVolume += s.steelDisplacement * moved;
   s.lastBitDepth = s.bitDepth;
-  s.timeFactor = activityFactor(s.activity);
+  // Idle, Live and Stopped are shown in real time; the sequencer sets the factor of every other step
+  if (L.activities[s.activity]?.basis === 'real') {
+    s.timeFactor = 1;
+    s.timeBasis = 'real';
+  }
   return s;
 }
 

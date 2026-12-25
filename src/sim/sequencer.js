@@ -1,3 +1,4 @@
+import { LAYOUT as L, realDuration } from '../layout.js';
 import { deriveState } from './rigState.js';
 
 /**
@@ -10,8 +11,29 @@ import { deriveState } from './rigState.js';
  *   - interruptible: a stop request may abort the program during this step (true, or a function of
  *     the state that says when).
  *   - safePoint: the state *before* this step is a safe place to stop.
+ *   - key: the step label key (stepLabels.js); a timed step finds its real duration in the table by it.
+ *   - moving: the step reaches the speed limit of its activity (set by the step, at begin for moves).
+ *   - screenTime(s): on-screen duration of a step whose duration is Infinity, worked out at begin.
+ *   - flowChange: flow change (L/min) of a pump ramp, for rows whose real time scales with it.
+ *   - timeFactor(s): factor for a step that is part of a longer timed span (ramp and hold).
  * Programs may set s.halt to a message to end themselves.
  */
+/**
+ * Time factor of a step, before the sim speed setting (contract S7-10): 1 for Idle, Live and Stopped;
+ * the row's fixed factor for a moving step; otherwise the step's real duration from the table over its
+ * on-screen duration. A timed step with no real duration in the table gives NaN, so the checks fail.
+ */
+export function stepTiming(st, s) {
+  const row = L.activities[st.activity];
+  if (!row) return { basis: 'time', factor: NaN };
+  if (row.basis === 'real') return { basis: 'real', factor: 1 };
+  if (st.timeFactor) return { basis: 'time', factor: st.timeFactor(s) };
+  if (st.moving) return { basis: 'speed', factor: row.factor };
+  const real = realDuration(st.activity, st.key, st.flowChange ?? 0);
+  const screen = st.screenTime ? st.screenTime(s) : st.duration;
+  return { basis: 'time', factor: real / screen };
+}
+
 export class Sequencer {
   constructor(state) {
     this.state = state;
@@ -79,6 +101,9 @@ export class Sequencer {
     s.label = st.label;
     s.activity = st.activity;
     if (st.begin) st.begin(s);
+    const tm = stepTiming(st, s);
+    s.timeFactor = tm.factor;
+    s.timeBasis = tm.basis;
     deriveState(s);
   }
 
