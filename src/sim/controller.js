@@ -1,5 +1,5 @@
 import { LAYOUT as L } from '../layout.js';
-import { createState, deriveState, SAVER, STUMP_Y } from './rigState.js';
+import { createState, deriveState, clearTripState, SAVER, STUMP_Y } from './rigState.js';
 import { Sequencer, tickRotation } from './sequencer.js';
 import {
   idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram,
@@ -105,6 +105,8 @@ export class ModeController {
         return false;
       }
       this.mode = 'live';
+      // the feed drives the string, connection and fluids: no prepared trip carries over (one shared place)
+      clearTripState(this.state);
       this.state.external = true;
       this.live.attach(this.state);
       this.status('Live telemetry: the model follows the external feed. Built-in procedures are suspended.', 'ok');
@@ -250,6 +252,8 @@ export class ModeController {
       const d = target - s.q;
       s.q += Math.sign(d) * Math.min(Math.abs(d), L.hoistSpeed * dt);
       const want = s.manualRotation && s.connected && s.slips === 0 ? s.rpmSet : 0;
+      // moving or rotating a made-up string by hand changes it: no prepared trip carries over
+      if (s.connected && (d !== 0 || want > 0 || s.rpm > 0)) clearTripState(s);
       s.rpm += Math.sign(want - s.rpm) * Math.min(Math.abs(want - s.rpm), 80 * dt);
       if (s.rpm < 0.5 && !s.manualRotation) s.rpm = 0;
     }

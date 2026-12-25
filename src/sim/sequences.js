@@ -4,7 +4,7 @@ import {
   TAU, JOINT, STAND, STUMP_Y, SAVER, Q_SLIPS, Q_TRIP_LATCH, Q_MID_STAND, DRILL_TILT, PICK_TILT, RACK_TILT, fingerExit,
   smooth, lerp, clamp01, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot,
   RACK_PICK_LIST, rackPipeX, rackLayerY, troughFrame, troughPoint, PICK, makeTubularState, poseBottomFixed,
-  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop,
+  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop, clearTripState,
 } from './rigState.js';
 import { STEP_LABELS as S } from './stepLabels.js';
 
@@ -559,7 +559,7 @@ export function drillingRefusal(s) {
  * stand from the setback, repeat. Holes deepen only here.
  */
 export function* drillingProgram(s) {
-  s.tripPrepared = false;
+  clearTripState(s);
   if (!s.connected) {
     yield* addStandAndWashDown(s);
   } else {
@@ -582,6 +582,11 @@ export function* drillingProgram(s) {
 /** Why Trip out cannot start from this state, or null. */
 export function tripOutRefusal(s) {
   if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand above the slips.';
+  // the mid-stand pick-up goes to slip height plus one stand; from higher up that is a move down, which
+  // must not reach bottom (a hoist position only Live can leave)
+  if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) <= s.q - Q_MID_STAND + 0.01) {
+    return `The bit is ${offBottom(s).toFixed(2)} m off bottom with the top drive above one stand over the slips. Drill the stand down first.`;
+  }
   return null;
 }
 
@@ -655,27 +660,39 @@ function* tripOutPreparation(s) {
 }
 
 const tripFlowCheck = () => step('flowCheck', ACT.flowCheck.screen);
+/** Ready to lower the empty elevator for the next stand: string in the slips, nothing made up to the saver sub. */
+const tripReadyToPull = (s) => !s.connected && !s.saverMadeUp && !s.stringInElevator && s.slips >= 0.999 && s.tripTankLinedUp && !s.stand;
+
+/** A new trip: clear every per-trip field (declared together in createState), make up and prepare. */
+function* newTrip(s) {
+  clearTripState(s);
+  s.shoeChecked = s.bitDepth < L.shoeDepth;
+  if (!s.connected) yield* makeUpToString();
+  yield* tripOutPreparation(s);
+}
 
 /**
  * Trip out mode: preparation, then pull on elevators and rack each stand in the fingerboard until
  * the setback is full. Stands are not counted off screen: the trip then halts and says so.
  */
 export function* tripOutProgram(s) {
-  if (!s.tripPrepared) {
-    // a new trip: clear every per-trip field (declared together in createState)
-    s.tripRacked = 0;
-    s.fiveChecked = false;
-    s.shoeChecked = s.bitDepth < L.shoeDepth;
-    s.shoeCirculated = false;
-    if (!s.connected) yield* makeUpToString();
-    yield* tripOutPreparation(s);
-  }
+  // a prepared trip resumes only from where it stopped: string in the slips, top drive broken out,
+  // trip tank lined up. Anything else means the string, connection or fluid state was changed.
+  if (s.tripPrepared && !tripReadyToPull(s)) clearTripState(s);
+  if (!s.tripPrepared) yield* newTrip(s);
   while (true) {
     if (!s.fiveChecked && s.tripRacked >= 5) { s.fiveChecked = true; yield tripFlowCheck(); }
     const slot = nextEmptySlot(s);
     if (slot < 0) {
       yield haltStep('haltSetbackFull');
       return;
+    }
+    // guard on the step itself: the empty elevator is never lowered to the rotary table unless the
+    // string is in the slips with the top drive broken out. Otherwise the trip is not prepared.
+    if (!tripReadyToPull(s)) {
+      yield* newTrip(s);
+      if (!tripReadyToPull(s)) throw new Error('Trip out: the string is not in the slips with the top drive broken out after preparation');
+      continue;
     }
     let tilt0 = 0;
     let el0 = 0;
@@ -723,7 +740,8 @@ export function tripInRefusal(s) {
  * tank rises by the closed-end displacement as each stand goes in.
  */
 export function* tripInProgram(s) {
-  s.tripPrepared = false;
+  // trip in changes the string: the trip out fields go; the shoe circulation of a resumed trip in stays
+  clearTripState(s, { keepShoe: true });
   yield lineUpTripTank(L.drillDisplacementClosed);
   while (true) {
     // at the shoe: the bit is inside casing and the next stand would take it into open hole
@@ -943,6 +961,8 @@ function* makeUpInMousehole() {
  */
 export function* buildStandsProgram(s) {
   if (s.connected) {
+    // breaking out a made-up string changes the connection and fluid state: no prepared trip carries over
+    clearTripState(s);
     yield* stopRotation(s);
     if (s.slips < 1 && Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
     yield* pumpsOffAndBleed(s);

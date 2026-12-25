@@ -32,6 +32,7 @@ npm run preview    # serve the production bundle
 npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
+npm run check:switches # seeded mode switches through the panel route: 30 pairs x 50 seeds, then three-mode sequences (about 2 min)
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
 ```
@@ -99,6 +100,12 @@ on to slip height plus one stand, the slips go under the lower connection, and t
 first. Flow checks follow the 5th stand racked and the first slips set inside casing. The trip tank
 falls by the dry steel volume of each stand. The model has 16 setback slots and does not count
 stands off screen, so a trip halts when the setback is full and says it shows only part of the trip.
+A trip out stopped and resumed with nothing in between carries on from the next stand. If anything
+else changes the string, connection or fluids in between (Live, Drilling, Trip in, Build stands from a
+made-up string, or moving or rotating the made-up string by hand in Idle), the trip is no longer
+prepared and starts again with the full preparation. The empty elevator is lowered to the rotary
+table only with the string in the slips and the top drive broken out. Trip out is refused with the
+bit on bottom and the top drive more than one stand above the slips (a state only Live can leave).
 
 **Trip in mode.** Line up the trip tank; run racked stands on elevators (a float keeps the pipe empty,
 so the tank rises by the closed-end volume); at the shoe, fill the pipe and break circulation with

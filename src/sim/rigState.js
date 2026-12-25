@@ -232,8 +232,9 @@ export function createState() {
     steelDisplacement: L.drillDisplacementDry,   // m3 per metre of string moved while the trip tank keeps the hole full
     slugInPipe: 0,           // slug volume pumped and not yet settled (m3)
     external: false,         // true while a live feed drives the state
-    // per-trip fields: a new trip out (tripPrepared false) clears all of them; trip in clears
-    // tripPrepared and, at its end, shoeCirculated
+    // per-trip fields: clearTripState() clears all of them whenever something other than the trip
+    // itself changes the string, connection or fluid state; a new trip out (tripPrepared false) also
+    // clears its own counters, and trip in clears shoeCirculated at its end
     tripPrepared: false,     // trip out preparation done (circulated, flow checked, slugged, trip tank lined up)
     shoeCirculated: false,   // trip in: pipe filled and circulation broken at the shoe
     tripRacked: 0,           // stands racked by the current trip out, counting the one picked up from part way down
@@ -260,6 +261,21 @@ export function createState() {
     standsRun: 0,            // stands run into the hole on Trip in
     drilled: 0,
   };
+}
+
+/**
+ * The trip is no longer prepared: clear every per-trip field. Called from one place for each route
+ * that changes the string, connection or fluid state other than the trip itself: Live starting,
+ * Drilling, Trip in (for the trip out fields), Build stands from a made-up string, and manual hoisting
+ * of a made-up string or manual rotation in Idle. A plain stop and resume of the same trip, with
+ * nothing in between, keeps them.
+ */
+export function clearTripState(s, { keepShoe = false } = {}) {
+  s.tripPrepared = false;
+  s.tripRacked = 0;
+  s.fiveChecked = false;
+  s.shoeChecked = false;
+  if (!keepShoe) s.shoeCirculated = false;
 }
 
 const _E = new THREE.Vector3();
