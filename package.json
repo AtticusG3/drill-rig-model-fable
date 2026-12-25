@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node scripts/check.mjs && node scripts/telemetry-check.mjs && node scripts/stage7-check.mjs && node scripts/time-factor-check.mjs && node scripts/frame-tick-check.mjs && node scripts/stage7-tank-check.mjs",
+    "check": "node scripts/check.mjs && node scripts/telemetry-check.mjs && node scripts/stage7-check.mjs && node scripts/time-factor-check.mjs && node scripts/frame-tick-check.mjs && node scripts/stage7-tank-check.mjs && node scripts/time-factor-starts.mjs",
     "check:switches": "node scripts/stage7-switches.mjs && node scripts/stage7-switches3.mjs",
     "check:clearance": "node scripts/stage7-clearance.mjs",
     "check:browser": "vite build && node scripts/feed-browser-check.mjs && node scripts/stage7-browser-check.mjs",

@@ -218,14 +218,14 @@ export const LAYOUT = Object.freeze({
     // moving rows: factors are assumptions (contract inputs.speeds: between 2 and 6)
     pickUp: {
       name: 'Picking up', screen: 1.5, factor: 4, limit: 'string',
-      real: { pickUpToSlips: 6, pickUpAfterTag: 10 },        // short pick-ups (0.3 m and 0.5 m): assumption
+      real: { pickUpToSlips: 6, pickUpAfterTag: 10, pickUpMidStand: 6 },   // short pick-ups (0.3 m, 0.5 m, under 0.5 m to slip height plus a stand): assumption
     },
     washDown: { name: 'Washing down', screen: 2, factor: 4, limit: 'string', real: { washDown: 3 } },  // short wash (under 0.3 m): assumption
     pulling: { name: 'Pulling a stand', screen: 4, factor: 4, limit: 'string' },
     running: { name: 'Running a stand', screen: 4, factor: 4, limit: 'string' },
     emptyElevator: {
       name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty',
-      real: { lowerToString: 5, liftElevatorClear: 6, lowerToRotary: 5 },   // short moves (under 1.5 m): assumption
+      real: { lowerToString: 5, liftElevatorClear: 6, lowerToRotary: 5, hoistToBoard: 9 },   // short moves (under 1.5 m; hoist to the board from just below it, at least 3 s on screen): assumption
     },
     circulate: { name: 'Circulating', screen: 20, real: 1200 },                    // 20 min, more than one bottoms up (AER D036 11.3)
     pumpsUp: { name: 'Pumps ramping up', screen: 5, real: 60, scale: 'flow' },     // 1 min for the full range, assumption
