@@ -31,15 +31,21 @@ const BOTTOMS_UP_S = (() => {
 })();
 const FLOW_CHECK_REAL_MIN = 600;
 const TRIP_OUT_ORDER = ['pickUp', 'circulate', 'pumpsDown', 'bleedOff', 'flowCheck', 'slug', 'pumpsDown', 'bleedOff', 'lineUpTripTank', 'slips', 'breakOut', 'slugSettle', 'pulling'];
-// Allowed between listed steps: pick-up, slips, roughneck travel. Between the slug settling and the first
-// pull the empty elevator also has to reach the string and latch, and in the mid-stand run the stand
-// above the slips is racked first (contract inputs.midStand).
-const ALLOWED = new Set(['pickUp', 'slips', 'roughneck', 'stopRotation']);
+// Allowed between listed steps, in the words of S7-02 (contract text, not inputs):
+//  - anywhere: pick-up, slips and roughneck travel (activities pickUp, slips, roughneck);
+//  - in the mid-stand run only: breaking out the lower connection between setting the slips and
+//    breaking out the top drive (activity connection, label breakOutLower and nothing else), and racking
+//    that first stand between the slug settling and the first pull (activity racking; exactly one stand
+//    racked before the first pull);
+//  - in both runs: lowering the empty elevator and latching it between the slug settling and the first
+//    pull (activities emptyElevator and latch).
+// Fix round 1 removed stopRotation, which the contract never allowed.
+const ALLOWED = new Set(['pickUp', 'slips', 'roughneck']);
 const ALLOWED_BEFORE_PULL = new Set([...ALLOWED, 'emptyElevator', 'latch']);
 const ALLOWED_MIDSTAND_RACK = new Set([...ALLOWED_BEFORE_PULL, 'racking']);
-// In the mid-stand run the lower connection under the stand is broken out at the floor between setting
-// the slips and breaking out the top drive (contract inputs.midStand; Varco TDS-11SA order).
 const ALLOWED_MIDSTAND_SLIPS = new Set([...ALLOWED, 'connection']);
+/** The one step allowed under the connection activity: "breaking out the lower connection" (label held here). */
+const BREAK_OUT_LOWER = 'Iron roughneck breaks out and spins out the lower connection';
 const TRIP_IN_ORDER = ['lineUpTripTank', 'running', 'fillPipe', 'breakCirculation', 'makeUp', 'pumpsUp', 'washDown', 'tag', 'pickUp', 'circulate'];
 
 const table = L.activities || {};
@@ -141,7 +147,7 @@ function collapse(ticks, i1) {
   }
   return out;
 }
-function matchOrder(seq, order, midStand) {
+function matchOrder(seq, order, midStand, ticks) {
   let k = 0;
   const found = [];
   for (const sp of seq) {
@@ -152,14 +158,25 @@ function matchOrder(seq, order, midStand) {
     const allowed = prev === 'slugSettle' ? (midStand ? ALLOWED_MIDSTAND_RACK : ALLOWED_BEFORE_PULL)
       : prev === 'slips' && midStand ? ALLOWED_MIDSTAND_SLIPS : ALLOWED;
     if (!allowed.has(sp.act)) return { found, why: `"${sp.act}" between "${prev}" and "${order[k]}"` };
+    if (sp.act === 'connection' && ticks) {
+      const other = ticks.slice(sp.i0, sp.i1 + 1).find((r) => r.label !== BREAK_OUT_LOWER);
+      if (other) return { found, why: `"connection" step "${other.label}" between "${prev}" and "${order[k]}" (only breaking out the lower connection is allowed)` };
+    }
   }
-  return k === order.length ? { found } : { found, why: `missing "${order[k]}" (found ${found.map((f) => f.act).join(' > ') || 'nothing'})` };
+  if (k !== order.length) return { found, why: `missing "${order[k]}" (found ${found.map((f) => f.act).join(' > ') || 'nothing'})` };
+  // racking is allowed only for that first stand, in the mid-stand run: count the stands racked before the pull
+  if (ticks) {
+    const pull = found[found.length - 1];
+    const racked = ticks[pull.i0].racked - ticks[0].racked;
+    if (racked !== (midStand ? 1 : 0)) return { found, why: `${racked} stands racked before the first pull (${midStand ? 'only the stand above the slips' : 'none'} allowed)` };
+  }
+  return { found };
 }
 function checkTripOutPrep(name, ticks, midStand) {
   const firstPull = ticks.findIndex((r) => r.act === 'pulling');
   if (firstPull < 0) return rep.check('S7-02', `${name}: trip out preparation`, false, `no stand pulled on elevators; activities ${[...new Set(ticks.map((r) => r.act))].join(', ')}`);
   const seq = collapse(ticks, firstPull + 1);
-  const m = matchOrder(seq, TRIP_OUT_ORDER, midStand);
+  const m = matchOrder(seq, TRIP_OUT_ORDER, midStand, ticks);
   rep.check('S7-02', `${name}: preparation steps in the contract order before the first pull, only allowed steps between`, !m.why, m.why || seq.map((s) => s.act).join(' > '));
   if (m.why) return;
   const byAct = (a) => m.found.find((f) => f.act === a);

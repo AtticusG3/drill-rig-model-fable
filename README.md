@@ -403,6 +403,11 @@ otherwise, and each was shown to fail with its fault put back:
   and the same travel is required.
 - *Time factor starts* (`scripts/time-factor-starts.mjs`): the hand-set hoist move may take 120 s
   instead of 30 s for the same reason, and the check now fails if the hand-set position is not reached.
+- *S7-02 allowed steps* (`scripts/stage7-check.mjs`): the list now matches the contract wording.
+  `stopRotation` is gone (the contract never allowed it; it was also never an activity id, so it had
+  no effect). The connection activity is allowed only for breaking out the lower connection, and
+  only in the mid-stand run between the slips and the top drive break-out; exactly one stand (mid-stand
+  run) or none (drilled-down run) may be racked before the first pull.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
