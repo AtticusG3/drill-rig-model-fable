@@ -27,6 +27,13 @@ const READOUTS = [
   { key: 'pillTankVolume', label: 'Pill tank', unit: 'm³', digits: 2 },
 ];
 
+/**
+ * Plain words under the Sim speed slider, shown without hovering. The panel line states the step's
+ * own factor times this setting, so the hint says the figure there already includes it. Activities
+ * shown in real time (Idle manual control, Live, a halt) ignore the setting.
+ */
+export const SIM_SPEED_HINT = "Multiplies each step's own speed-up. The \"times faster than real\" figure at the top already includes it. Idle manual control and Live always run in real time.";
+
 /** How much faster than real a factor is, in plain words. */
 export function factorWords(f) {
   if (!Number.isFinite(f) || f <= 0) return 'time factor unknown';
@@ -176,7 +183,11 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
   const hoist = slider('Hoist position', LAYOUT.hoistMin, LAYOUT.hoistMax, 0.05, animator.hoistTarget, (v) => animator.setHoistTarget(v), (v) => `${v.toFixed(1)} m`);
   const rpm = slider('RPM set-point', 0, 200, 1, s.rpmSet, (v) => { animator.setRPM(v); return s.rpmSet; }, (v) => `${Math.round(v)} rpm`);
   const speed = slider('Sim speed', 0.25, 4, 0.25, animator.simSpeed, (v) => { animator.simSpeed = v; return v; }, (v) => `${v.toFixed(2)}×`);
-  rigSec.append(mode.row, hoist.row, rpm.row, speed.row);
+  // Plain words, always shown (no hover on phones): the panel line already includes this setting.
+  const speedHint = el('div', 'row-hint', SIM_SPEED_HINT);
+  speedHint.id = 'sim-speed-hint';
+  speed.input.setAttribute('aria-describedby', speedHint.id);
+  rigSec.append(mode.row, hoist.row, rpm.row, speed.row, speedHint);
 
   const btnRot = button('Start rotation', () => { animator.toggleRotation(); sync(); });
   const btnPipe = button('Build stands', () => { animator.startTransfer(); sync(); });
