@@ -19,7 +19,8 @@ export const mastHalfXAtY = (y) => mastHalfXAt((y - L.mastBaseY) / bayH);
  * backbones and the walkway sit on girders below deck level that end on the mast legs at end plates,
  * with knee braces from a leg node up to the girders. Nothing solid lies under the finger slots.
  * Every solid part is an axis-aligned box [[min], [max]] apart from the knee braces ([a, b, r]).
- * Returns { fingers, fingerTips, latches, backbones, frame, grating, railings, braces, boxes, beams, fingerY, deck }:
+ * Returns { fingers, fingerTips, latches, backbones, frame, legPlates, grating, railings, braces, boxes, beams, fingerY, deck }:
+ * `legPlates` lists the frame boxes bolted to the mast legs (end plates, gussets, brace foot plates).
  * `fingers` and `latches` make up the fingerboard; `boxes` (frame, grating, railings) and `beams`
  * (knee braces) make up the racking board.
  */
@@ -55,12 +56,13 @@ export function fingerboardGeometry() {
   const deckBot = mbY - 0.06, deckTop = mbY + 0.04;
   const [gw, gd] = L.boardGirder;
   const bw = L.boardBackboneW;
-  const frame = [], backbones = [];
+  const frame = [], backbones = [], legPlates = [];
   for (const sx of [-1, 1]) {
     frame.push(B(sx * (legX - gw / 2), deckBot - gd, legFaceZ, sx * (legX + gw / 2), deckBot, walk1));        // girder from the leg out under the walkway
     backbones.push(B(sx * rx, deckBot, legFaceZ, sx * (rx + bw), fy + hd + 0.05, lastFinger + out * 0.02));     // backbone along the outer ends of the fingers
     frame.push(B(sx * (legX - 0.15), deckBot - gd - 0.1, legFaceZ, sx * (legX + 0.15), fy + hd + 0.1, legFaceZ + out * 0.03));   // end plate on the leg
     frame.push(B(sx * (legX - 0.01), deckBot - gd - 0.35, legFaceZ + out * 0.03, sx * (legX + 0.01), deckBot - gd, legFaceZ + out * 0.35));   // gusset under the girder
+    legPlates.push(frame[frame.length - 2], frame[frame.length - 1]);
     frame.push(B(sx * (rx - 0.05), deckBot, zLo, sx * (rx + bw), deckTop, zHi));                                // walkway end frame, on the girder
   }
   frame.push(B(-rx - bw, deckBot, zLo, rx + bw, deckTop, zLo + out * 0.05));                                              // walkway edge frame, finger side
@@ -74,6 +76,7 @@ export function fingerboardGeometry() {
     const footX = mastHalfXAtY(supportY);
     braces.push([[sx * footX, supportY, faceZ], [sx * legX, deckBot - gd, braceTopZ], L.boardKneeBraceR]);
     frame.push(B(sx * (footX - 0.1), supportY - 0.05, legFaceZ, sx * (footX + 0.09), supportY + 0.3, legFaceZ + out * 0.03));   // brace foot plate on the leg
+    legPlates.push(frame[frame.length - 1]);
     frame.push(B(sx * (legX - 0.1), deckBot - gd - 0.03, braceTopZ - 0.15, sx * (legX + 0.1), deckBot - gd, braceTopZ + 0.15)); // brace head plate under the girder
   }
   const railings = [
@@ -82,7 +85,7 @@ export function fingerboardGeometry() {
   ];
   const boxes = [...backbones, ...frame, grating, ...railings];
   return {
-    fingers, fingerTips, latches, backbones, frame, grating, railings, braces, boxes, beams: braces, fingerY: fy,
+    fingers, fingerTips, latches, backbones, frame, legPlates, grating, railings, braces, boxes, beams: braces, fingerY: fy,
     deck: { x: rx, z0: zLo, z1: zHi, y: mbY, top: deckTop },
   };
 }

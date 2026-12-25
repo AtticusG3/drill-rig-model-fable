@@ -111,7 +111,8 @@ export function buildMast() {
   const trayA = v3(-halfXAt(0) - 0.45, L.mastBaseY + 1.0, -2.0);
   const trayB = v3(-halfXAt(9) - 0.45, L.mastBaseY + 9 * bayH, -2.0);
   group.add(beamBetween(trayA, trayB, 0.16, MATERIALS.galvanised, 'box'));
-  const lines = new BeamBatch(MATERIALS.rubber, 'cyl');
+  // three painted steel conduits clipped to the tray: grey, so they read as separate lines and are never taken for the rotary hose
+  const lines = new BeamBatch(MATERIALS.conduitGrey, 'cyl');
   for (let k = 0; k < 3; k++) {
     const off = v3(-0.1 - k * 0.09, 0, 0.22);
     lines.add(trayA.clone().add(off), trayB.clone().add(off), 0.03);
@@ -231,7 +232,10 @@ export function buildMast() {
   mb.add(boxBatch(board.latches, MATERIALS.safetyYellowDark));
   mb.add(boxBatch(board.backbones, MATERIALS.fingerSteel));
   // girders off the leg end plates, gussets, brace plates and the walkway frame
-  mb.add(boxBatch(board.frame, MATERIALS.mastSteelDark));
+  // the plates bolted to the white legs (end plates, gussets, brace foot plates) are darker steel so they read as plates
+  const onLeg = new Set(board.legPlates);
+  mb.add(boxBatch(board.frame.filter((f) => !onLeg.has(f)), MATERIALS.mastSteelDark));
+  mb.add(boxBatch(board.legPlates, MATERIALS.boardPlateSteel));
   // walkway: open grating of real bearing and cross bars inside the edge frame, so it reads see-through
   const [g0, g1] = board.grating;
   const [bw, bd] = L.gratingBar;

@@ -150,7 +150,7 @@ function makeToolJointTexture() {
   return t;
 }
 
-/** Rotary hose cover: charcoal rubber with a faint spiral wrap and a pale layline along its length (u along the hose). */
+/** Rotary hose cover: charcoal rubber with a faint spiral wrap and a thin pale layline along its length (u along the hose). */
 function makeHoseTexture() {
   const rnd = mulberry32(2105);
   const w = 64;
@@ -159,20 +159,20 @@ function makeHoseTexture() {
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#4c5156';
+  ctx.fillStyle = '#3f4347';
   ctx.fillRect(0, 0, w, h);
   // spiral wrap: one diagonal band per tile, so repeating along the hose makes a helix
-  ctx.strokeStyle = 'rgba(78,82,86,0.55)';
+  ctx.strokeStyle = 'rgba(54,57,60,0.6)';
   ctx.lineWidth = 7;
   for (const o of [-w, 0, w]) { ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o + w, h); ctx.stroke(); }
   // worn rubber speckle
   for (let i = 0; i < 260; i++) {
-    ctx.fillStyle = rnd() < 0.5 ? 'rgba(20,21,22,0.5)' : 'rgba(96,100,104,0.35)';
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(22,23,24,0.45)' : 'rgba(88,92,96,0.3)';
     ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
   }
   // layline: a thin pale stripe along the hose
-  ctx.fillStyle = 'rgba(150,152,150,0.8)';
-  ctx.fillRect(0, 30, w, 3);
+  ctx.fillStyle = 'rgba(168,168,160,0.75)';
+  ctx.fillRect(0, 31, w, 2);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(44, 1);        // about one wrap turn per 0.6 m of the 26 m hose
@@ -189,6 +189,8 @@ export const MATERIALS = {
   subSteelLight: mat(0x6a7178, 0.6, 0.25),
   galvanised: mat(0x9aa3a9, 0.45, 0.8),
   fingerSteel: mat(0x555b61, 0.5, 0.55),     // fingerboard fingers: dark galvanised box section
+  boardPlateSteel: mat(0x5e656c, 0.6, 0.3),  // racking board plates bolted to the white mast legs: dark painted steel
+  conduitGrey: mat(0x8c9399, 0.5, 0.6),      // service conduits on the mast cable tray: grey painted steel
   deckPlate: mat(0xb8bec4, 0.7, 0.4, { map: makePlateTexture(10) }),
   grating: mat(0xc0c6cc, 0.8, 0.4, { map: makeGratingTexture(12) }),
 
@@ -220,7 +222,7 @@ export const MATERIALS = {
   drillCollar: mat(0xb4bbc1, 0.3, 0.9),
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
-  rotaryHose: mat(0xffffff, 0.62, 0.0, { map: makeHoseTexture() }),   // charcoal rubber; the lower roughness gives a soft round highlight
+  rotaryHose: mat(0xffffff, 0.58, 0.0, { map: makeHoseTexture() }),   // charcoal rubber, between the black service loop and the steel standpipe; the soft highlight reads round
   standpipeSteel: mat(0x7d868d, 0.5, 0.55),    // standpipe, discharge line and gooseneck: weathered bare steel
   forgedSteel: mat(0xa7adb2, 0.35, 0.85),      // hose couplings and hammer unions
   cableJacket: mat(0x121212, 0.95, 0.0),       // electrical service loop: matt black, darker and flatter than the rotary hose
