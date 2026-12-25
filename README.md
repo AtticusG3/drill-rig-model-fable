@@ -63,36 +63,51 @@ Y-up, metres. **Well centre = (0, 0, 0); the wellbore axis is X = 0, Z = 0.**
 | Direction | Contents |
 |---|---|
 | +X | Iron roughneck track, pipe racks (X 3.8 → 15.2), deadline anchor, choke manifold, tool storage, truck lane, gate and access road (X 24) |
-| −X | Drawworks, driller's cabin, standpipe, VFD house, generators, fuel tank, toolpusher office, **DD office (−18.5, 15)** and **MWD/LWD unit (−29.5, 15)** |
-| +Z (front) | V-door and hydraulic catwalk (Z 6.5 → 38.8) |
-| −Z (rear) | Setback and fingerboard (behind well centre, between the guide rails), flowline, shakers, mud tanks, mud pumps, **mud engineer lab (14.5, −27)** |
+| −X | Drawworks, driller's cabin, standpipe (inside the mast on the drawworks face, behind well centre), VFD house, generators, fuel tank, toolpusher office, **DD office (−18.5, 15)** and **MWD/LWD unit (−29.5, 15)** |
+| +Z (front) | V-door, setback and fingerboard (16 slots either side of a 1.33 m centre lane, Z 2.9 and 3.3, fingerboard and walkway off the open V-door face), hydraulic catwalk (Z 6.5 → 38.8) |
+| −Z (rear) | Top drive guide rails, flowline, shakers, mud tanks, mud pumps, **mud engineer lab (14.5, −27)** |
 | Off the pad | Access road north of the gate (cattle grid, entry board), stock bore with windmill to the north-west (cattle), horse paddock to the east |
 
 Key elevations: drill floor 8.0 · rotary 8.45 · string in slips: tool joint 0.7 m above the rotary ·
 racking board 35 · water table / crown base 48 · crown sheaves ≈ 49.3 · hoist travel 9.35 → 39.8 m
 (block top stays 0.5 m under the water table) · stands 3 × 9.5 = 28.5 m.
 
-## 4. Operating procedures (logic checked against standard top-drive land-rig practice)
+## 4. Operating procedures (desk study against published practice)
 
-**Drilling mode: drill a stand down, then make a connection.**
+**The procedure has not been signed off for training by a qualified person.** Real times, speeds,
+depths and volumes are assumptions for a generic well unless a source is given (see the table at the
+end of this section). The simulator tracks bit depth, hole depth and string length; the hole deepens
+only while drilling and the bit never goes below it.
+
+**Drilling mode: drill a stand down, then make a connection.** Started off bottom, it washes down
+and tags first; more than one stand off bottom it is refused (use Trip in).
 1. Drill ahead: rotating, circulating, links in the drill-down tilt so the elevator clears the floor.
-2. Drilled down: stop rotation, pick up off bottom to connection height, stop the pumps.
+2. Drilled down: stop rotation, pick up off bottom to connection height, ramp the pumps down and bleed off.
 3. Set power slips; break out the saver sub (pipe-handler backup grips, quill turns left).
-4. Hoist the empty elevator to the racking board, links tilting back toward the fingerboard.
+4. Hoist the empty elevator to the racking board, links tilting out toward the fingerboard.
 5. Derrickman pulls the next stand out of the fingerboard into the elevator; elevator latches below the box tool joint.
 6. Link tilt brings the stand top to well centre; pick the stand up off the setback; floor crew guides the pin over the stump.
 7. Stab, then the iron roughneck travels in, spins in and torques the connection, and parks.
 8. Top drive comes down (the elevator slides down the pipe), stabs the saver sub and makes it up.
-9. Open the elevator and tilt links to drill-down; pick up and pull slips; start pumps; start rotation; tag bottom; drill ahead.
+9. Open the elevator and tilt links to drill-down; pull slips; ramp the pumps up; start rotation; wash down and tag bottom; drill ahead.
 
-**Hoisting mode: trip out of the hole on elevators, racking back.** Set slips and break out the
-top drive, latch the elevator below the stump tool joint, pull slips, pull one stand, set slips
-under the next connection, the iron roughneck breaks out and spins out, the crew walks the pin to
-the setback, set it down, link tilt and the derrickman rack the top into the fingerboard, lower
-the empty elevator, repeat until the setback is full.
+**Trip out mode (id `hoisting`).** Stop rotation and pick up off bottom; circulate clean; ramp the
+pumps down and bleed off; flow check; pump and displace the slug; ramp down and bleed off; line up
+the trip tank; set slips and break out; wait for the slug to settle (the trip tank rises); then pull
+on elevators and rack each stand. From part way down a stand the string is picked up with the pumps
+on to slip height plus one stand, the slips go under the lower connection, and that stand is racked
+first. Flow checks follow the 5th stand racked and the first slips set inside casing. The trip tank
+falls by the dry steel volume of each stand. The model has 16 setback slots and does not count
+stands off screen, so a trip halts when the setback is full and says it shows only part of the trip.
 
-**Pipe-handling mode: build triple stands in the mousehole and rack them.** The string stays in
-the slips with the top drive broken out. For each joint: the rack indexer releases one joint, it
+**Trip in mode.** Line up the trip tank; run racked stands on elevators (a float keeps the pipe empty,
+so the tank rises by the closed-end volume); at the shoe, fill the pipe and break circulation with
+returns to the active system; make up the top drive on the last stand; ramp the pumps up; wash down;
+tag bottom; pick up 0.5 m; circulate. Drilling may then start.
+
+**Build stands mode.** Runs only with the bit inside the casing shoe (otherwise refused before
+anything moves). The string stays in the slips with the top drive broken out and the well on the
+trip tank. For each joint: the rack indexer releases one joint, it
 rolls along the rack and across the indexer arms, kicker arms tip it into the catwalk trough, the
 catwalk lifts its rig end and runs forward to the V-door, the skate pushes the box end into the
 elevator (links tilted 50°), the elevator latches, and the joint is hoisted while a floorhand tails
@@ -106,9 +121,25 @@ the pin in until it hangs plumb over the mousehole.
 
 The mode repeats until the setback is full or the catwalk side of the rack runs out of joints.
 
-Setback slots are worked front row first (racking back fills the back row first) so a stand is
-never dragged through the stands still in the fingerboard. Mode changes requested mid-operation
-wait for the next safe point (string made up, or string in the slips with an empty elevator).
+Setback slots are worked from the lane outward, nearer row first (racking back fills the far row and
+outer slots first) so a stand is never dragged through the stands still in the fingerboard. Mode
+changes requested mid-operation wait for the next safe point (string made up, or string in the slips
+with an empty elevator).
+
+**Assumed values** (all in `src/layout.js`, each marked there):
+
+| Value | Used | Basis |
+|---|---|---|
+| Hole 1,000 m, casing shoe 800 m, bit 0.5 m off bottom at reset | Depths | Assumption for a generic well |
+| Drilling flow 2,300 L/min, 17,500 kPa at that flow, pressure rising with flow to the power 1.86 | Pumps | Assumption |
+| Pump ramp 1 min real (5 s on screen); bleed-off 30 s real | Pumps | Assumption |
+| Circulate 20 min real; flow check 15 min real | Trip out | One bottoms up or more (AER Directive 036 11.3); flow check minimum 10 min (AER 11.3.1) |
+| Slug 3.0 m³ at 1.44 sg in 1.20 sg mud: settling rise 0.600 m³ | Trip tank | Assumption; formula from IWCF well control calculations |
+| Trip tank 8 m³, 4.0 m³ at reset; pill tank 3.0 m³ | Tanks | Assumption |
+| 5 in 19.5 lb/ft pipe: 0.105 m³ dry and 0.375 m³ closed end per 28.5 m stand | Trip tank | IWCF metal displacement table with tool joints (dry); closed end with tool joints from a pipe data sheet. Tool joint allowance is an assumption |
+| Real trip speeds 0.30 m/s open hole, 0.60 m/s cased, 1.0 m/s empty elevator; on screen x4, x4, x3 | Speeds | Assumption; no published limit found |
+| Pick up 0.5 m after tagging bottom | Trip in | Drilling manual practice 0.3 to 0.6 m |
+| Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
 
 ## 5. Controls
 
@@ -116,7 +147,7 @@ wait for the next safe point (string made up, or string in the slips with an emp
 |---|---|
 | Left-drag / right-drag / wheel | Orbit / pan / zoom |
 | Keys `1`–`9` or *Camera preset* | Overview, Front, Side, Top, Drill Floor, Pipe Handling, Mud System, Service Cabins, Gate & Access Road |
-| *Mode* | Drilling (default at start-up), Idle (manual), Hoisting (trip out), Pipe Handling (build stands), Live telemetry |
+| *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m) |
 | *RPM set-point* | 0–200 rpm used when drilling or rotating manually |
 | *Sim speed* / *Pause* | 0.25×–4× simulation time, freeze |

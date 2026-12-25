@@ -117,10 +117,12 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
 
   const btnRot = button('Start rotation', () => { animator.toggleRotation(); sync(); });
   const btnPipe = button('Build stands', () => { animator.startTransfer(); sync(); });
+  // minimal Trip in button; the panel line and readouts are the next builder's (S7-10)
+  const btnTripIn = button('Trip in', () => { animator.setMode('tripIn'); sync(); });
   const btnPause = button('Pause', () => { animator.paused = !animator.paused; sync(); });
   const btnReset = button('Reset', () => { animator.reset(); sync(); });
   const btns = el('div', 'btn-row');
-  btns.append(btnRot, btnPipe);
+  btns.append(btnRot, btnPipe, btnTripIn);
   const btns2 = el('div', 'btn-row');
   btns2.append(btnPause, btnReset);
   rigSec.append(btns, btns2);
@@ -300,6 +302,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
     btnRot.classList.toggle('active', s.manualRotation);
     btnRot.disabled = !manual;
     btnPipe.disabled = animator.busy && animator.mode === 'pipe';
+    btnTripIn.disabled = animator.busy && animator.mode === 'tripIn';
     btnPause.textContent = animator.paused ? 'Resume' : 'Pause';
     btnPause.classList.toggle('active', animator.paused);
     hoist.input.disabled = !manual;
