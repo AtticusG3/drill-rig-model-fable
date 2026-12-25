@@ -3,10 +3,12 @@ import { deriveState } from './rigState.js';
 /**
  * Runs a generator "program" of steps against a rig state.
  *
- * A step is { label, duration, begin?(s), update?(s, k, dt), end?(s), done?(s),
+ * A step is { label, activity, duration, begin?(s), update?(s, k, dt), end?(s), done?(s),
  *             interruptible?, safePoint? }.
+ *   - activity: row of LAYOUT.activities this step belongs to; copied to s.activity.
  *   - duration: seconds; Infinity means "until done(s) returns true".
- *   - interruptible: a stop request may abort the program during this step.
+ *   - interruptible: a stop request may abort the program during this step (true, or a function of
+ *     the state that says when).
  *   - safePoint: the state *before* this step is a safe place to stop.
  * Programs may set s.halt to a message to end themselves.
  */
@@ -19,6 +21,8 @@ export class Sequencer {
     this.stopRequested = false;
     this.onFinish = null;
     this.stepIndex = 0;
+    this.onStepEnd = null;     // optional (step, state) callback after each step ends, for the checks
+    this.nextDue = false;      // the step ended on the last tick; the next one begins on this tick
   }
 
   get active() {
@@ -35,6 +39,7 @@ export class Sequencer {
     this.onFinish = onFinish || null;
     this.stopRequested = false;
     this.stepIndex = 0;
+    this.nextDue = false;
     this.state.halt = null;
     this._next();
   }
@@ -48,12 +53,14 @@ export class Sequencer {
     if (this.gen) this.gen.return();
     this.gen = null;
     this.step = null;
+    this.nextDue = false;
   }
 
   _finish(reason) {
     if (this.gen) this.gen.return();
     this.gen = null;
     this.step = null;
+    this.nextDue = false;
     const cb = this.onFinish;
     this.onFinish = null;
     if (cb) cb(reason);
@@ -70,16 +77,27 @@ export class Sequencer {
     this.t = 0;
     this.stepIndex++;
     s.label = st.label;
+    s.activity = st.activity;
     if (st.begin) st.begin(s);
     deriveState(s);
   }
 
+  /**
+   * Advance the running step by dt. A step that finishes keeps its label and activity for the rest
+   * of that tick, so the state it ends in is recorded under it; the next step begins on the next
+   * tick. Every step therefore lasts at least one tick.
+   */
   update(dt) {
     const s = this.state;
+    if (this.nextDue) {
+      this.nextDue = false;
+      this._next();
+    }
     let guard = 0;
     while (this.gen && this.step && guard++ < 64) {
       const st = this.step;
-      if (this.stopRequested && st.interruptible) return this._finish('stopped');
+      const canStop = typeof st.interruptible === 'function' ? st.interruptible(s) : st.interruptible;
+      if (this.stopRequested && canStop) return this._finish('stopped');
       const dur = st.duration;
       let use;
       let finished;
@@ -94,16 +112,17 @@ export class Sequencer {
         use = Math.min(dt, Math.max(0, dur - this.t));
         this.t += use;
         dt -= use;
-        const k = dur > 0 ? Math.min(1, this.t / dur) : 1;
+        finished = this.t >= dur - 1e-9;
+        const k = dur > 0 && !finished ? Math.min(1, this.t / dur) : 1;
         if (st.update) st.update(s, k, use);
         deriveState(s);
-        finished = this.t >= dur - 1e-9;
       }
       if (!finished) break;
       if (st.end) st.end(s);
       deriveState(s);
-      this._next();
-      if (dt <= 1e-9 && this.step && this.step.duration > 0) break;
+      if (this.onStepEnd) this.onStepEnd(st, s);
+      this.nextDue = true;
+      break;
     }
   }
 }
@@ -128,7 +147,7 @@ export function simulate(state, gen, { dt = 1 / 30, maxTime = 600, until = null,
 
 /** Continuous quill / string rotation from the current RPM. */
 export function tickRotation(s, dt) {
-  if (s.rpm <= 0) return;
+  if (!(s.rpm > 0)) return;
   const d = (s.rpm * Math.PI * 2 / 60) * dt;
   s.quillAngle += d;
   if (s.connected) s.stringSpin += d;

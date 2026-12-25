@@ -3,12 +3,14 @@ import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
+import { fingerboardGeometry } from '../structure.js';
 
 /**
  * Lattice drilling mast: four tapering corner legs, horizontal rings at every
- * bay, X-bracing on each face (front bays left open for the V-door, lower side
- * bays open for floor access), crown block, top-drive guide rails, racking
- * board, cable tray and crown platform.
+ * bay, X-bracing on each face (the V-door face open up to mastFrontOpenTopY so
+ * racked stands swing through it, lower side bays open for floor access), crown
+ * block, top-drive guide rails, racking board and fingerboard on the V-door side,
+ * cable tray and crown platform.
  *
  * Returns { group, bracing, crownSheaveY, fastSheave, deadSheave, topY, guideRails }
  */
@@ -34,22 +36,28 @@ export function buildMast() {
     const bottom = rings[i];
     const top = rings[i + 1];
     // Faces: 0 = -Z rear, 1 = +X, 2 = +Z front (V-door), 3 = -X
-    const faces = [true, i >= 1, i >= 3, i >= 1];
+    // The V-door face is open (no bracing, no ring member) up to mastFrontOpenTopY so racked
+    // stands can be swung between well centre and the fingerboard in front of the mast.
+    const frontOpen = top[0].y <= L.mastFrontOpenTopY + 1e-6;
+    const faces = [true, i >= 1, !frontOpen, i >= 1];
     const crownBay = i === L.mastBays - 1;
+    const horizR = crownBay ? 0.11 : 0.085;
     addTrussBay(batches, bottom, top, {
       legR: 0.22,
-      horizR: crownBay ? 0.11 : 0.085,
+      horizR,
       diagR: crownBay ? 0.08 : 0.065,
       faces,
-      topRing: true,
+      topRing: false,
     });
+    for (let f = 0; f < 4; f++) {
+      if (f === 2 && frontOpen && top[0].y < L.mastFrontOpenTopY - 1e-6) continue;   // keep the ring at the top of the opening
+      horiz.add(top[f], top[(f + 1) % 4], horizR);
+    }
     // mid-bay horizontal on braced faces (lattice panel points)
     const midY = bottom[0].y + bayH / 2;
     const hx = (halfXAt(i) + halfXAt(i + 1)) / 2;
     const mid = ringNodes(0, midY, 0, hx, L.mastHalfZ);
     for (let f = 0; f < 4; f++) if (faces[f]) horiz.add(mid[f], mid[(f + 1) % 4], 0.05);
-    // V-door opening: light tie beams only on the open front bays
-    if (!faces[2]) horiz.add(bottom[2], bottom[3], 0.085);
   }
   // base ring at floor level
   for (let i = 0; i < 4; i++) horiz.add(rings[0][i], rings[0][(i + 1) % 4], 0.12);
@@ -189,27 +197,25 @@ export function buildMast() {
   group.add(beacon);
   group.add(beamBetween(v3(px - 0.2, platY, pz - 0.2), v3(px - 0.2, platY + 2.4, pz - 0.2), 0.04, MATERIALS.galvanised));
 
-  /* ---- Racking board (monkey board) at the rear face ---- */
+  /* ---- Racking board and fingerboard, cantilevered off the face the stands rack against ---- */
+  // the same numbers the clearance check measures (src/structure.js)
+  const board = fingerboardGeometry();
   const mbY = L.monkeyBoardY;
-  const mbHalfX = halfXAt((mbY - L.mastBaseY) / bayH);
   const mb = new THREE.Group();
   mb.name = 'RackingBoard';
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(mbHalfX * 2, 0.08, 1.5), MATERIALS.grating);
-  deck.position.set(0, mbY, -L.mastHalfZ - 0.75);
+  // derrickman's walkway across the front of the fingerboard
+  const dk = board.deck;
+  const [walk0, walk1] = L.boardWalkZ;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(dk.x * 2, 0.08, dk.z1 - dk.z0), MATERIALS.grating);
+  deck.position.set(0, mbY, (dk.z0 + dk.z1) / 2);
   deck.castShadow = deck.receiveShadow = true;
   mb.add(deck);
-  mb.add(makeRailing([v3(-mbHalfX, mbY, -L.mastHalfZ), v3(-mbHalfX, mbY, -L.mastHalfZ - 1.5), v3(mbHalfX, mbY, -L.mastHalfZ - 1.5), v3(mbHalfX, mbY, -L.mastHalfZ)], { postSpacing: 1.2 }));
-  // support brackets back to the rear ring below
-  const supportY = L.mastBaseY + Math.floor((mbY - L.mastBaseY) / bayH) * bayH;
-  for (const sx of [-1, 1]) {
-    mb.add(beamBetween(v3(sx * (mbHalfX - 0.2), mbY - 0.05, -L.mastHalfZ - 1.4), v3(sx * (mbHalfX - 0.2), supportY, -L.mastHalfZ), 0.05, MATERIALS.mastSteelDark));
-  }
-  // fingerboard: fingers reaching inward over the setback area
+  mb.add(makeRailing([v3(-dk.x, mbY, walk0), v3(-dk.x, mbY, walk1), v3(dk.x, mbY, walk1), v3(dk.x, mbY, walk0)], { postSpacing: 1.2 }));
+  // side rails from the legs out to the walkway, with knee braces down to the legs
+  for (const [a, b, r] of board.beams) mb.add(beamBetween(v3(...a), v3(...b), r, MATERIALS.mastSteelDark));
+  // fingers along X from the side rails to the centre lane, one either side of every stand row
   const fingers = new BeamBatch(MATERIALS.safetyYellow, 'cyl');
-  for (const fx of [-1.3, -0.9, -0.5, -0.1, 0.1, 0.5, 0.9, 1.3]) {
-    fingers.add(v3(fx, mbY + 0.25, -L.mastHalfZ), v3(fx, mbY + 0.25, -1.75), 0.03);
-  }
-  fingers.add(v3(-1.5, mbY + 0.25, -L.mastHalfZ), v3(1.5, mbY + 0.25, -L.mastHalfZ), 0.05);
+  for (const [a, b] of board.fingers) fingers.add(v3(...a), v3(...b), board.fingerR);
   mb.add(fingers.build({ castShadow: false }));
   group.add(mb);
 

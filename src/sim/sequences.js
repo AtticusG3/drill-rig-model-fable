@@ -1,48 +1,61 @@
 import * as THREE from 'three';
-import { LAYOUT as L } from '../layout.js';
+import { LAYOUT as L, screenSpeed } from '../layout.js';
 import {
-  TAU, JOINT, STAND, STUMP_Y, SAVER, Q_SLIPS, Q_TRIP_LATCH, DRILL_TILT, PICK_TILT, BACK_TILT,
+  TAU, JOINT, STAND, STUMP_Y, SAVER, Q_SLIPS, Q_TRIP_LATCH, Q_MID_STAND, DRILL_TILT, PICK_TILT, RACK_TILT, fingerExit,
   smooth, lerp, clamp01, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot,
   RACK_PICK_LIST, rackPipeX, rackLayerY, troughFrame, troughPoint, PICK, makeTubularState, poseBottomFixed,
-  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y,
+  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop,
 } from './rigState.js';
+import { STEP_LABELS as S } from './stepLabels.js';
 
 /*
- * Operating procedures for a top-drive triple land rig, written as generator
- * programs of animation steps. Each program starts from a "safe" state:
+ * Operating procedures for a top-drive triple land rig, written as generator programs of animation
+ * steps. Each program starts from a safe state:
  *   (a) string made up to the top drive, nothing in the elevator, or
  *   (b) string in the slips, top drive free with an empty elevator.
+ * Every step takes its label and activity from the step label table (stepLabels.js). Speeds, times
+ * and the well come from src/layout.js. The procedure has not been signed off for training.
  */
 
 const V3 = THREE.Vector3;
 const DOWN = new V3(0, -1, 0);
 const H = L.hoistSpeed;
+const FLOW = L.drillingFlow;
+const ACT = L.activities;
+const RAMP_RATE = FLOW / ACT.pumpsUp.screen;     // L/min per on-screen second
 const noop = () => {};
+const offBottom = (s) => s.holeDepth - s.bitDepth;
+/** Hoist travel left below the string connection height before the quill reaches its lower limit. */
+const DRILL_RANGE = Q_SLIPS + 0.3 - L.hoistMin;
 
-function step(label, duration, update = noop, extra = {}) {
-  return { label, duration, update, ...extra };
+/** A step from the label table. */
+function step(key, duration, update = noop, extra = {}) {
+  const e = S[key];
+  return { label: e.text, activity: e.activity, duration, update, ...extra };
 }
 
 /** Tween numeric state fields to targets (numbers or functions of state resolved at step start). */
-function tween(label, duration, targets, opts = {}) {
+function tween(key, duration, targets, opts = {}) {
   const from = {};
   const to = {};
+  const e = S[key];
   return {
-    label,
+    label: e.text,
+    activity: e.activity,
     duration,
     safePoint: !!opts.safePoint,
     begin(s) {
-      for (const key in targets) {
-        from[key] = s[key];
-        to[key] = typeof targets[key] === 'function' ? targets[key](s) : targets[key];
+      for (const k in targets) {
+        from[k] = s[k];
+        to[k] = typeof targets[k] === 'function' ? targets[k](s) : targets[k];
       }
       if (opts.speed && 'q' in to) this.duration = Math.max(opts.minDur ?? 1, Math.abs(to.q - from.q) / opts.speed);
       if (opts.begin) opts.begin(s, from, to);
     },
     update(s, k) {
-      const e = smooth(k);
-      for (const key in to) s[key] = lerp(from[key], to[key], e);
-      if (opts.during) opts.during(s, k, e);
+      const ek = smooth(k);
+      for (const k2 in to) s[k2] = lerp(from[k2], to[k2], ek);
+      if (opts.during) opts.during(s, k, ek);
     },
     end(s) {
       if (opts.end) opts.end(s);
@@ -51,10 +64,12 @@ function tween(label, duration, targets, opts = {}) {
 }
 
 /** Rotate something through a number of turns over the step. */
-function spin(label, duration, turns, apply, opts = {}) {
+function spin(key, duration, turns, apply, opts = {}) {
   let prev = 0;
+  const e = S[key];
   return {
-    label,
+    label: e.text,
+    activity: e.activity,
     duration,
     begin(s) { prev = 0; if (opts.begin) opts.begin(s); },
     update(s, k) {
@@ -67,10 +82,93 @@ function spin(label, duration, turns, apply, opts = {}) {
   };
 }
 
-function haltStep(message) {
-  return step(message, 0.5, noop, { begin: (s) => { s.halt = message; } });
+function haltStep(key) {
+  return step(key, ACT.halt.screen, noop, { begin: (s) => { s.halt = S[key].text; } });
 }
 
+/** On-screen acceleration for a moving activity: the real trip acceleration times its factor squared. */
+function accelFor(activity) {
+  const f = ACT[activity]?.factor ?? 1;
+  return L.tripAccel * f * f;
+}
+
+/**
+ * Move the hoist to a target with a trapezoid speed profile, never faster than `vmax(s, dir)` m/s on
+ * screen, accelerating at `accel`. The limit is read every tick, so a string crossing the casing
+ * shoe changes limit there. `during(s, frac)` gets the fraction of the travel done.
+ */
+function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePoint = false } = {}) {
+  let goal = 0;
+  let q0 = 0;
+  let v = 0;
+  let t = 0;
+  const e = S[key];
+  return {
+    label: e.text,
+    activity: e.activity,
+    duration: Infinity,
+    safePoint,
+    begin(s) {
+      goal = typeof target === 'function' ? target(s) : target;
+      q0 = s.q;
+      v = 0;
+      t = 0;
+      if (begin) begin(s, goal);
+    },
+    update(s, k, dt) {
+      t += dt;
+      const d = goal - s.q;
+      const dir = Math.sign(d);
+      const a = accel ?? accelFor(e.activity);
+      v = Math.min(vmax(s, dir), v + a * dt, Math.sqrt(2 * a * Math.abs(d)));
+      s.q += dir * Math.min(Math.abs(d), v * dt);
+      if (during) during(s, q0 === goal ? 1 : clamp01((s.q - q0) / (goal - q0)));
+    },
+    done(s) {
+      return Math.abs(goal - s.q) < 1e-9 && t >= minDur - 1e-9;
+    },
+    end(s) {
+      s.q = goal;
+      if (during) during(s, 1);
+      if (end) end(s);
+    },
+  };
+}
+
+/** On-screen string speed limit for a moving activity: open hole below the shoe, cased above it. */
+const stringLimit = (activity) => (s, dir) => {
+  const vOpen = screenSpeed(activity, L.shoeDepth + 1);
+  const vCased = screenSpeed(activity, L.shoeDepth - 1);
+  if (s.bitDepth > L.shoeDepth) return vOpen;
+  if (dir < 0) {
+    // going down inside casing: slow to the open-hole limit before the bit reaches the shoe
+    const a = accelFor(activity);
+    const room = L.shoeDepth - s.bitDepth - vCased / 30;
+    return Math.min(vCased, Math.max(vOpen, Math.sqrt(Math.max(0, vOpen * vOpen + 2 * a * room))));
+  }
+  return vCased;
+};
+const emptyLimit = () => screenSpeed('emptyElevator', 0);
+
+/** Ramp the flow toward `target` (L/min) at the ramp rate; done when reached. */
+function ramp(key, target, extra = {}) {
+  return {
+    label: S[key].text,
+    activity: S[key].activity,
+    duration: Infinity,
+    begin(s) { if (extra.begin) extra.begin(s); },
+    update(s, k, dt) {
+      const d = target - s.flow;
+      s.flow += Math.sign(d) * Math.min(Math.abs(d), RAMP_RATE * dt);
+      if (Math.abs(target - s.flow) < 1e-9) s.flow = target;
+      if (extra.during) extra.during(s, dt);
+    },
+    done(s) { return s.flow === target; },
+    end(s) { if (extra.end) extra.end(s); },
+  };
+}
+
+/* ---------------- shared geometry helpers ---------------- */
 /** Piecewise-linear path through three plan points, parameterised by arc length. */
 function path3(x0, z0, x1, z1, x2, z2, e) {
   const d1 = Math.hypot(x1 - x0, z1 - z0);
@@ -80,11 +178,7 @@ function path3(x0, z0, x1, z1, x2, z2, e) {
   const f = d2 > 0 ? (d - d1) / d2 : 1;
   return [lerp(x1, x2, f), lerp(z1, z2, f)];
 }
-
-/**
- * Pose a stand whose pin rests at B so its elevator seat sits at plan point
- * (ex, ez); returns the seat height.
- */
+/** Pose a stand whose pin rests at B so its elevator seat sits at plan point (ex, ez); returns the seat height. */
 function poseForSeat(t, B, ex, ez) {
   let hx = ex;
   let hz = ez;
@@ -96,7 +190,6 @@ function poseForSeat(t, B, ex, ez) {
   poseBottomFixed(t, B, hx, hz);
   return t.top.y + L.elevatorSeat * t.axis.y;
 }
-
 const _E = new V3();
 /** Stand pin on the setback, top in the elevator: link tilt drives the stand, hoist follows. */
 function followLinksBottomFixed(s, t, B) {
@@ -104,68 +197,67 @@ function followLinksBottomFixed(s, t, B) {
   const seatY = poseForSeat(t, B, 0, _E.z);
   s.q = qForElevatorY(seatY, s.linkTilt);
 }
-
 /** Link-tilt schedule while hoisting the empty elevator up to the racking board. */
 function tiltProfileUp(q, t0, qTop) {
   if (q < 12.5) return t0;
   if (q < 16) return lerp(t0, 0, smooth((q - 12.5) / 3.5));
   if (q < qTop - 4) return 0;
-  return lerp(0, BACK_TILT, smooth(clamp01((q - (qTop - 4)) / 4)));
+  return lerp(0, RACK_TILT, smooth(clamp01((q - (qTop - 4)) / 4)));
 }
 
 /* ------------------------------------------------------------------ */
 /*  Building blocks                                                    */
 /* ------------------------------------------------------------------ */
-function* stopRotation(s) {
+function* stopRotation(s, key = 'stopRotation') {
   s.manualRotation = false;
-  if (s.rpm > 0.5) yield tween('Stop top-drive rotation', 2, { rpm: 0 });
+  if (s.rpm > 0.5) yield tween(key, ACT.rotation.screen, { rpm: 0 }, { end: (st) => { st.rpm = 0; } });
   else s.rpm = 0;
 }
-function* stopPumps(s) {
-  if (s.pumpsOn) yield step('Stop mud pumps', 1.5, noop, { begin: (st) => { st.pumpsOn = false; } });
-}
-function* startPumps(s) {
-  if (!s.pumpsOn) yield step('Start mud pumps — break circulation', 2, noop, { begin: (st) => { st.pumpsOn = true; } });
-}
 function* startRotation() {
-  yield tween('Start top-drive rotation', 2, { rpm: (st) => st.rpmSet });
+  yield tween('startRotation', ACT.rotation.screen, { rpm: (st) => st.rpmSet });
 }
-const setSlips = () => tween('Set power slips — string weight on slips', 1.5, { slips: 1 });
-const pullSlips = () => tween('Pick up string weight, pull slips', 1.5, { q: (st) => st.q + 0.3, slips: 0 });
+/** Ramp the pumps down, then bleed the standpipe off. Done before any top drive break-out. */
+function* pumpsOffAndBleed(s) {
+  if (s.flow > 0) yield ramp('pumpsDown', 0);
+  if (s.sppHeld > 0) yield tween('bleedOff', ACT.bleedOff.screen, { sppHeld: 0 }, { end: (st) => { st.sppHeld = 0; } });
+}
+function* pumpsUp(s, target = FLOW) {
+  if (s.flow < target) yield ramp('pumpsUp', target);
+}
+const setSlips = () => tween('setSlips', ACT.slips.screen, { slips: 1 });
+const pullSlips = () => tween('pullSlips', ACT.slips.screen, { q: (st) => st.q + 0.3, slips: 0 });
+const lineUpTripTank = (displacement) => tween('lineUpTripTank', ACT.lineUpTripTank.screen, {}, {
+  end: (st) => { st.tripTankLinedUp = true; st.steelDisplacement = displacement; },
+});
+const lineOffTripTank = () => tween('lineOffTripTank', ACT.lineUpTripTank.screen, {}, { end: (st) => { st.tripTankLinedUp = false; } });
 
 function breakOutTopDrive() {
   let q0 = 0;
-  return spin('Break out saver sub — pipe-handler backup grips, quill turns left', 2.5, -3, (s, d) => { s.quillAngle += d; }, {
-    begin: (s) => { s.connected = false; q0 = s.q; },
+  return spin('breakOutTopDrive', ACT.breakOut.screen, -3, (s, d) => { s.quillAngle += d; }, {
+    begin: (s) => {
+      s.connected = false;
+      s.saverMadeUp = false;
+      q0 = s.q;
+      // a stand broken out below the saver sub stays standing on the stump
+      if (s.stand && s.stand.attach === 'quill') { s.stand.attach = 'none'; s.stand.top.set(0, STUMP_Y + STAND, 0); s.stand.axis.copy(DOWN); }
+    },
     during: (s, k) => { s.q = q0 + 0.1 * smooth(k); },
   });
 }
 
-/** From a connected string anywhere: string into slips at connection height, top drive broken out. */
-function* toSlipsAndBreakOut(s) {
-  if (!s.connected) return;
-  yield* stopRotation(s);
-  if (s.slips < 1) {
-    if (Math.abs(s.q - Q_SLIPS) > 0.01) {
-      yield tween(s.q > Q_SLIPS ? 'Run string down to connection height' : 'Pick up off bottom to connection height', 0, { q: Q_SLIPS }, { speed: 2.0, minDur: 1.5 });
-    }
-    yield* stopPumps(s);
-    yield setSlips();
-  } else {
-    yield* stopPumps(s);
-  }
-  yield breakOutTopDrive();
-}
-
 /** Free top drive onto the string held in the slips. */
 function* makeUpToString() {
-  yield tween('Lower top drive — stab saver sub into the string box', 0, { q: (st) => st.stringTopY + SAVER, linkTilt: DRILL_TILT, elevator: 0 }, { speed: H, minDur: 1.5 });
-  yield spin('Top drive spins in and torques the saver sub', 2.5, 4, (st, d) => { st.quillAngle += d; }, { end: (st) => { st.connected = true; } });
+  let tilt0 = 0;
+  yield move('lowerToString', (st) => st.stringTopY + SAVER, emptyLimit, {
+    begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; },
+    during: (st, f) => { st.linkTilt = lerp(tilt0, DRILL_TILT, f); },
+  });
+  yield spin('spinInSaver', ACT.makeUp.screen, 4, (st, d) => { st.quillAngle += d; }, { end: (st) => { st.connected = true; st.saverMadeUp = true; } });
 }
 
 /** Stab a hanging tubular onto the stump and make it up with the iron roughneck. */
-function* stabAndSpinIn(key, spinLabel) {
-  yield tween('Stab pin into the box of the string in the slips', 0, { q: (st) => qForElevatorY(STUMP_Y + st[key].len - L.elevatorSeat, st.linkTilt) }, {
+function* stabAndSpinIn(key) {
+  yield tween('stabPin', 0, { q: (st) => qForElevatorY(STUMP_Y + st[key].len - L.elevatorSeat, st.linkTilt) }, {
     speed: 1, minDur: 1.5,
     end: (st) => {
       const t = st[key];
@@ -175,23 +267,23 @@ function* stabAndSpinIn(key, spinLabel) {
       t.axis.copy(DOWN);
     },
   });
-  yield tween('Iron roughneck travels to well centre', 1.5, { roughneck: 1 });
-  yield spin(spinLabel, 2.5, 5, (st, d) => { st[key].spin += d; st.roughneckSpin += d * 4; });
-  yield spin('Torque wrench makes up the connection to torque', 1, 0.08, (st, d) => { st[key].spin += d; });
-  yield tween('Iron roughneck retracts to its park position', 1.5, { roughneck: 0 });
+  yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
+  yield spin('roughneckSpinIn', 2.5, 5, (st, d) => { st[key].spin += d; st.roughneckSpin += d * 4; });
+  yield spin('torqueUp', 1, 0.08, (st, d) => { st[key].spin += d; });
+  yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
 }
 
-/** Top drive comes down onto a made-up tubular and spins the saver sub in. */
+/** Top drive comes down onto a made-up stand and spins the saver sub in; the stand joins the string. */
 function* makeUpTopDriveTo(key) {
-  yield tween('Lower top drive — elevator slides down the pipe, saver sub stabs into the box', 0, { q: (st) => st[key].top.y + SAVER }, { speed: 1.2, minDur: 1.5 });
-  yield spin('Top drive spins in and torques the saver sub', 2.5, 4, (st, d) => { st.quillAngle += d; }, {
+  yield tween('lowerTopDriveToStand', 0, { q: (st) => st[key].top.y + SAVER }, { speed: 1.2, minDur: 1.5 });
+  yield spin('spinInSaver', ACT.makeUp.screen, 4, (st, d) => { st.quillAngle += d; }, {
     end: (st) => {
       const t = st[key];
       st.connected = true;
-      st.stringTopY = t.top.y;
+      st.saverMadeUp = true;
+      setStringTop(st, t.top.y);
       st.stringSpin = t.spin;
       st[key] = null;
-      if (key === 'single') st.singlesAdded++;
     },
   });
 }
@@ -202,20 +294,21 @@ function* makeUpTopDriveTo(key) {
 function* pickStandFromSetback(slot) {
   const P = slotPos(slot);
   const B = new V3(P.x, L.setbackY, P.z);
-  const eBack = elevatorPoint(0, BACK_TILT);
+  const X = fingerExit(slot);
+  const eRack = elevatorPoint(0, RACK_TILT);
   const probe = makeTubularState(STAND, new V3(), DOWN);
-  const seatY = poseForSeat(probe, B, 0, eBack.z);
-  const qLatch = qForElevatorY(seatY, BACK_TILT);
+  const seatY = poseForSeat(probe, B, 0, eRack.z);
+  const qLatch = qForElevatorY(seatY, RACK_TILT);
   const latchTop = { x: probe.top.x, z: probe.top.z };
 
   let tilt0 = 0;
-  yield tween('Hoist the empty elevator to the racking board', 0, { q: qLatch, elevator: 0 }, {
-    speed: H, minDur: 3,
-    begin: (st) => { tilt0 = st.linkTilt; },
+  yield move('hoistToBoard', qLatch, emptyLimit, {
+    minDur: 3,
+    begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; },
     during: (st) => { st.linkTilt = tiltProfileUp(st.q, tilt0, qLatch); },
   });
-  yield step('Derrickman unlatches a stand from the fingerboard and pulls it into the elevator', 3.5, (st, k) => {
-    const [hx, hz] = path3(P.x, P.z, P.x, L.fingerPullZ, latchTop.x, latchTop.z, smooth(k));
+  yield step('derrickmanPull', 3.5, (st, k) => {
+    const [hx, hz] = path3(P.x, P.z, X.x, X.z, latchTop.x, latchTop.z, smooth(k));
     poseBottomFixed(st.stand, B, hx, hz);
   }, {
     begin: (st) => {
@@ -224,45 +317,76 @@ function* pickStandFromSetback(slot) {
       st.stand.slot = slot;
     },
   });
-  yield tween('Close and latch the elevator below the box tool joint', 1, { elevator: 1 }, { end: (st) => { st.stand.latched = true; } });
-  yield step('Link tilt swings the stand top to well centre', 2.5, (st, k) => {
-    st.linkTilt = lerp(BACK_TILT, 0, smooth(k));
+  yield tween('latchBelowBox', ACT.latch.screen, { elevator: 1 }, { end: (st) => { st.stand.latched = true; } });
+  yield step('swingToCentre', 2.5, (st, k) => {
+    st.linkTilt = lerp(RACK_TILT, 0, smooth(k));
     followLinksBottomFixed(st, st.stand, B);
   });
-  yield tween('Pick the stand up off the setback', 0, { q: (st) => st.q + 1.4 }, { speed: 0.8, minDur: 2, begin: (st) => { st.stand.attach = 'elevator'; } });
+  // lift until the pin, once the stand hangs plumb, is pinClearance above the stump (same as on a trip)
+  const qClear = qForElevatorY(STUMP_Y + L.pinClearance + STAND - L.elevatorSeat, 0);
+  yield tween('pickOffSetback', 0, { q: (st) => Math.max(st.q + 1.4, qClear) }, { speed: 0.8, minDur: 2, begin: (st) => { st.stand.attach = 'elevator'; } });
   let a0 = null;
-  yield step('Floor crew guides the stand pin over the stump', 3, (st, k) => {
+  yield step('guidePin', 3, (st, k) => {
     st.stand.axis.copy(a0).lerp(DOWN, smooth(k)).normalize();
   }, { begin: (st) => { a0 = st.stand.axis.clone(); } });
 }
 
+/** Rack the stand hanging in the elevator (pin just above the stump) back into `slot`. */
 function* rackStandBack(slot, { lift = true, built = false } = {}) {
   const P = slotPos(slot);
   const B = new V3(P.x, L.setbackY, P.z);
+  const X = fingerExit(slot);
   const R = STAND - L.elevatorSeat;
-  if (lift) yield tween('Lift the stand clear of the stump', 1.2, { q: (st) => st.q + 0.3 });
-  yield step('Floor crew walks the stand pin over to the setback', 3, (st, k) => {
+  if (lift) yield tween('liftClear', 1.2, { q: (st) => st.q + L.pinClearance });
+  yield step('walkPin', 3, (st, k) => {
     const e = smooth(k);
     const ax = (P.x / R) * e;
     const az = (P.z / R) * e;
     st.stand.axis.set(ax, -Math.sqrt(1 - ax * ax - az * az), az);
   });
-  yield tween('Set the stand down on the setback', 0, {
+  yield tween('setDownOnSetback', 0, {
     q: (st) => qForElevatorY(L.setbackY - R * st.stand.axis.y, 0),
   }, { speed: 0.8, minDur: 2 });
-  yield step('Link tilt swings the stand top back toward the fingerboard', 2.5, (st, k) => {
-    st.linkTilt = lerp(0, BACK_TILT, smooth(k));
+  yield step('swingToBoard', 2.5, (st, k) => {
+    st.linkTilt = lerp(0, RACK_TILT, smooth(k));
     followLinksBottomFixed(st, st.stand, B);
   }, { begin: (st) => { st.stand.attach = 'none'; } });
-  yield tween('Derrickman opens the elevator', 1, { elevator: 0 }, { begin: (st) => { st.stand.latched = false; } });
+  yield tween('openElevatorRack', ACT.latch.screen, { elevator: 0 }, { begin: (st) => { st.stand.latched = false; } });
   let h0 = null;
-  yield step('Derrickman racks the stand into the fingerboard', 3.5, (st, k) => {
-    const [hx, hz] = path3(h0.x, h0.z, P.x, L.fingerPullZ, P.x, P.z, smooth(k));
+  yield step('rackInBoard', 3.5, (st, k) => {
+    const [hx, hz] = path3(h0.x, h0.z, X.x, X.z, P.x, P.z, smooth(k));
     poseBottomFixed(st.stand, B, hx, hz);
   }, {
     begin: (st) => { h0 = { x: st.stand.top.x, z: st.stand.top.z }; },
-    end: (st) => { st.setback[slot] = true; st.stand = null; if (built) st.standsBuilt++; else st.standsRacked++; },
+    end: (st) => {
+      st.setback[slot] = true;
+      st.stand = null;
+      if (built) st.standsBuilt++;
+      else { st.standsRacked++; st.tripRacked++; }
+    },
   });
+}
+
+/**
+ * With the string in the slips and its top at the stump, add one racked stand and wash it down to
+ * bottom: pick, stab and make up the stand, make up the top drive, pull slips, pumps up, wash down,
+ * tag. Used by Trip in for its last stand and by Drilling within one stand of bottom.
+ */
+function* addStandAndWashDown(s) {
+  const slot = nextFullSlot(s);
+  if (offBottom(s) > DRILL_RANGE && slot >= 0) {
+    yield* pickStandFromSetback(slot);
+    yield* stabAndSpinIn('stand');
+    yield* makeUpTopDriveTo('stand');
+  } else {
+    yield* makeUpToString();
+  }
+  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield pullSlips();
+  if (s.tripTankLinedUp) yield lineOffTripTank();
+  yield* pumpsUp(s);
+  yield* startRotation();
+  yield* washAndTag(s);
 }
 
 /* ------------------------------------------------------------------ */
@@ -270,18 +394,22 @@ function* rackStandBack(slot, { lift = true, built = false } = {}) {
 /* ------------------------------------------------------------------ */
 export function* idleProgram(s) {
   yield* stopRotation(s);
-  yield* stopPumps(s);
+  if (s.connected) yield* pumpsOffAndBleed(s);
 }
 
+/** Drill ahead on bottom. The last 0.3 m above connection height is not interrupted: the stand is drilled down. */
 function drillAhead() {
   return {
-    label: 'Drilling ahead — on bottom, rotating and circulating',
+    label: S.drillAhead.text,
+    activity: S.drillAhead.activity,
     duration: Infinity,
-    interruptible: true,
+    interruptible: (s) => s.q > Q_SLIPS + 0.3 + 1e-9,
     update(s, k, dt) {
       const d = Math.min(L.rop * dt, s.q - L.hoistMin);
       s.q -= d;
       s.drilled += d;
+      // the bit is on bottom: lowering the string deepens the hole by the same amount
+      s.holeDepth = Math.max(s.holeDepth, s.stringLength - (s.q - SAVER - L.rotaryTopY));
       const target = s.rpmSet;
       s.rpm += Math.sign(target - s.rpm) * Math.min(Math.abs(target - s.rpm), 80 * dt);
     },
@@ -291,39 +419,64 @@ function drillAhead() {
   };
 }
 
+/** Wash down to just off bottom with the pumps on, then tag bottom gently. */
+function* washAndTag(s) {
+  if (offBottom(s) > L.tagGap + 1e-6) {
+    yield move('washDown', (st) => st.q - (offBottom(st) - L.tagGap), stringLimit('washDown'));
+  }
+  if (offBottom(s) > 0) {
+    yield move('tagBottom', (st) => st.q - offBottom(st), () => 0.15, { accel: 0.3, minDur: ACT.tag.screen });
+  }
+}
+
 /** Making a connection when the stand has been drilled down. */
 function* drillingConnection(s) {
-  yield tween('Drilled down — stop rotation', 2, { rpm: 0 });
-  yield tween('Pick up off bottom to connection height', 1.5, { q: Q_SLIPS });
-  yield* stopPumps(s);
-  yield setSlips();
-  yield breakOutTopDrive();
-  const slot = nextFullSlot(s);
-  if (slot < 0) {
-    yield haltStep('Setback empty — switch to Hoisting to trip out and rack stands back');
+  // the state before this step (drilled down, string made up) is a safe place to stop
+  yield tween('drilledDown', ACT.rotation.screen, { rpm: 0 }, { safePoint: true, end: (st) => { st.rpm = 0; } });
+  yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+  if (nextFullSlot(s) < 0) {
+    yield haltStep('haltSetbackEmpty');
     return;
   }
-  yield* pickStandFromSetback(slot);
-  yield* stabAndSpinIn('stand', 'Iron roughneck spins in the stand connection');
+  yield* pumpsOffAndBleed(s);
+  yield setSlips();
+  yield breakOutTopDrive();
+  yield* pickStandFromSetback(nextFullSlot(s));
+  yield* stabAndSpinIn('stand');
   yield* makeUpTopDriveTo('stand');
-  yield tween('Open elevator, tilt links to drill-down position', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
   yield pullSlips();
-  yield* startPumps(s);
+  yield* pumpsUp(s);
   yield* startRotation();
-  yield tween('Ease back to bottom and resume drilling', 1.5, { q: (st) => st.q - 0.6 }, { end: (st) => { st.connections++; } });
+  yield* washAndTag(s);
+  s.connections++;
+}
+
+/** Why Drilling cannot start from this state, or null. Checked before anything moves. */
+export function drillingRefusal(s) {
+  const off = offBottom(s);
+  if (off > STAND + 1e-6) return `The bit is ${off.toFixed(1)} m off bottom, more than one stand. Run back to bottom with Trip in first.`;
+  if (!s.connected && off > DRILL_RANGE && nextFullSlot(s) < 0) return 'No stand left in the setback to reach bottom. Build stands first.';
+  return null;
 }
 
 /**
- * Drilling mode: drill a stand down, make a connection with the next stand
- * from the setback, repeat.
+ * Drilling mode: wash down and tag if off bottom, drill a stand down, make a connection with the next
+ * stand from the setback, repeat. Holes deepen only here.
  */
 export function* drillingProgram(s) {
-  if (!s.connected) yield* makeUpToString();
-  if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) {
-    yield tween('Open elevator, tilt links to drill-down position', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  s.tripPrepared = false;
+  if (!s.connected) {
+    yield* addStandAndWashDown(s);
+  } else {
+    if (s.tripTankLinedUp) yield lineOffTripTank();
+    if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+    if (s.slips > 0) yield pullSlips();
+    yield* pumpsUp(s);
+    // wash and ream down with rotation, then ease onto bottom (drilling manual practice)
+    if (Math.abs(s.rpm - s.rpmSet) > 1) yield* startRotation();
+    yield* washAndTag(s);
   }
-  if (s.slips > 0) yield pullSlips();
-  yield* startPumps(s);
   if (Math.abs(s.rpm - s.rpmSet) > 1) yield* startRotation();
   while (true) {
     yield drillAhead();
@@ -331,25 +484,118 @@ export function* drillingProgram(s) {
   }
 }
 
+/* ---------------- trip out ---------------- */
+/** Why Trip out cannot start from this state, or null. */
+export function tripOutRefusal(s) {
+  if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand above the slips.';
+  return null;
+}
+
 /**
- * Hoisting mode: trip out of the hole on elevators, racking each stand back
- * in the fingerboard, until the setback is full.
+ * Trip out preparation from a connected string (contract inputs.tripOutOrder): stop rotation and pick
+ * up off bottom, circulate clean, ramp down and bleed off, flow check, pump the slug, ramp down and
+ * bleed off, line up the trip tank, set slips and break out, wait for the slug to settle. From part
+ * way down a stand (q more than 0.3 m above slip height) the pick-up goes to slip height plus one
+ * stand with the pumps on, the slips go under the lower connection, and that stand is racked first.
+ */
+function* tripOutPreparation(s) {
+  const midStand = s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9;
+  yield* stopRotation(s);
+  if (s.slips > 0) yield pullSlips();
+  if (s.tripTankLinedUp) yield lineOffTripTank();
+  yield* pumpsUp(s);
+  if (midStand) yield move('pickUpMidStand', Q_MID_STAND, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
+  else if (Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+  yield step('circulate', ACT.circulate.screen);
+  yield* pumpsOffAndBleed(s);
+  yield step('flowCheck', ACT.flowCheck.screen);
+  // slug: the pumps take suction from the pill tank while they ramp up, then displace it down the pipe
+  let pill0 = 0;
+  const slugRate = L.slugVolume / (ACT.pumpsUp.screen / 2 + ACT.slug.screen);    // m3 per on-screen second at full flow
+  yield ramp('pumpSlug', FLOW, {
+    begin: (st) => { pill0 = st.pillTankVolume; },
+    during: (st, dt) => { st.pillTankVolume -= slugRate * (st.flow / FLOW) * dt; },
+  });
+  yield step('pumpSlug', ACT.slug.screen, (st, k, dt) => { st.pillTankVolume -= slugRate * dt; }, {
+    end: (st) => { st.pillTankVolume = pill0 - L.slugVolume; st.slugInPipe = L.slugVolume; },
+  });
+  yield* pumpsOffAndBleed(s);
+  yield lineUpTripTank(L.drillDisplacementDry);
+  if (midStand) {
+    // slips under the lower connection; the iron roughneck breaks it out at the floor, so the stand
+    // above it hangs from the saver sub (Varco TDS-11SA back-reaming order: stand first, then top drive)
+    yield tween('setSlipsMidStand', ACT.slips.screen, { slips: 1, elevator: 1, linkTilt: 0 });
+    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
+    yield spin('breakOutLower', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
+      begin: (st) => {
+        const t = makeTubularState(STAND, new V3(0, st.stringTopY, 0), DOWN);
+        t.attach = 'quill';
+        t.spin = st.stringSpin;
+        t.slot = nextEmptySlot(st);
+        st.stand = t;
+        st.connected = false;
+        setStringTop(st, STUMP_Y);
+      },
+    });
+    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
+  } else {
+    yield setSlips();
+  }
+  // with a stand on the saver sub, it is left standing on the stump when the top drive breaks out
+  yield breakOutTopDrive();
+  let tt0 = 0;
+  yield step('slugSettle', ACT.slugSettle.screen, (st, k) => {
+    // the heavy slug falls in the pipe and pushes mud out into the trip tank
+    st.tripTankVolume = tt0 + L.slugVolume * (L.slugDensity / L.mudDensity - 1) * k;
+  }, {
+    begin: (st) => { tt0 = st.tripTankVolume; },
+    end: (st) => { st.slugInPipe = 0; st.tripPrepared = true; },
+  });
+  if (midStand) {
+    // the elevator is closed round the stand below its box: hoist until it seats, then rack the stand
+    yield tween('seatUnderBox', 0, { q: (st) => qForElevatorY(st.stand.top.y - L.elevatorSeat, 0) }, {
+      speed: 0.8, minDur: 1.5,
+      end: (st) => { st.stand.attach = 'elevator'; st.stand.latched = true; },
+    });
+    yield* rackStandBack(s.stand.slot);
+  }
+}
+
+const tripFlowCheck = () => step('flowCheck', ACT.flowCheck.screen);
+
+/**
+ * Trip out mode: preparation, then pull on elevators and rack each stand in the fingerboard until
+ * the setback is full. Stands are not counted off screen: the trip then halts and says so.
  */
 export function* tripOutProgram(s) {
-  yield* toSlipsAndBreakOut(s);
+  if (!s.tripPrepared) {
+    s.tripRacked = 0;
+    s.shoeChecked = s.bitDepth < L.shoeDepth;
+    if (!s.connected) yield* makeUpToString();
+    yield* tripOutPreparation(s);
+  }
   while (true) {
+    if (!s.fiveChecked && s.tripRacked >= 5) { s.fiveChecked = true; yield tripFlowCheck(); }
     const slot = nextEmptySlot(s);
     if (slot < 0) {
-      yield haltStep('Setback full — trip paused. Switch to Drilling to run back to bottom');
+      yield haltStep('haltSetbackFull');
       return;
     }
-    yield tween('Lower the empty elevator to the rotary table', 0, { q: Q_TRIP_LATCH, elevator: 0, linkTilt: 0 }, { speed: H, minDur: 1.5, safePoint: true });
-    yield tween('Latch the elevator below the stump tool joint', 1, { elevator: 1 }, { end: (st) => { st.stringInElevator = true; } });
-    yield tween('Pick up string weight, pull slips', 1.5, { q: (st) => st.q + 0.2, slips: 0 });
-    yield tween('Pull one stand out of the hole', 0, { q: (st) => st.q + STAND }, { speed: H, minDur: 4 });
-    yield tween('Slack off — set slips below the next connection', 1.5, { q: (st) => st.q - 0.2, slips: 1 });
-    yield tween('Iron roughneck travels to well centre', 1.5, { roughneck: 1 });
-    yield spin('Iron roughneck breaks out and spins out the connection', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
+    let tilt0 = 0;
+    let el0 = 0;
+    yield move('lowerToRotary', Q_TRIP_LATCH, emptyLimit, {
+      minDur: ACT.emptyElevator.screen,
+      safePoint: true,
+      begin: (st) => { tilt0 = st.linkTilt; el0 = st.elevator; },
+      during: (st, f) => { st.linkTilt = lerp(tilt0, 0, smooth(f)); st.elevator = lerp(el0, 0, smooth(f)); },
+    });
+    yield tween('latchStump', ACT.latch.screen, { elevator: 1 }, { end: (st) => { st.stringInElevator = true; } });
+    yield tween('pullSlips', ACT.slips.screen, { q: (st) => st.q + 0.2, slips: 0 });
+    yield move('pullStand', (st) => st.q + STAND, stringLimit('pulling'), { minDur: ACT.pulling.screen });
+    yield tween('slackOffSlips', ACT.slips.screen, { q: (st) => st.q - 0.2, slips: 1 });
+    if (!s.shoeChecked && s.bitDepth < L.shoeDepth) { s.shoeChecked = true; yield tripFlowCheck(); }
+    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
+    yield spin('breakOutStand', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
       begin: (st) => {
         const t = makeTubularState(STAND, new V3(0, st.stringTopY, 0), DOWN);
         t.attach = 'elevator';
@@ -358,18 +604,97 @@ export function* tripOutProgram(s) {
         t.spin = st.stringSpin;
         st.stand = t;
         st.stringInElevator = false;
-        st.stringTopY = STUMP_Y;
+        setStringTop(st, STUMP_Y);
       },
     });
-    yield tween('Iron roughneck retracts to its park position', 1.5, { roughneck: 0 });
+    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
     yield* rackStandBack(slot);
   }
+}
+
+/* ---------------- trip in ---------------- */
+/** Why Trip in cannot start from this state, or null. */
+export function tripInRefusal(s) {
+  if (s.connected || s.stringTopY > STUMP_Y + 0.01) return 'The string is made up within one stand of bottom. Start Drilling to wash down and tag.';
+  if (offBottom(s) <= 0.05) return 'The bit is already on bottom. Start Drilling.';
+  return null;
+}
+
+/**
+ * Trip in mode (contract inputs.tripInOrder): line up the trip tank, run racked stands, fill the pipe
+ * and break circulation at the shoe, make up the top drive on the last stand, ramp the pumps up, wash
+ * down, tag bottom, pick up and circulate. A float in the string keeps the pipe empty, so the trip
+ * tank rises by the closed-end displacement as each stand goes in.
+ */
+export function* tripInProgram(s) {
+  s.tripPrepared = false;
+  yield lineUpTripTank(L.drillDisplacementClosed);
+  while (true) {
+    // at the shoe: the bit is inside casing and the next stand would take it into open hole
+    if (!s.shoeCirculated && s.bitDepth < L.shoeDepth && s.bitDepth + STAND > L.shoeDepth) yield* circulateAtShoe(s);
+    const slot = nextFullSlot(s);
+    if (offBottom(s) <= STAND + L.standOffBottomMargin || slot < 0) break;
+    yield* runStandIn(s, slot);
+  }
+  if (offBottom(s) > STAND + L.standOffBottomMargin) {
+    yield haltStep('haltTripInEmpty');
+    return;
+  }
+  yield* addStandAndWashDown(s);
+  yield move('pickUpAfterTag', (st) => st.q + L.pickUpAfterTag, () => 0.3, { accel: 0.5, minDur: ACT.pickUp.screen });
+  yield step('circulate', ACT.circulate.screen);
+  yield* stopRotation(s);
+  s.shoeCirculated = false;
+}
+
+/** Run one racked stand into the hole on elevators. */
+function* runStandIn(s, slot) {
+  yield* pickStandFromSetback(slot);
+  yield* stabAndSpinIn('stand');
+  // the stand is now part of the string; the elevator seats below its box and takes the weight
+  yield tween('latchForRun', ACT.latch.screen, { q: (st) => qForElevatorY(st.stand.top.y - L.elevatorSeat, 0), elevator: 1 }, {
+    end: (st) => {
+      setStringTop(st, st.stand.top.y);
+      st.stringSpin = st.stand.spin;
+      st.stand = null;
+      st.stringInElevator = true;
+    },
+  });
+  yield tween('pickUpRun', ACT.slips.screen, { q: (st) => st.q + 0.2, slips: 0 });
+  yield move('runStand', (st) => st.q - (st.stringTopY - STUMP_Y), stringLimit('running'), { minDur: ACT.running.screen });
+  yield tween('slackOffRun', ACT.slips.screen, { slips: 1 });
+  yield tween('openElevator', ACT.latch.screen, { elevator: 0, q: (st) => st.q + 0.3 }, {
+    begin: (st) => { st.stringInElevator = false; },
+    end: (st) => { st.standsRun++; },
+  });
+}
+
+/** Fill the pipe and break circulation at the shoe with returns to the active system, then break out. */
+function* circulateAtShoe(s) {
+  yield* makeUpToString();
+  yield lineOffTripTank();
+  yield ramp('fillPipe', FLOW * L.fillPipeFlow);
+  yield step('fillPipe', ACT.fillPipe.screen);
+  yield ramp('breakCirculation', FLOW * L.breakCirculationFlow);
+  yield step('breakCirculation', ACT.breakCirculation.screen);
+  yield* pumpsOffAndBleed(s);
+  yield lineUpTripTank(L.drillDisplacementClosed);
+  yield breakOutTopDrive();
+  s.shoeCirculated = true;
+}
+
+/* ---------------- stand building ---------------- */
+/** Build stands only with the bit inside casing or out of the hole. */
+export function buildStandsRefusal(s) {
+  if (s.bitDepth >= L.shoeDepth) return `The bit is at ${s.bitDepth.toFixed(1)} m, below the casing shoe at ${L.shoeDepth} m. Build stands only with the bit inside casing: trip out first.`;
+  return null;
 }
 
 /** Hoist the joint off the catwalk: pin slides up the trough, then is tailed in until it hangs plumb under the elevator. */
 function hoistOffCatwalk(tiltEnd) {
   const R = JOINT - L.elevatorSeat;
-  const yEnd = PICK.endPoint.y;
+  // the tailed pin ends tailClearance above the trough end, so it passes over the box in the mousehole
+  const yEnd = PICK.endPoint.y + L.tailClearance;
   const qHang = qForElevatorY(yEnd + R, tiltEnd);
   const f = troughFrame(1);
   const T = f.T.clone().addScaledVector(f.n, L.troughAxisOffset);
@@ -379,7 +704,8 @@ function hoistOffCatwalk(tiltEnd) {
   const w = new V3();
   let left = false;
   return {
-    label: 'Hoist the joint off the catwalk — links retract, floorhand tails the pin end in over the mousehole',
+    label: S.hoistOffCatwalk.text,
+    activity: S.hoistOffCatwalk.activity,
     duration: 8,
     begin() { left = false; },
     update(s, k) {
@@ -424,10 +750,7 @@ function rollY(x, rackY) {
   return Math.min(rackY, onArm) + Math.max(0, onArm - rackY) * smooth(clamp01((ARM_X0 - x) / 0.4));
 }
 
-/**
- * One joint: pipe rack -> indexer arms -> catwalk trough -> V-door -> elevator,
- * ending with the joint hanging plumb over the mousehole.
- */
+/** One joint: pipe rack, indexer arms, catwalk trough, V-door, elevator, ending plumb over the mousehole. */
 function* fetchJoint(s, { safePoint = false } = {}) {
   const item = RACK_PICK_LIST[s.rackPicked];
   const top0 = new V3(item.x, item.y, item.zc - JOINT / 2);
@@ -438,7 +761,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
   // start angle chosen so the paint stripe lines up with the pipe already in the mousehole after make-up
   const spin0 = (s.build ? s.build.spin : 0) - item.x / TJ_R;
 
-  yield step('Rack indexer releases one joint — it rolls along the rack and across the arms to the catwalk', Math.max(2, (item.x - ARM_X1) / 1.1), (st, k) => {
+  yield step('rackIndexer', Math.max(2, (item.x - ARM_X1) / 1.1), (st, k) => {
     const x = lerp(item.x, ARM_X1, smooth(k));
     st.single.top.x = x;
     st.single.top.y = rollY(x, item.y);
@@ -452,7 +775,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
       st.rackPicked++;
     },
   });
-  yield step('Kicker arms tip the joint over the edge into the catwalk trough', 1.4, (st, k) => {
+  yield step('kickerArms', 1.4, (st, k) => {
     const e = smooth(k);
     const x = lerp(ARM_X1, 0, e);
     st.single.top.x = x;
@@ -460,11 +783,17 @@ function* fetchJoint(s, { safePoint = false } = {}) {
     st.single.spin = spin0 + (item.x - x) / TJ_R;
   }, { end: (st) => { st.single.attach = 'trough'; st.single.s = sTop0; } });
 
+  // with pipe standing in the mousehole, the open elevator first rises clear of its box, so it does not
+  // swing through that pipe when the links tilt out to the V-door
+  if (s.build) {
+    yield tween('liftElevatorClear', 1.5, { q: (st) => qForElevatorY(st.build.top.y + L.mouseholeElevatorClear, st.linkTilt), elevator: 0 });
+  }
   let q0 = 0;
   let t0 = 0;
   let sk0 = 0;
   yield {
-    label: 'Catwalk raises the trough to the V-door — top drive moves to the pick-up position',
+    label: S.catwalkRaise.text,
+    activity: S.catwalkRaise.activity,
     duration: 6,
     begin(st) {
       q0 = st.q;
@@ -477,26 +806,25 @@ function* fetchJoint(s, { safePoint = false } = {}) {
       st.catwalk = k;
       st.skateS = lerp(sk0, skateBehind(sTop0), e);
       st.q = lerp(q0, PICK.q, e);
-      // coming down from the racking board the links first return to vertical, then tilt out to the V-door
-      if (t0 < 0) st.linkTilt = k < 0.25 ? lerp(t0, 0, smooth(k / 0.25)) : lerp(0, PICK_TILT, smooth((k - 0.25) / 0.75));
-      else st.linkTilt = lerp(t0, PICK_TILT, e);
+      // the fingerboard, the V-door pick-up point and the mousehole are all on the same side: one tilt move
+      st.linkTilt = lerp(t0, PICK_TILT, e);
       st.elevator = 0;
     },
   };
-  yield step('Catwalk skate pushes the joint up the trough until the box end is in the elevator', 4, (st, k) => {
+  yield step('skatePush', 4, (st, k) => {
     st.single.s = lerp(sTop0, PICK.sTop, smooth(k));
     st.skateS = skateBehind(st.single.s);
   });
-  yield tween('Close and latch the elevator below the box tool joint', 1, { elevator: 1 }, {
+  yield tween('latchBelowBox', ACT.latch.screen, { elevator: 1 }, {
     end: (st) => { st.single.latched = true; st.single.attach = 'none'; },
   });
   yield hoistOffCatwalk(MOUSE_TILT);
-  yield tween('Catwalk lowers the trough and retracts the skate', 4, { catwalk: 0, skateS: 2 });
+  yield tween('catwalkLower', 4, { catwalk: 0, skateS: 2 });
 }
 
 /** Make up the hanging joint onto the pipe standing in the mousehole. */
 function* makeUpInMousehole() {
-  yield tween('Stab the pin into the box of the pipe in the mousehole', 0, { q: () => qForElevatorY(MOUSE_TOP_Y + JOINT - L.elevatorSeat, MOUSE_TILT) }, {
+  yield tween('stabMousehole', 0, { q: () => qForElevatorY(MOUSE_TOP_Y + JOINT - L.elevatorSeat, MOUSE_TILT) }, {
     speed: 1, minDur: 1.5,
     end: (st) => {
       const t = st.single;
@@ -506,38 +834,43 @@ function* makeUpInMousehole() {
       t.axis.copy(DOWN);
     },
   });
-  yield tween('Iron roughneck slews and extends to the mousehole', 2, { roughneck: 1, roughneckSwing: 1 });
-  yield spin('Iron roughneck spins in the connection', 2.5, 4.92, (st, d) => { st.single.spin += d; st.roughneckSpin += d * 4; });
-  yield spin('Torque wrench makes up the connection to torque', 1, 0.08, (st, d) => { st.single.spin += d; });
-  yield tween('Iron roughneck retracts and parks', 2, { roughneck: 0, roughneckSwing: 0 });
+  yield tween('roughneckToMousehole', 2, { roughneck: 1, roughneckSwing: 1 });
+  yield spin('roughneckSpinMousehole', 2.5, 4.92, (st, d) => { st.single.spin += d; st.roughneckSpin += d * 4; });
+  yield spin('torqueUp', 1, 0.08, (st, d) => { st.single.spin += d; });
+  yield tween('roughneckPark', 2, { roughneck: 0, roughneckSwing: 0 });
 }
 
 /**
- * Pipe-handling mode on a triple rig: build stands in the mousehole from
- * singles off the pipe rack and rack them in the fingerboard.
- *   joint 1 -> mousehole; joint 2 made up on it (double) -> lowered into the
- *   deep mousehole; joint 3 made up (triple) -> pulled, swung to the setback
- *   and racked by the derrickman.
- * The drill string stays in the slips with the top drive broken out.
+ * Build stands mode on a triple rig: build stands in the mousehole from singles off the pipe rack and
+ * rack them in the fingerboard. Runs only with the bit inside casing; the string stays in the slips
+ * with the top drive broken out and the well on the trip tank.
  */
 export function* buildStandsProgram(s) {
-  yield* toSlipsAndBreakOut(s);
+  if (s.connected) {
+    yield* stopRotation(s);
+    if (s.slips < 1 && Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    yield* pumpsOffAndBleed(s);
+    if (!s.tripTankLinedUp) yield lineUpTripTank(L.drillDisplacementDry);
+    if (s.slips < 1) yield setSlips();
+    yield breakOutTopDrive();
+  }
+  if (!s.tripTankLinedUp) yield lineUpTripTank(L.drillDisplacementDry);
   const qLanded = qForElevatorY(MOUSE_TOP_Y - L.elevatorSeat, MOUSE_TILT);
   while (true) {
     const slot = nextEmptySlot(s);
     if (slot < 0) {
-      yield haltStep('Setback full — no room to rack another stand. Drill some stands down first');
+      yield haltStep('haltBuildFull');
       return;
     }
     if (s.rackPicked + L.standJoints > RACK_PICK_LIST.length) {
-      yield haltStep('Not enough joints left on the catwalk side of the pipe rack for a stand — press Reset');
+      yield haltStep('haltRackEmpty');
       return;
     }
 
     /* ---- joint 1: into the mousehole ---- */
     yield* fetchJoint(s, { safePoint: true });
-    yield tween('Lower the joint into the mousehole', 0, { q: qLanded }, { speed: 1.5, minDur: 2 });
-    yield tween('Joint landed in the mousehole — open the elevator', 1, { elevator: 0 }, {
+    yield tween('lowerIntoMousehole', 0, { q: qLanded }, { speed: 1.5, minDur: 2 });
+    yield tween('jointLanded', ACT.latch.screen, { elevator: 0 }, {
       begin: (st) => {
         const t = st.single;
         t.attach = 'mousehole';
@@ -552,7 +885,7 @@ export function* buildStandsProgram(s) {
     /* ---- joint 2: make a double, lower it into the deep mousehole ---- */
     yield* fetchJoint(s);
     yield* makeUpInMousehole();
-    yield step('Double made up — elevator takes the weight', 0.8, noop, {
+    yield step('doubleMadeUp', 0.8, noop, {
       begin: (st) => {
         const b = st.build;
         b.len += JOINT;
@@ -563,15 +896,15 @@ export function* buildStandsProgram(s) {
         st.single = null;
       },
     });
-    yield tween('Lower the double into the mousehole', 0, { q: qLanded }, { speed: 1.5, minDur: 3 });
-    yield tween('Double landed — open the elevator', 1, { elevator: 0 }, {
+    yield tween('lowerDouble', 0, { q: qLanded }, { speed: 1.5, minDur: 3 });
+    yield tween('doubleLanded', ACT.latch.screen, { elevator: 0 }, {
       begin: (st) => { st.build.attach = 'mousehole'; st.build.latched = false; st.build.top.set(0, MOUSE_TOP_Y, MOUSE_Z); },
     });
 
     /* ---- joint 3: make the triple, pull it and rack it back ---- */
     yield* fetchJoint(s);
     yield* makeUpInMousehole();
-    yield step('Triple stand made up — elevator takes the weight', 0.8, noop, {
+    yield step('tripleMadeUp', 0.8, noop, {
       begin: (st) => {
         const t = makeTubularState(STAND, st.single.top, DOWN);
         t.spin = st.single.spin;
@@ -584,8 +917,8 @@ export function* buildStandsProgram(s) {
       },
     });
     const seatClear = STUMP_Y + 0.25 + STAND - L.elevatorSeat;       // elevator height with the pin 0.25 m above the stump
-    yield tween('Pull the stand out of the mousehole', 0, { q: qForElevatorY(seatClear, MOUSE_TILT) }, { speed: H, minDur: 4 });
-    yield step('Link tilt brings the stand back to well centre, above the stump', 2.5, (st, k) => {
+    yield tween('pullFromMousehole', 0, { q: qForElevatorY(seatClear, MOUSE_TILT) }, { speed: H, minDur: 4 });
+    yield step('swingFromMousehole', 2.5, (st, k) => {
       st.linkTilt = lerp(MOUSE_TILT, 0, smooth(k));
       st.q = qForElevatorY(seatClear, st.linkTilt);
     });

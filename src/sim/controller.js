@@ -1,0 +1,253 @@
+import { LAYOUT as L } from '../layout.js';
+import { createState, deriveState, SAVER, STUMP_Y } from './rigState.js';
+import { Sequencer, tickRotation } from './sequencer.js';
+import {
+  idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram,
+  drillingRefusal, tripOutRefusal, tripInRefusal, buildStandsRefusal,
+} from './sequences.js';
+
+/** Panel modes. The ids are stable (`hoisting` stays the trip out id); only the names are shown. */
+export const MODES = [
+  { id: 'idle', name: 'Idle' },
+  { id: 'drilling', name: 'Drilling' },
+  { id: 'hoisting', name: 'Trip out' },
+  { id: 'tripIn', name: 'Trip in' },
+  { id: 'pipe', name: 'Build stands' },
+  { id: 'live', name: 'Live telemetry (external)' },
+];
+export const modeName = (id) => MODES.find((m) => m.id === id)?.name ?? id;
+
+const PROGRAMS = {
+  idle: idleProgram,
+  drilling: drillingProgram,
+  hoisting: tripOutProgram,
+  tripIn: tripInProgram,
+  pipe: buildStandsProgram,
+};
+/** Checks made before a mode starts. A refusal leaves the rig state untouched. */
+const REFUSALS = {
+  drilling: drillingRefusal,
+  hoisting: tripOutRefusal,
+  tripIn: tripInRefusal,
+  pipe: buildStandsRefusal,
+};
+const START_MESSAGES = {
+  idle: 'Idle: stopping rotation, ramping the pumps down and bleeding off. Hoist and RPM are then under manual control.',
+  drilling: 'Drilling: wash down and tag bottom, drill each stand down, then make a connection with the next stand from the setback.',
+  hoisting: 'Trip out: circulate, flow check, slug, line up the trip tank, then pull on elevators and rack stands in the fingerboard.',
+  tripIn: 'Trip in: run racked stands back to bottom on the trip tank, fill the pipe and break circulation at the shoe, wash down and tag.',
+  pipe: 'Build stands: building triple stands in the mousehole from singles off the rack, with the bit inside casing.',
+};
+
+/**
+ * Mode controller shared by the view and the checks. Holds the rig state and the step sequencer.
+ * Mode changes requested while a program runs are deferred to the next safe point (the panel route:
+ * request a stop, run to the next safe point, start the new mode). A mode whose preconditions fail
+ * is refused with a reason, before anything moves. No meshes and no browser APIs.
+ */
+export class ModeController {
+  constructor() {
+    this.state = createState();
+    deriveState(this.state);
+    this.seq = new Sequencer(this.state);
+    this.mode = 'idle';
+    this.pending = null;
+    this.refusal = null;
+    this.hoistTarget = this.state.q;
+    this.live = null;            // LiveDriver, when telemetry is available
+    this.onStatus = () => {};
+    this.state.label = 'Idle';
+    this.state.activity = 'idle';
+  }
+
+  get busy() {
+    return this.seq.active;
+  }
+
+  status(msg, level = 'info') {
+    this.onStatus(msg, level);
+  }
+
+  /** Ask for a mode. Deferred to the next safe point while a program runs. */
+  setMode(mode) {
+    this.refusal = null;
+    if (this.seq.active) {
+      if (mode === this.mode && !this.pending) return true;
+      this.pending = mode;
+      this.seq.requestStop();
+      this.status(`Finishing the current operation safely before switching to ${modeName(mode)}.`, 'warn');
+      return true;
+    }
+    if (this.mode === 'live' && mode !== 'live') this.leaveLive();
+    return this.startMode(mode);
+  }
+
+  /** Give the rig back to the built-in procedures in a state they can start from. */
+  leaveLive() {
+    if (this.live && this.live.attached) this.live.detach(this.state);
+    this.state.external = false;
+    deriveState(this.state);
+    this.hoistTarget = this.state.q;
+  }
+
+  startMode(mode) {
+    this.pending = null;
+    if (mode === 'live') {
+      if (!this.live) {
+        this.mode = 'idle';
+        this.refusal = 'Live telemetry is not available in this build.';
+        this.status(this.refusal, 'warn');
+        return false;
+      }
+      this.mode = 'live';
+      this.state.external = true;
+      this.live.attach(this.state);
+      this.status('Live telemetry: the model follows the external feed. Built-in procedures are suspended.', 'ok');
+      return true;
+    }
+    const why = REFUSALS[mode] ? REFUSALS[mode](this.state) : null;
+    if (why) {
+      this.refusal = why;
+      this.mode = 'idle';
+      this.status(`${modeName(mode)} refused: ${why}`, 'warn');
+      return false;
+    }
+    this.mode = mode;
+    this.status(START_MESSAGES[mode]);
+    this.seq.start(PROGRAMS[mode](this.state), (reason) => this.onProgramEnd(reason));
+    return true;
+  }
+
+  onProgramEnd(reason) {
+    const s = this.state;
+    this.hoistTarget = s.q;
+    if (this.pending) {
+      const next = this.pending;
+      this.pending = null;
+      this.mode = 'idle';
+      this.toManual();
+      this.startMode(next);
+      return;
+    }
+    if (reason === 'halted') this.status(s.halt, 'warn');
+    else if (this.mode === 'idle') this.status('Idle: manual control of hoist and rotation.', 'info');
+    else this.status('Operation stopped at a safe point. Manual control.', 'info');
+    this.mode = 'idle';
+    this.toManual();
+  }
+
+  toManual() {
+    this.state.label = 'Manual control';
+    this.state.activity = 'idle';
+    deriveState(this.state);
+  }
+
+  /** Lowest manual hoist position: above the string in the slips, or with the bit not lowered onto bottom. */
+  manualFloor() {
+    const s = this.state;
+    if (!s.connected) return s.stringTopY + SAVER + 0.3;
+    const offBottom = s.holeDepth - s.bitDepth;
+    return Math.max(L.hoistMin, s.q - Math.max(0, offBottom - 0.02));
+  }
+
+  /** Manual hoist target (Idle only). Returns the clamped target actually applied. */
+  setHoistTarget(y) {
+    if (this.seq.active || this.mode !== 'idle') return this.hoistTarget;
+    this.hoistTarget = Math.min(L.hoistMax, Math.max(this.manualFloor(), y));
+    return this.hoistTarget;
+  }
+
+  reset() {
+    this.seq.abort();
+    if (this.live) this.live.attached = false;
+    const rpmSet = this.state.rpmSet;
+    const fresh = createState();
+    Object.keys(this.state).forEach((k) => delete this.state[k]);
+    Object.assign(this.state, fresh, { rpmSet: fresh.rpmSet });
+    deriveState(this.state);
+    this.state.label = 'Idle';
+    this.state.activity = 'idle';
+    this.mode = 'idle';
+    this.pending = null;
+    this.refusal = null;
+    this.hoistTarget = this.state.q;
+    this.keptRpmSet = rpmSet;
+  }
+
+  /** Replace the rig state (a plain copy from an earlier run) at a safe point. For checks. */
+  loadState(plain) {
+    this.seq.abort();
+    const s = this.state;
+    Object.keys(s).forEach((k) => delete s[k]);
+    Object.assign(s, structuredClone(plain));
+    for (const key of ['stand', 'single', 'build']) if (s[key]) throw new Error(`loadState: ${key} in hand is not a safe point`);
+    deriveState(s);
+    this.mode = 'idle';
+    this.pending = null;
+    this.hoistTarget = s.q;
+  }
+
+  /** Advance by dt seconds of simulated time. `nowMs` is the clock the live feed is read against. */
+  update(dt, nowMs = 0) {
+    const s = this.state;
+    if (this.mode === 'live' && this.live && !this.seq.active) {
+      this.updateLive(dt, nowMs);
+      return;
+    }
+    if (dt <= 0) return;
+    if (this.seq.active) {
+      this.seq.update(dt);
+    } else if (this.mode === 'idle') {
+      const target = Math.max(this.hoistTarget, this.manualFloor());
+      const d = target - s.q;
+      s.q += Math.sign(d) * Math.min(Math.abs(d), L.hoistSpeed * dt);
+      const want = s.manualRotation && s.connected && s.slips === 0 ? s.rpmSet : 0;
+      s.rpm += Math.sign(want - s.rpm) * Math.min(Math.abs(want - s.rpm), 80 * dt);
+      if (s.rpm < 0.5 && !s.manualRotation) s.rpm = 0;
+    }
+    tickRotation(s, dt);
+    deriveState(s);
+  }
+
+  /**
+   * Live mode: the driver moves the rig from the validated feed. Bit depth, hole depth, flow and
+   * standpipe pressure come from the feed, held to the model's rules: the hole only deepens while
+   * the model shows drilling, the bit never goes below the hole, and the string is not lowered with
+   * the bit on bottom outside drilling.
+   */
+  updateLive(dt, nowMs) {
+    const s = this.state;
+    if (dt <= 0) return;
+    const prevQ = s.q;
+    const snap = this.live.update(s, dt, nowMs);
+    tickRotation(s, dt);
+    deriveState(s);
+    const ch = snap && snap.channels;
+    const live = snap && snap.link === 'live';
+    const val = (k) => (ch && ch[k] && Number.isFinite(ch[k].value) ? ch[k].value : null);
+    const drilling = live && snap.onBottom && snap.pumpsOn && s.connected && s.rpm > 0.5;
+    s.activity = drilling ? 'liveDrilling' : 'live';
+    if (live) {
+      const flow = val('flow');
+      const spp = val('spp');
+      s.flow = s.connected && flow !== null ? Math.max(0, flow) : 0;
+      s.spp = s.flow > 0 && spp !== null ? Math.max(0, spp) : 0;
+      s.sppHeld = 0;
+      const hole = val('holeDepth');
+      if (drilling && s.flow > 0 && s.rpm > 0 && hole !== null && hole > s.holeDepth) s.holeDepth = hole;
+      // the string is not lowered with the bit on bottom outside drilling
+      if (!drilling && s.connected && s.holeDepth - s.bitDepth <= 0.01 && s.q < prevQ) { s.q = prevQ; deriveState(s); }
+      const bit = val('bitDepth');
+      if (bit !== null) {
+        const want = Math.min(bit, s.holeDepth);
+        s.stringLength = want + (s.stringTopY - L.rotaryTopY);
+      }
+    } else if (snap && snap.link === 'lost') {
+      s.flow = 0;
+      s.spp = 0;
+    }
+    deriveState(s);
+  }
+}
+
+export { STUMP_Y };

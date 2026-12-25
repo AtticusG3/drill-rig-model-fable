@@ -25,7 +25,8 @@ export const LAYOUT = Object.freeze({
   crownUndersideY: 47.8,  // underside of the water-table beams (travelling block must stay below)
   guideRailX: 1.5,
   guideRailZ: -1.5,
-  monkeyBoardY: 35.0,
+  monkeyBoardY: 35.0,      // racking board deck; fingers sit 0.25 m above it, stand tops at 36.55 m
+  mastFrontOpenTopY: 40.0, // V-door face has no bracing from the floor up to this ring, so racked stands swing through it
 
   // Hoisting assembly, local datum 0 = quill bottom (top of saver sub thread)
   topDriveHeight: 5.0,    // quill bottom .. bail
@@ -34,14 +35,15 @@ export const LAYOUT = Object.freeze({
   linkPivotLocal: 0.9,    // elevator-link ears on the top-drive body
   linkLength: 3.0,
   elevatorSeat: 0.45,     // elevator seats this far below the box end of a tubular
+  pinClearance: 0.3,      // a stand's pin is lifted this far above the stump before it is swung over it
   saverSubLength: 0.5,
   hoistMin: 9.35,         // drilled-down: connection 0.4 m above the rotary table
   hoistMax: 39.8,         // crown-saver limit: block top 0.5 m under the water table
-  hoistSpeed: 3.0,        // m/s
+  hoistSpeed: 3.0,        // m/s, top drive moves that are not limited by the trip speed table below
   elevatorMinY: 8.65,     // elevator must stay above rotary table + clearance (link tilt enforces this)
   drillDownTiltDeg: 58,   // link-tilt "drill-down" position
   pickupTiltDeg: 50,      // link tilt to reach the V-door pick-up point
-  backTiltDeg: -20,       // link tilt toward the fingerboard
+  rackTiltDeg: 50,        // link tilt toward the fingerboard (+ = toward the V-door, where the stands rack)
 
   // Tubulars
   pipeOD: 0.127,
@@ -56,11 +58,21 @@ export const LAYOUT = Object.freeze({
   rotaryRadius: 1.35,
   rotaryBoreRadius: 0.5,
 
-  // Setback / fingerboard (stands rack behind well centre, between the guide rails)
+  // Setback and fingerboard on the V-door side, either side of a clear centre lane (stage 7 layout study).
+  // Fingers run along X with their tips at the lane; each finger row holds one row of stands.
+  // Model values, not taken from a published rig: an assumption.
   setbackY: 8.05,
-  setbackXs: [-1.1, -0.7, -0.3, 0.3, 0.7, 1.1],
-  setbackZs: [-2.0, -2.35],
-  fingerPullZ: -1.55,     // derrickman pulls a stand top out to here before swinging it to the elevator
+  setbackXs: [-1.95, -1.55, -1.15, -0.75, 0.75, 1.15, 1.55, 1.95],
+  setbackZs: [2.9, 3.3],  // finger rows, nearest the well first
+  setbackResetRacked: [8, 9, 10, 13, 14, 15],   // slots holding a stand at reset (contract inputs.depths): the outer three of the far row each side
+  fingerPitchZ: 0.4,      // finger spacing; a finger either side of every row
+  fingerTipX: 0.62,       // finger tips each side of the centre lane
+  fingerRailX: 2.4,       // outer ends of the fingers and the side rails of the board
+  fingerR: 0.03,          // finger tube radius
+  fingerboardFaceZ: 2.5,  // mast face the fingerboard hangs from (the V-door face, mastHalfZ toward the catwalk)
+  fingerExitX: 0.45,      // derrickman pulls a stand top out of its finger row to here before swinging it to the elevator
+  boardWalkZ: [3.6, 4.5], // derrickman's walkway across the front of the fingerboard (z range, nearest the well first)
+  derrickmanPos: [0, 35.0, 3.95],   // where the derrickman stands on the walkway, at the end of the lane
 
   // Drawworks (-X side on drill floor)
   drawworksPos: [-4.8, 8.0, -0.9],
@@ -71,16 +83,25 @@ export const LAYOUT = Object.freeze({
   // Stand-building mousehole: on the well-centre line toward the V-door so the link tilt can reach it.
   // Deep enough (cased into the ground) to take a double while the third joint is made up.
   mousehole: [0, 8.0, 2.0],
+  mouseholeCollarTop: 0.45,       // top of the yellow collar above the floor; the empty elevator clears it by 0.06 m at elevatorMinY
+  mouseholeElevatorClear: 0.3,    // the open elevator rises this far above the box of the pipe in the mousehole before it tilts away
+  tailClearance: 0.06,            // the tailed joint's pin ends this far higher than the trough end, so it clears the mousehole box
 
   // Iron roughneck rail (+X side of the rotary)
   roughneckReach: 2.1,
   roughneckParkX: 4.0,
   roughneckWorkX: 2.1,
 
-  // Standpipe (inside the mast, -X/+Z leg)
-  standpipeX: -2.1,
-  standpipeZ: 2.15,
+  // Standpipe: inside the mast on the drawworks (-X) face, behind well centre, so the rotary hose
+  // hangs on the opposite side of the well from the setback and the tilted links
+  standpipeX: -2.3,
+  standpipeZ: -0.6,
   standpipeTopY: 29.0,
+  standpipeGooseneck: [0.45, 0.35, 0.25],   // gooseneck outlet from the standpipe top, turned toward well centre
+  standpipeClampStep: 4.0,                   // clamps from the standpipe to the drawworks face every 4 m
+  hoseInlet: [-0.45, 5.0, -0.3],             // gooseneck on the top drive, local to the quill datum
+  rotaryHoseLength: 26,                      // drawn rotary hose length; the sag rule is in geometry.js Hose
+  rotaryHoseMinSag: 2.0,
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,
@@ -122,4 +143,95 @@ export const LAYOUT = Object.freeze({
   ddOffice: [-18.5, 0.2, 15],     // directional driller, on the rig mats, driller side
   mwdUnit: [-29.5, 0.02, 15],     // MWD / LWD unit next to it
   mudLab: [14.5, 0.02, -27],      // mud engineer lab beside the mud tanks
+
+  /* ---------------------------------------------------------------- */
+  /*  Well, hydraulics and trip tank (stage 7). Generic well: every     */
+  /*  value here is an assumption unless a source is given.             */
+  /* ---------------------------------------------------------------- */
+  holeDepthReset: 1000,           // m, assumption (contract inputs.depths)
+  shoeDepth: 800,                 // m, 9-5/8 in casing shoe, assumption
+  bitOffBottomReset: 0.5,         // m, bit off bottom at reset with q 20, assumption
+  qReset: 20.0,                   // hoist position at reset
+  drillingFlow: 2300,             // L/min, assumption (the simulated feed's old drilling flow)
+  sppAtDrillingFlow: 17500,       // kPa at drilling flow, assumption
+  sppFlowExponent: 1.86,          // standpipe pressure rises with flow to this power (turbulent friction), assumption
+  sppTrapped: 200,                // kPa held in the standpipe after the pumps stop, until bled off, assumption
+  sppBledOff: 50,                 // kPa or less counts as bled off (contract S7-07)
+  tagGap: 0.3,                    // m, wash down ends this far off bottom, then the bit is tagged gently, assumption
+  pickUpAfterTag: 0.5,            // m, pick up after tagging bottom (0.3 to 0.6 m: drilling manual PDC practice), assumption
+  standOffBottomMargin: 0.5,      // m, trip in runs a full stand only while more than one stand plus this is left to bottom
+  drillDisplacementDry: 0.105 / 28.5,     // m3/m, 5 in 19.5 lb/ft with tool joints, dry (IWCF metal displacement table), assumption
+  drillDisplacementClosed: 0.375 / 28.5,  // m3/m, closed end with tool joints (float in the string), assumption
+  tripTankCapacity: 8.0,          // m3, assumption
+  tripTankReset: 4.0,             // m3 at reset, assumption
+  pillTankReset: 3.0,             // m3 at reset, assumption
+  slugVolume: 3.0,                // m3, assumption
+  slugDensity: 1.44,              // sg, assumption
+  mudDensity: 1.20,               // sg, assumption
+  fillPipeFlow: 0.3,              // fraction of drilling flow used to fill the pipe at the shoe, assumption
+  breakCirculationFlow: 0.6,      // fraction of drilling flow reached when breaking circulation at the shoe, assumption
+
+  // Real speed limits (contract inputs.speeds; no published source found: assumptions). On screen each is
+  // multiplied by the factor of its activity in the table below.
+  tripSpeedOpenHole: 0.30,        // m/s pulling or running with the bit below the shoe
+  tripSpeedCased: 0.60,           // m/s pulling or running with the bit inside casing
+  emptyElevatorSpeed: 1.0,        // m/s, empty elevator
+  tripAccel: 0.3,                 // m/s2 real; on screen it is multiplied by the factor squared
+  realRop: 20,                    // m/h real rate of penetration, assumption (on screen it is rop above)
+
+  /*
+   * Time table, one row per activity (contract S7-10, S7-11). Timed rows give the on-screen duration
+   * (screen, s) and the real duration it stands for (real, s), so the factor is real / screen. Moving
+   * rows give the factor that multiplies their real speed limit, and the shortest on-screen time of
+   * the step. Handling rows give a factor and the shortest step time. Real times are assumptions within
+   * the ranges in the stage 7 procedure study unless a source is named.
+   */
+  activities: {
+    idle: { name: 'Idle', factor: 1 },
+    live: { name: 'Live telemetry', factor: 1 },
+    liveDrilling: { name: 'Live: drilling', factor: 1 },
+    drilling: { name: 'Drilling', screen: 1, factor: 0.8 / (20 / 3600) },          // rop 0.8 m/s on screen, realRop 20 m/h
+    rotation: { name: 'Starting or stopping rotation', screen: 2, real: 10 },
+    pickUp: { name: 'Picking up', screen: 1.5, factor: 4, limit: 'string' },
+    circulate: { name: 'Circulating', screen: 20, real: 1200 },                    // 20 min, more than one bottoms up (AER D036 11.3)
+    pumpsUp: { name: 'Pumps ramping up', screen: 5, real: 60 },
+    pumpsDown: { name: 'Pumps ramping down', screen: 5, real: 60 },
+    bleedOff: { name: 'Bleeding off standpipe pressure', screen: 3, real: 30 },
+    flowCheck: { name: 'Flow check', screen: 10, real: 900 },                      // 15 min (AER D036 11.3.1 minimum 10 min)
+    slug: { name: 'Pumping the slug', screen: 12, real: 900 },
+    slugSettle: { name: 'Waiting for the slug to settle', screen: 5, real: 300 },
+    lineUpTripTank: { name: 'Lining up the trip tank', screen: 2, real: 60 },
+    fillPipe: { name: 'Filling the pipe', screen: 5, real: 180 },
+    breakCirculation: { name: 'Breaking circulation', screen: 5, real: 300 },
+    tag: { name: 'Tagging bottom', screen: 2, real: 30 },
+    washDown: { name: 'Washing down', screen: 2, factor: 4, limit: 'string' },
+    pulling: { name: 'Pulling a stand', screen: 4, factor: 4, limit: 'string' },
+    running: { name: 'Running a stand', screen: 4, factor: 4, limit: 'string' },
+    emptyElevator: { name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty' },
+    slips: { name: 'Slips', screen: 1.5, factor: 2 },
+    breakOut: { name: 'Breaking out', screen: 2.5, factor: 2 },
+    makeUp: { name: 'Making up the top drive', screen: 1.5, factor: 2 },
+    roughneck: { name: 'Iron roughneck travel', screen: 1.5, factor: 2 },
+    connection: { name: 'Making or breaking a connection', screen: 1, factor: 2 },
+    latch: { name: 'Elevator', screen: 1, factor: 2 },
+    standPick: { name: 'Picking a stand from the setback', screen: 1, factor: 2 },
+    racking: { name: 'Racking a stand', screen: 1, factor: 2 },
+    buildStand: { name: 'Building a stand', screen: 0.8, factor: 2 },
+    tripTankDump: { name: 'Dumping the trip tank', screen: 4, real: 300 },
+    tripTankFill: { name: 'Filling the trip tank', screen: 4, real: 300 },
+    halt: { name: 'Stopped', screen: 0.5, factor: 1 },
+  },
 });
+
+/** On-screen speed limit (m/s) for a moving activity at bit depth `bit`, from the table and the real limits. */
+export function screenSpeed(activity, bit) {
+  const row = LAYOUT.activities[activity];
+  if (row.limit === 'empty') return LAYOUT.emptyElevatorSpeed * row.factor;
+  return (bit > LAYOUT.shoeDepth ? LAYOUT.tripSpeedOpenHole : LAYOUT.tripSpeedCased) * row.factor;
+}
+/** Display factor of an activity: real time over on-screen time. */
+export function activityFactor(activity) {
+  const row = LAYOUT.activities[activity];
+  if (!row) return 1;
+  return row.factor ?? row.real / row.screen;
+}

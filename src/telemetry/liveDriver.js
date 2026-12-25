@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
 import {
-  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, LINK_DROP, elevatorPoint, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth,
+  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth,
 } from '../sim/rigState.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -88,12 +88,19 @@ export class LiveDriver {
     this.stand = null;
   }
 
-  /** Block height at which the elevator can latch a stand still standing in setback slot `slot`. */
-  latchQ(slot) {
+  /** Pin of the stand in setback slot `slot` and its lean with the top pulled to the elevator at racking tilt. */
+  leanTo(slot) {
     const p = slotPos(slot);
-    const d = Math.hypot(p.x, p.z);
-    const topY = L.setbackY + Math.sqrt(STAND * STAND - d * d);
-    return topY - L.elevatorSeat - L.linkPivotLocal + L.linkLength;
+    const ez = L.linkLength * Math.sin(RACK_TILT);           // elevator plan position at racking tilt (x = 0)
+    const dx = p.x;
+    const dz = p.z - ez;
+    const h = Math.sqrt(STAND * STAND - dx * dx - dz * dz);
+    return { topY: L.setbackY + h, lean: new THREE.Vector3(dx, -h, dz).divideScalar(STAND) };
+  }
+
+  /** Block height at which the elevator, tilted toward the fingerboard, can latch the stand in slot `slot`. */
+  latchQ(slot) {
+    return qForElevatorY(this.leanTo(slot).topY - L.elevatorSeat, RACK_TILT);
   }
 
   update(s, dt, now) {
@@ -169,8 +176,23 @@ export class LiveDriver {
     if (s.rpm < 0.3 && rpmGoal === 0) s.rpm = 0;
     if (snap.pumpsOn && !s.connected) this.raise('pumps.open', 'Pumps reported on while the top drive is broken out — circulation not shown', 'info', now);
     s.pumpsOn = !lost && snap.pumpsOn && s.connected;
-    const tiltGoal = s.connected && !this.stand ? (s.q < 14 ? DRILL_TILT : 0) : 0;
-    s.linkTilt = approach(s.linkTilt, tiltGoal, 0.7, dt);
+    // flow and standpipe pressure from the feed while the model can circulate. With only pressure
+    // reported the pumps are known to be on, so drilling flow is shown (an assumption).
+    const ch = snap.channels || {};
+    const flowIn = ch.flow && Number.isFinite(ch.flow.value) ? Math.max(0, ch.flow.value) : null;
+    const sppIn = ch.spp && Number.isFinite(ch.spp.value) ? Math.max(0, ch.spp.value) : null;
+    s.flow = s.pumpsOn ? (flowIn > 0 ? flowIn : L.drillingFlow) : 0;
+    s.spp = s.pumpsOn && sppIn !== null ? sppIn : 0;
+    s.sppHeld = 0;
+    let tiltGoal = 0;
+    if (s.connected && !this.stand) tiltGoal = s.q < 14 ? DRILL_TILT : 0;
+    else if (this.stand && !this.stand.plumbed) tiltGoal = RACK_TILT * (1 - smooth(this.stand.plumb));   // links bring the stand top from the fingerboard to well centre
+    else if (!this.stand && !s.connected && !s.stringInElevator && s.stringTopY <= STUMP_Y + 2) {
+      // empty elevator going up to fetch a stand: links tilt toward the fingerboard over the last 4 m
+      const slot = nextFullSlot(s);
+      if (slot >= 0 && s.q > this.latchQ(slot) - 4) tiltGoal = RACK_TILT;
+    }
+    s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? 3 : 0.7, dt);
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, this.stand ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
 
@@ -250,13 +272,11 @@ export class LiveDriver {
         const slot = nextFullSlot(s);
         if (slot >= 0 && s.q >= this.latchQ(slot) - 0.05 && this.speed >= -0.05) {
           s.setback[slot] = false;
-          const p = slotPos(slot);
-          const d = Math.hypot(p.x, p.z);
           const t = makeTubularState(STAND, new THREE.Vector3(), DOWN);
           t.slot = slot;
           t.attach = 'elevator';
           t.latched = true;
-          this.stand = { slot, plumb: 0, plumbed: false, stabbed: false, lean: new THREE.Vector3(p.x, -Math.sqrt(STAND * STAND - d * d), p.z).divideScalar(STAND), latchQ: this.latchQ(slot) };
+          this.stand = { slot, plumb: 0, plumbed: false, stabbed: false, lean: this.leanTo(slot).lean, latchQ: this.latchQ(slot) };
           t.axis.copy(this.stand.lean);
           s.stand = t;
         }

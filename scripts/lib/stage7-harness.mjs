@@ -80,6 +80,7 @@ export function snap(rig, t) {
     rpm: s.rpm,
     tt: s.tripTankVolume,
     ttOn: s.tripTankLinedUp,
+    returns: s.returnsTo,
     pill: s.pillTankVolume,
     racked: s.standsRacked,
     built: s.standsBuilt,

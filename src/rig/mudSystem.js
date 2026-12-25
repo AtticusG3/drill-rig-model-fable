@@ -3,6 +3,7 @@ import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, cylZ, makeSkid, makeRailing, makeLadder, makePipeRun, polylineCurve, Hose, sphere, beamBetween, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
+import { standpipeClamps, standpipeOutlet as gooseneckOutlet } from '../structure.js';
 
 /**
  * Drilling-fluid circulation: mud pumps (-X, -Z) -> discharge header ->
@@ -178,15 +179,16 @@ export function buildMudSystem(hoist, bop) {
     group.add(makePipeRun([v3(px + 1.1, 3.1, pumpZ + 3.1), v3(px + 1.1, 3.1, headerZ), v3(px + 1.1, headerY, headerZ)], 0.1, MATERIALS.bopDark));
   }
   // ground run passes under the substructure through the unbraced centre panel (z ~ 0.6),
-  // then rises as the standpipe inside the mast beside the -X/+Z leg
+  // then rises as the standpipe inside the mast on the drawworks face
   const dischargePts = [
     v3(L.mudPumpXs[2] + 1.1, headerY, headerZ),
     v3(-5.5, headerY, headerZ),
     v3(-5.5, headerY, 0.6),
     v3(spX, headerY, 0.6),
-    v3(spX, headerY, spZ),
+    v3(spX, L.floorY - 1.0, 0.6),          // riser beside the BOP, clear of the kill line at z = 0
+    v3(spX, L.floorY - 1.0, spZ),          // jog under the deck beams to the standpipe line
     v3(spX, L.standpipeTopY, spZ),
-    v3(spX + 0.45, L.standpipeTopY + 0.35, spZ - 0.25),
+    v3(...gooseneckOutlet()),              // gooseneck turns toward well centre, away from the guide dolly
   ];
   const discharge = makePipeRun(dischargePts, 0.12, MATERIALS.bopDark);
   discharge.name = 'DischargeLine';
@@ -197,11 +199,8 @@ export function buildMudSystem(hoist, bop) {
   // standpipe manifold on the drill floor with valves
   group.add(box(0.6, 1.4, 0.5, MATERIALS.bopDark, spX, L.floorY + 0.7, spZ));
   for (const dy of [0.4, 0.9]) group.add(cyl(0.18, 0.18, 0.08, MATERIALS.safetyRed, 16, spX + 0.4, L.floorY + dy, spZ).rotateZ(Math.PI / 2));
-  // standpipe clamps back to the -X/+Z mast leg every 4 m
-  for (let y = L.floorY + 4; y < L.standpipeTopY; y += 4) {
-    const legX = -(L.mastBaseHalfX + (L.mastTopHalfX - L.mastBaseHalfX) * ((y - L.mastBaseY) / (L.mastTopY - L.mastBaseY)));
-    group.add(beamBetween(v3(spX, y, spZ), v3(legX + 0.15, y, L.mastHalfZ - 0.1), 0.05, MATERIALS.galvanised, 'box'));
-  }
+  // standpipe clamps straight out to the drawworks face of the mast (the same numbers the clearance check uses)
+  for (const [a, b] of standpipeClamps()) group.add(beamBetween(v3(...a), v3(...b), 0.05, MATERIALS.galvanised, 'box'));
 
   const standpipeOutlet = dischargePts[dischargePts.length - 1].clone();
   const dischargeCurve = polylineCurve(dischargePts);
@@ -210,7 +209,7 @@ export function buildMudSystem(hoist, bop) {
   /* ------------------------------------------------------------------ */
   /*  Rotary hose (dynamic) between the gooseneck and the top drive      */
   /* ------------------------------------------------------------------ */
-  const hose = new Hose(0.1, MATERIALS.hoseBlack, { segments: 48, hoseLength: 26, minSag: 2.0 });
+  const hose = new Hose(0.1, MATERIALS.hoseBlack, { segments: 48, hoseLength: L.rotaryHoseLength, minSag: L.rotaryHoseMinSag });
   hose.mesh.name = 'RotaryHose';
   group.add(hose.mesh);
   const _inlet = new THREE.Vector3();

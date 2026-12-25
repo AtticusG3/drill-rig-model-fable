@@ -197,8 +197,10 @@ export function buildSubstructure() {
 
   /* ---- Stand-building mousehole: scabbard through the floor and down into the ground ---- */
   const [mx, my, mz] = L.mousehole;
-  group.add(cyl(0.2, 0.2, 0.7, MATERIALS.topDriveDark, 16, mx, my + 0.2, mz));
-  group.add(cyl(0.24, 0.24, 0.08, MATERIALS.safetyYellow, 16, mx, my + 0.57, mz));
+  // collar top at mouseholeCollarTop above the floor, low enough that the elevator ring clears it
+  const ct = L.mouseholeCollarTop;
+  group.add(cyl(0.2, 0.2, ct + 0.15 - 0.04, MATERIALS.topDriveDark, 16, mx, my + (ct - 0.04 - 0.15) / 2, mz));
+  group.add(cyl(0.24, 0.24, 0.08, MATERIALS.safetyYellow, 16, mx, my + ct - 0.04, mz));
   group.add(cyl(0.15, 0.15, my, MATERIALS.subSteel, 12, mx, my / 2, mz));
 
   /* ---- Equipment storage / tool boxes on the floor ---- */

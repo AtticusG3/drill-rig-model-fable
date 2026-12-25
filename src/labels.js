@@ -20,8 +20,8 @@ export function createLabels(scene, hoist) {
 
   const staticLabels = [
     ['Crown Block', [0, L.mastTopY + 3.4, 0]],
-    ['Racking Board', [-1.6, L.monkeyBoardY + 1.4, -L.mastHalfZ - 1.0]],
-    ['Setback', [-1.9, L.floorY + 2.0, -2.2]],
+    ['Racking Board', [-1.6, L.monkeyBoardY + 1.4, (L.boardWalkZ[0] + L.boardWalkZ[1]) / 2]],
+    ['Setback', [-L.fingerRailX - 0.3, L.floorY + 2.0, (L.setbackZs[0] + L.setbackZs[L.setbackZs.length - 1]) / 2]],
     ['Iron Roughneck', [L.roughneckParkX, L.floorY + 2.0, 0]],
     ['Mast', [-L.mastBaseHalfX - 0.6, 30, 0]],
     ['Drill Floor', [6.0, L.floorY + 1.6, 5.0]],

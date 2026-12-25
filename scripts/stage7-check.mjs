@@ -37,6 +37,9 @@ const TRIP_OUT_ORDER = ['pickUp', 'circulate', 'pumpsDown', 'bleedOff', 'flowChe
 const ALLOWED = new Set(['pickUp', 'slips', 'roughneck', 'stopRotation']);
 const ALLOWED_BEFORE_PULL = new Set([...ALLOWED, 'emptyElevator', 'latch']);
 const ALLOWED_MIDSTAND_RACK = new Set([...ALLOWED_BEFORE_PULL, 'racking']);
+// In the mid-stand run the lower connection under the stand is broken out at the floor between setting
+// the slips and breaking out the top drive (contract inputs.midStand; Varco TDS-11SA order).
+const ALLOWED_MIDSTAND_SLIPS = new Set([...ALLOWED, 'connection']);
 const TRIP_IN_ORDER = ['lineUpTripTank', 'running', 'fillPipe', 'breakCirculation', 'makeUp', 'pumpsUp', 'washDown', 'tag', 'pickUp', 'circulate'];
 
 const table = L.activities || {};
@@ -48,7 +51,8 @@ const pct = (a, b, p) => typeof a === 'number' && Math.abs(a - b) <= Math.abs(b)
 const stepEnds = [];
 function rigWithHook() {
   const rig = makeRig();
-  if (rig.seq) rig.seq.onStepEnd = (st, s) => stepEnds.push({ label: st.label, act: s.activity, s: snap({ state: s, mode: rig.mode, busy: true, seq: rig.seq }, 0) });
+  // the label table's end conditions read a plain copy of the rig state at the end of each step
+  if (rig.seq) rig.seq.onStepEnd = (st, s) => stepEnds.push({ label: st.label, act: s.activity, s: JSON.parse(JSON.stringify(s)) });
   return rig;
 }
 function tripOutStoppedAfter(n) {
@@ -145,7 +149,8 @@ function matchOrder(seq, order, midStand) {
     if (k === 0) continue;
     if (k === order.length) break;
     const prev = order[k - 1];
-    const allowed = prev === 'slugSettle' ? (midStand ? ALLOWED_MIDSTAND_RACK : ALLOWED_BEFORE_PULL) : ALLOWED;
+    const allowed = prev === 'slugSettle' ? (midStand ? ALLOWED_MIDSTAND_RACK : ALLOWED_BEFORE_PULL)
+      : prev === 'slips' && midStand ? ALLOWED_MIDSTAND_SLIPS : ALLOWED;
     if (!allowed.has(sp.act)) return { found, why: `"${sp.act}" between "${prev}" and "${order[k]}"` };
   }
   return k === order.length ? { found } : { found, why: `missing "${order[k]}" (found ${found.map((f) => f.act).join(' > ') || 'nothing'})` };
@@ -206,7 +211,8 @@ guard('S7-02', 'trip out from reset', () => {
 guard('S7-02', 'trip out from a drilled-down stand', () => {
   if (!T_DD) throw new Error('no drilled-down run');
   const lastDrill = [...T_DD.pre].reverse().find((r) => r.act === 'drilling');
-  rep.check('S7-02', 'drilled-down run: the drilling step ended with q within 0.3 m of Q_SLIPS', !!lastDrill && Math.abs(lastDrill.q - Q_SLIPS) <= 0.3, `last drilling q ${fmt(lastDrill?.q)}`);
+  // 1e-9 allows for the binary value of 9.65 - 9.35
+  rep.check('S7-02', 'drilled-down run: the drilling step ended with q within 0.3 m of Q_SLIPS', !!lastDrill && Math.abs(lastDrill.q - Q_SLIPS) <= 0.3 + 1e-9, `last drilling q ${fmt(lastDrill?.q)}`);
   checkTripOutPrep('drilled down', [...T_DD.pre.slice(-1), ...T_DD.ticks], false);
 });
 
@@ -221,6 +227,8 @@ function tankReadings(ticks, moveAct) {
     const p = ticks[i - 1];
     if (['tripTankDump', 'tripTankFill', 'slugSettle'].includes(r.act)) excluded += r.tt - p.tt;
     if (r.act === moveAct) moved = true;
+    // first cycle: read just before the slips are pulled for the first move (same point of the cycle)
+    if (!out.length && r.act === 'slips' && p.act !== 'slips' && p.slips >= 0.999 && p.ttOn) out.push({ tt: p.tt, bit: p.bit, excl: excluded, moved: false });
     if (p.act === 'slips' && r.act !== 'slips' && p.slips >= 0.999 && p.ttOn) {
       out.push({ tt: p.tt, bit: p.bit, excl: excluded, moved });
       moved = false;
@@ -309,9 +317,11 @@ rep.check('S7-04', 'Trip in is listed as a panel mode', MODES.some((m) => m.id =
 guard('S7-04', 'drilling off bottom', () => {
   const rig = tripOutStoppedAfter(3).rig;
   const before = JSON.stringify(rig.state);
+  const hole0 = rig.state.holeDepth;
   rig.setMode('drilling');
+  const same = JSON.stringify(rig.state) === before;
   run(rig, { maxTime: 60 });
-  rep.check('S7-04', 'Drilling more than one stand off bottom is refused with a reason naming Trip in, state unchanged', /trip in/i.test(rig.refusal || '') && JSON.stringify(rig.state) === before, `refusal "${rig.refusal}"`);
+  rep.check('S7-04', 'Drilling more than one stand off bottom is refused with a reason naming Trip in, state unchanged', /trip in/i.test(rig.refusal || '') && same && rig.state.holeDepth === hole0 && rig.mode !== 'drilling', `refusal "${rig.refusal}"`);
   const r2 = rigWithHook();
   r2.setMode('drilling');
   const t2 = run(r2, { maxTime: 300, until: (r) => r.hole > HOLE0 + 0.5 });
@@ -326,8 +336,9 @@ guard('S7-05', 'build stands refusals', () => {
   const rig = makeRig();
   const before = JSON.stringify(rig.state);
   rig.setMode('pipe');
+  const same = JSON.stringify(rig.state) === before;
   run(rig, { maxTime: 30 });
-  rep.check('S7-05', 'Build stands from reset (bit below the shoe) is refused naming the casing, state deep-equal', /casing/i.test(rig.refusal || '') && JSON.stringify(rig.state) === before, `refusal "${rig.refusal}"`);
+  rep.check('S7-05', 'Build stands from reset (bit below the shoe) is refused naming the casing, state deep-equal', /casing/i.test(rig.refusal || '') && same && JSON.stringify(rig.state) === before && rig.mode !== 'pipe', `refusal "${rig.refusal}"`);
   const r2 = makeRig();
   r2.setMode('drilling');
   run(r2, { maxTime: 300, until: (r) => r.act === 'drilling' && r.hole > HOLE0 + 3 });
@@ -337,9 +348,10 @@ guard('S7-05', 'build stands refusals', () => {
   const b2 = JSON.stringify(r2.state);
   const ref1 = r2.refusal;
   r2.setMode('pipe');
+  const same2 = JSON.stringify(r2.state) === b2;     // the refusal is made before anything moves
   run(r2, { maxTime: 30 });
-  rep.check('S7-05', 'Build stands after a mid-stand switch out of Drilling is refused naming the casing, state deep-equal', /casing/i.test(ref1 || '') && /casing/i.test(r2.refusal || '') && JSON.stringify(r2.state) === b2 && s2.bit > 800,
-    `refusals "${ref1}" / "${r2.refusal}", bit ${fmt(s2.bit)}`);
+  rep.check('S7-05', 'Build stands after a mid-stand switch out of Drilling is refused naming the casing, state deep-equal', /casing/i.test(ref1 || '') && /casing/i.test(r2.refusal || '') && same2 && r2.mode !== 'pipe' && r2.state.standsBuilt === 0 && s2.bit > 800,
+    `refusals "${ref1}" / "${r2.refusal}", state equal ${same2}, mode ${r2.mode}, bit ${fmt(s2.bit)}`);
 });
 guard('S7-05', 'build stands inside casing', () => {
   if (!T_BUILD) throw new Error('no build run');
@@ -423,9 +435,10 @@ guard('S7-07', 'pumps and pressure', () => {
       if (!(Math.abs(r.flow - p.flow) <= maxRate * DT * (1 + 1e-6) + 1e-9)) fast.push(`${name} "${r.label}": ${fmt((r.flow - p.flow) / DT, 0)} L/min per s`);
       if (r.flow !== p.flow && r.flow >= 0.1 * DRILL_FLOW) rampPts.push([r.flow, r.spp]);
       if (r.flow >= DRILL_FLOW * 0.9999) atDrill.push(r.spp);
-      if (r.act === 'breakOut' && p.act !== 'breakOut' && p.conn) {
+      // a top drive break-out: the saver sub was made up (to the string, or to a stand broken out below it)
+      if (r.act === 'breakOut' && p.act !== 'breakOut' && p.saver) {
         let k = i - 1;
-        while (k > 0 && ['slips', 'roughneck', 'stopRotation', 'lineUpTripTank'].includes(ticks[k].act)) k--;
+        while (k > 0 && ['slips', 'roughneck', 'lineUpTripTank', 'connection'].includes(ticks[k].act)) k--;
         const bleedEnd = k;
         while (k > 0 && ticks[k - 1].act === 'bleedOff') k--;
         const bl = ticks.slice(k, bleedEnd + 1);

@@ -1,31 +1,29 @@
-// Simulated rig telemetry source: runs the model's own drilling / tripping procedures
-// headless and reports what a rig's sensors would report. Used by the WebSocket
-// simulator (telemetry-sim.mjs) and by the telemetry checks.
-import { createState, deriveState, JOINT } from '../../src/sim/rigState.js';
-import { Sequencer, tickRotation } from '../../src/sim/sequencer.js';
-import { drillingProgram, tripOutProgram } from '../../src/sim/sequences.js';
+// Simulated rig telemetry source: runs the model's own procedures headless through the mode controller
+// and reports what a rig's sensors would report. Bit depth, hole depth, flow and standpipe pressure are
+// the simulator's own values. Used by the WebSocket simulator (telemetry-sim.mjs) and by the checks.
+import { ModeController } from '../../src/sim/controller.js';
 import { LAYOUT as L } from '../../src/layout.js';
 
-const PROGRAMS = { drilling: drillingProgram, trip: tripOutProgram };
+const MODE_OF = { drilling: 'drilling', trip: 'hoisting', tripIn: 'tripIn' };
+// cycle: drill until the setback is empty, trip out until it is full, trip in back to bottom, repeat
+const NEXT = { drilling: 'trip', trip: 'tripIn', tripIn: 'drilling' };
 
 export class RigFeed {
-  /** program: 'drilling' | 'trip' | 'cycle' (drill until the setback is empty, trip out until full, repeat) */
+  /** program: 'drilling' | 'trip' | 'cycle' (drilling, trip out, trip in, repeat) */
   constructor({ program = 'cycle', blockWeight = 250, noise = true, seed = 7 } = {}) {
     this.mode = program;
     this.blockWeight = blockWeight;
     this.noise = noise;
-    this.state = createState();
-    deriveState(this.state);
-    this.seq = new Sequencer(this.state);
+    this.rig = new ModeController();
+    this.state = this.rig.state;
     this.current = program === 'trip' ? 'trip' : 'drilling';
-    this.holeDepth = 1850;
-    this.stringLen = this.holeDepth + (this.state.stringTopY - L.rotaryTopY) - (this.state.q - L.hoistMin);
-    this.prevTop = this.state.stringTopY;
-    this.spp = 0;
-    this.flow = 0;
     this.time = 0;
     this.seed = seed;
     this.startProgram();
+  }
+
+  get seq() {
+    return this.rig.seq;
   }
 
   rnd() {
@@ -34,48 +32,36 @@ export class RigFeed {
   }
 
   startProgram() {
-    this.seq.start(PROGRAMS[this.current](this.state), () => {
-      if (this.mode === 'cycle') this.current = this.current === 'drilling' ? 'trip' : 'drilling';
-      this.restart = true;
-    });
+    this.rig.setMode(MODE_OF[this.current]);
   }
 
   step(dt) {
-    const s = this.state;
     let left = dt;
     while (left > 1e-9) {
       const h = Math.min(left, 1 / 30);
       left -= h;
-      if (this.restart) { this.restart = false; this.startProgram(); }
-      this.seq.update(h);
-      tickRotation(s, h);
-      deriveState(s);
-      // pipe added to or removed from the string shows up as a jump of the string top
-      const d = s.stringTopY - this.prevTop;
-      if (Math.abs(d) > JOINT * 0.6) this.stringLen += Math.round(d / JOINT) * JOINT;
-      this.prevTop = s.stringTopY;
-      const pumpsOn = s.pumpsOn ? 1 : 0;
-      this.spp += (pumpsOn * 17500 - this.spp) * Math.min(1, h * 1.5);
-      this.flow += (pumpsOn * 2300 - this.flow) * Math.min(1, h * 2.5);
+      if (!this.rig.busy) {
+        if (this.mode === 'cycle') this.current = NEXT[this.current];
+        this.startProgram();
+      }
+      this.rig.update(h);
       this.time += h;
     }
   }
 
   get onBottom() {
     const s = this.state;
-    return s.connected && s.slips < 0.01 && this.seq.step && this.seq.step.interruptible === true && s.q > L.hoistMin + 1e-3;
+    return s.connected && s.slips < 0.01 && s.activity === 'drilling' && s.q > L.hoistMin + 1e-3;
   }
 
   /** One telemetry message in SI units. */
   sample() {
     const s = this.state;
     const n = (amp) => (this.noise ? this.rnd() * 2 * amp : 0);
-    const bitDepth = this.stringLen - (s.stringTopY - L.rotaryTopY);
-    this.holeDepth = Math.max(this.holeDepth, bitDepth);
     const onBottom = this.onBottom;
     const wob = onBottom ? 110 + n(8) : 0;
     const onHook = (s.connected || s.stringInElevator) ? 1 - s.slips : 0;
-    const stringWeight = this.stringLen * 0.25;                         // kN, buoyed
+    const stringWeight = s.stringLength * 0.25;                         // kN, buoyed
     const handled = (s.stand && s.stand.latched ? 9 : 0) + (s.single && s.single.latched ? 3 : 0);
     return {
       ts: Date.now(),
@@ -85,10 +71,10 @@ export class RigFeed {
       hookload: +(this.blockWeight + onHook * (stringWeight - wob) + handled + n(4)).toFixed(1),
       wob: +wob.toFixed(1),
       torque: +(s.rpm > 1 ? 6 + s.rpm * 0.02 + (onBottom ? 9 : 0) + n(0.6) : 0).toFixed(2),
-      spp: +(this.spp + (this.spp > 100 ? n(120) : 0)).toFixed(0),
-      flow: +(this.flow + (this.flow > 50 ? n(15) : 0)).toFixed(0),
-      bitDepth: +bitDepth.toFixed(2),
-      holeDepth: +this.holeDepth.toFixed(2),
+      spp: +(s.spp + (s.spp > 100 ? n(120) : 0)).toFixed(0),
+      flow: +(s.flow + (s.flow > 50 ? n(15) : 0)).toFixed(0),
+      bitDepth: +s.bitDepth.toFixed(3),
+      holeDepth: +s.holeDepth.toFixed(3),
       rop: +(onBottom ? 28 + n(3) : 0).toFixed(1),
     };
   }

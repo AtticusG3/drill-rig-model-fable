@@ -65,10 +65,10 @@ export function buildHoistingAssembly(mast) {
     body.add(cylZ(0.05, 0.9, MATERIALS.drillCollar, 10, sx * 0.62, 1.55, 0.6));                // tilt cylinder
   }
   // mud inlet gooseneck on top (rotary hose attaches here)
-  const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.topDriveDark, 12, 0.35, 5.05, 0.45);
-  gooseneck.rotation.x = 0.6;
+  const hoseInletLocal = v3(...L.hoseInlet);
+  const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.topDriveDark, 12, hoseInletLocal.x * 0.85, hoseInletLocal.y + 0.05, hoseInletLocal.z * 0.75);
+  gooseneck.rotation.set(-Math.sign(hoseInletLocal.z) * 0.4, 0, Math.sign(hoseInletLocal.x) * 0.4);   // leans out toward the hose
   body.add(gooseneck);
-  const hoseInletLocal = v3(0.35, 5.0, 0.6);
   const serviceLoopLocal = v3(-0.6, 4.4, -0.9);
   body.add(box(0.3, 0.3, 0.4, MATERIALS.topDriveDark, -0.6, 4.4, -0.75));             // electrical junction box
   // torque reaction arms to the guide dolly (rear, -Z)
