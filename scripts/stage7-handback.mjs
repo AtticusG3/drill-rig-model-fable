@@ -146,6 +146,139 @@ function part1() {
   rep.check('LIVE-3', 'leaving Live: activity, label and panel line never say Live once Live is left', fails.live.length === 0, cut(fails.live) || sum);
 }
 
+/* ---------------- part 2: back to bottom ---------------- */
+/** Run until the mode program ends (or maxTime), recording plain states on every tick. */
+function runTicks(rig, maxTime, t0 = 0) {
+  const out = [];
+  let t = 0;
+  while (t < maxTime && (rig.busy || rig.pending)) {
+    rig.update(DT, (t0 + t) * 1000);
+    t += DT;
+    const s = rig.state;
+    out.push({ ...plain(s), hole: s.holeDepth, label: s.label, act: s.activity, mode: rig.mode });
+  }
+  return out;
+}
+const MODE_NAMES = { 'Trip in': 'tripIn', 'Trip out': 'hoisting', Drilling: 'drilling', 'Build stands': 'pipe', Idle: 'idle' };
+/** Modes a refusal or halt text names as the thing to do. */
+function namedModes(text) {
+  return Object.entries(MODE_NAMES).filter(([n]) => new RegExp(`\\b${n}\\b`, 'i').test(text)).map(([, id]) => id);
+}
+/** Bit back to bottom (within 0.05 m), hole unchanged, or a halt that is true. */
+function backToBottom(rig, hole0, ticks) {
+  const s = rig.state;
+  const holeOk = Math.abs(s.holeDepth - hole0) < 0.001;
+  const bottom = s.holeDepth - s.bitDepth <= 0.6 + 1e-6 && ticks.some((r) => Math.abs(r.hole - r.bit) <= 0.05);
+  return { holeOk, bottom, text: `bit ${fmt(s.bitDepth)} hole ${fmt(s.holeDepth)} (was ${fmt(hole0)}), mode ${rig.mode}, refusal ${rig.refusal}, halt ${s.halt}` };
+}
+
+/** Run any hand-over steps until the requested mode starts or is refused; returns the refusal or null. */
+function settle(rig, mode) {
+  for (let t = 0; t < 600 && rig.pending === mode && !rig.refusal; t += DT) rig.update(DT, t * 1000);
+  if (rig.refusal) return rig.refusal;
+  return rig.mode === mode && !rig.pending ? null : `${mode} did not start (mode ${rig.mode})`;
+}
+
+function part2() {
+  // (a) Reset, Drilling, Idle in the last metre of the first stand, manual hoist to the top, Trip in
+  {
+    const rig = makeRig();
+    rig.setMode('drilling');
+    let t = 0;
+    while (t < 2000 && !(rig.state.activity === 'drilling' && rig.state.q <= 10.2)) { rig.update(DT, t * 1000); t += DT; }
+    rig.setMode('idle');
+    runTicks(rig, 600);
+    rig.setHoistTarget(39.8);
+    // manual hoist is real time: 0.3 m/s with the bit in open hole
+    for (let i = 0; i < 200 * 30 && rig.state.q < 39.8 - 1e-6; i++) rig.update(DT, 0);
+    const hole0 = rig.state.holeDepth;
+    const off = hole0 - rig.state.bitDepth;
+    const ok = rig.setMode('tripIn');
+    const ticks = runTicks(rig, 3000);
+    const r = backToBottom(rig, hole0, ticks);
+    rep.check('BTB-a', 'Drilling, Idle near the end of the first stand, hoist to the top, Trip in: the bit gets back to bottom, hole unchanged',
+      ok && r.bottom && r.holeOk, `${fmt(off)} m off bottom before Trip in, accepted ${ok}; ${r.text}`);
+  }
+  // (b) Live with the trip feed, then Trip in
+  {
+    const bad = [];
+    const notes = [];
+    for (const secs of QUICK ? [300] : [240, 300, 420, 600]) {
+      const { rig, now } = liveFor(secs, 'trip', 7);
+      const hole0 = rig.state.holeDepth;
+      const ok = rig.setMode('tripIn');
+      const ticks = runTicks(rig, 4000, now / 1000);
+      const r = backToBottom(rig, hole0, ticks);
+      const s = rig.state;
+      const halt = s.halt || '';
+      const haltOk = halt && /Setback empty/.test(halt) && s.setback.every((x) => !x);
+      const pass = ok && r.holeOk && (r.bottom || haltOk);
+      notes.push(`${secs}s: ${r.bottom ? 'bottom' : haltOk ? 'true halt' : 'NOT bottom'}`);
+      if (!pass) bad.push(`${secs}s: accepted ${ok}; ${r.text}`);
+    }
+    rep.check('BTB-b', 'Live on the trip feed (240, 300, 420, 600 s), then Trip in: bit back to bottom with hole unchanged, or a true halt', bad.length === 0, bad.slice(0, 3).join(' | ') || notes.join(', '));
+  }
+  // (c) seeded sweep: every refusal names a mode that then starts
+  {
+    const bad = [];
+    let refusals = 0;
+    const rand = rng(424242);
+    const n = QUICK ? 10 : 30;
+    for (let i = 0; i < n; i++) {
+      let rig;
+      if (i % 2 === 0) {
+        rig = liveFor(Math.round(30 + rand() * 870), rand() < 0.5 ? 'trip' : 'cycle', 7).rig;
+        rig.leaveLive();   // the hand-back itself; any hand-over steps run when a mode is asked for
+      } else {
+        // Idle manual hoisting from a drilled string, made up
+        rig = makeRig();
+        rig.setMode('drilling');
+        const drillFor = 30 + rand() * 120;
+        let t = 0;
+        while (t < drillFor) { rig.update(DT, t * 1000); t += DT; }
+        rig.setMode('idle');
+        runTicks(rig, 600);
+        rig.setHoistTarget(9.5 + rand() * 30.3);
+        for (let k = 0; k < 40 * 30; k++) rig.update(DT, 0);
+      }
+      const snap0 = JSON.parse(JSON.stringify(rig.state));
+      // every third run also with no stand left in the setback: the reason must still name a mode that starts
+      const variants = i % 3 === 0 ? [snap0, { ...snap0, setback: snap0.setback.map(() => false) }] : [snap0];
+      for (const snapState of variants) for (const mode of ['drilling', 'tripIn', 'hoisting', 'pipe']) {
+        const r2 = makeRig();
+        r2.loadState(snapState);
+        if (r2.state.stand || r2.state.single || r2.state.build) continue;
+        r2.setMode(mode);
+        const why = settle(r2, mode);
+        if (!why) continue;
+        refusals++;
+        const named = namedModes(why).filter((m) => m !== mode);
+        if (named.length === 0) { bad.push(`run ${i} ${mode} refused naming no mode: "${why}"`); continue; }
+        const started = named.some((m) => {
+          const r3 = makeRig();
+          r3.loadState(snapState);
+          r3.setMode(m);
+          return !settle(r3, m);
+        });
+        if (!started) bad.push(`run ${i} ${mode} refused: "${why}", and ${named.join('/')} is refused too`);
+      }
+    }
+    rep.check('BTB-c', 'seeded Live hand-backs and Idle manual hoisting: every refusal names a mode that then starts', bad.length === 0, bad.slice(0, 3).join(' | ') || `${refusals} refusals, each named mode starts`);
+  }
+  // (d) Build stands after 600 s of trip feed: S7-06 limits on every tick
+  {
+    const { rig, now } = liveFor(600, 'trip', 7);
+    const ok = rig.setMode('pipe');
+    const ticks = runTicks(rig, 300, now / 1000);
+    const bad = [];
+    // the string on the hook (made up or in the elevator); the free top drive handling joints is left to the wider speed check
+    for (let i = 1; i < ticks.length; i++) if (ticks[i - 1].conn || ticks[i].conn) for (const m of tickLimit(ticks[i - 1], ticks[i])) bad.push(`"${ticks[i].label}" ${m}`);
+    rep.check('BTB-d', 'Build stands after 600 s of the trip feed: the string stays within the S7-06 limits on every tick', ok && ticks.length > 30 && bad.length === 0,
+      bad.slice(0, 3).join(' | ') || `accepted ${ok}, ${ticks.length} ticks, refusal ${rig.refusal}`);
+  }
+}
+
 if (PART === '1' || PART === 'all') part1();
+if (PART === '2' || PART === 'all') part2();
 const failed = rep.print();
 process.exit(failed ? 1 : 0);

@@ -120,10 +120,18 @@ bit on bottom and the top drive more than one stand above the slips (a state onl
 **Trip in mode.** Line up the trip tank; run racked stands on elevators (a float keeps the pipe empty,
 so the tank rises by the closed-end volume); at the shoe, fill the pipe and break circulation with
 returns to the active system; make up the top drive on the last stand; ramp the pumps up; wash down;
-tag bottom; pick up 0.5 m; circulate. Drilling may then start.
+tag bottom; pick up 0.5 m; circulate. Drilling may then start. From a string made up to the top
+drive more than one stand off bottom (after hoisting by hand in Idle, or a Live hand-back), Trip in
+first stops rotation, ramps the pumps down, pulls the slips if set, lowers the string at the running
+limit to connection height (never closer than 0.3 m to bottom), bleeds off, sets slips and breaks
+out, then runs stands as above. Within one stand of bottom a made-up string is refused with
+"Start Drilling", the same threshold at which Drilling starts, so one of the two always starts. With
+no stand left in the setback to run in, Trip in is refused and names Trip out (or Build stands, with
+the bit inside casing).
 
 **Build stands mode.** Runs only with the bit inside the casing shoe (otherwise refused before
-anything moves). The string stays in the slips with the top drive broken out and the well on the
+anything moves). A made-up string is first brought to connection height: a short pick-up from
+below, or a lowering at the running limit from above. The string stays in the slips with the top drive broken out and the well on the
 trip tank. For each joint: the rack indexer releases one joint, it
 rolls along the rack and across the indexer arms, kicker arms tip it into the catwalk trough, the
 catwalk lifts its rig end and runs forward to the V-door, the skate pushes the box end into the

@@ -660,8 +660,15 @@ function* drillingConnection(s) {
 /** Why Drilling cannot start from this state, or null. Checked before anything moves. */
 export function drillingRefusal(s) {
   const off = offBottom(s);
-  if (off > STAND + 1e-6) return `The bit is ${off.toFixed(1)} m off bottom, more than one stand. Run back to bottom with Trip in first.`;
-  if (!s.connected && off > DRILL_RANGE && nextFullSlot(s) < 0) return 'No stand left in the setback to reach bottom. Build stands first.';
+  if (off > STAND + 1e-6) {
+    // contract S7-04: the reason names Trip in; here it says truly why Trip in cannot run, and what can
+    if (tripInSetbackEmpty(s)) return `The bit is ${off.toFixed(1)} m off bottom, more than one stand. Trip in cannot run back to bottom: ${noStandToRunIn(s)}`;
+    return `The bit is ${off.toFixed(1)} m off bottom, more than one stand. Run back to bottom with Trip in first.`;
+  }
+  if (!s.connected && off > DRILL_RANGE && nextFullSlot(s) < 0) {
+    // Build stands runs only inside casing, so below the shoe the way on is to rack stands back
+    return s.bitDepth < L.shoeDepth ? 'No stand left in the setback to reach bottom. Build stands first.' : 'No stand left in the setback to reach bottom. Trip out to rack stands back first.';
+  }
   if (s.connected && off > s.q - L.hoistMin + 1e-9 && nextFullSlot(s) < 0) return 'Bottom is below the reach of the top drive and no stand is left in the setback to add. Trip out to rack stands back first.';
   return null;
 }
@@ -857,10 +864,26 @@ export function* tripOutProgram(s) {
 
 /* ---------------- trip in ---------------- */
 /** Why Trip in cannot start from this state, or null. */
+/**
+ * Why Trip in cannot start from this state, or null. A made-up string is refused only within one stand
+ * of bottom, the same threshold at which Drilling starts, so between them one of the two always starts.
+ */
 export function tripInRefusal(s) {
-  if (s.connected || s.stringTopY > STUMP_Y + 0.01) return 'The string is made up within one stand of bottom. Start Drilling to wash down and tag.';
-  if (offBottom(s) <= 0.05) return 'The bit is already on bottom. Start Drilling.';
+  if (s.connected && offBottom(s) <= STAND + 1e-6) return 'The string is made up within one stand of bottom. Start Drilling to wash down and tag.';
+  if (!s.connected && offBottom(s) <= 0.05) return 'The bit is already on bottom. Start Drilling.';
+  if (tripInSetbackEmpty(s)) return `The bit is ${offBottom(s).toFixed(1)} m off bottom and ${noStandToRunIn(s)}`;
   return null;
+}
+
+/** Trip in would have to run a stand and the setback holds none. */
+function tripInSetbackEmpty(s) {
+  return nextFullSlot(s) < 0 && offBottom(s) > STAND + L.standOffBottomMargin;
+}
+/** What to do when no stand is left to run in: Trip out has room (the setback is empty); Build stands only inside casing. */
+function noStandToRunIn(s) {
+  return s.bitDepth < L.shoeDepth
+    ? 'no stand is left in the setback to run in. Build stands first, or Trip out to rack stands back.'
+    : 'no stand is left in the setback to run in. Trip out to rack stands back first.';
 }
 
 /**
@@ -872,6 +895,28 @@ export function tripInRefusal(s) {
 export function* tripInProgram(s) {
   // trip in changes the string: the trip out fields go; the shoe circulation of a resumed trip in stays
   clearTripState(s, { keepShoe: true });
+  if (s.connected) {
+    if (!bottomOutOfReach(s)) {
+      // bottom is within the block's reach: wash down and tag as Drilling does, no stand to run
+      yield* stopRotation(s);
+      if (s.tripTankLinedUp) yield lineOffTripTank();
+      if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+      if (s.slips > 0) yield pullSlips();
+      yield* pumpsUp(s);
+      yield* startRotation();
+      yield* washAndTag(s);
+      yield* tripInFinish(s);
+      return;
+    }
+    // a made-up string more than a stand off bottom: to connection height, slips, break out, then run stands
+    yield* stopRotation(s);
+    if (s.flow > 0) yield ramp('pumpsDown', 0);
+    if (s.slips > 0) yield pullSlips();
+    yield* toConnectionHeight(s);
+    yield* bleedOffBeforeBreakOut(s);
+    yield setSlips();
+    yield breakOutTopDrive();
+  }
   yield lineUpTripTank(L.drillDisplacementClosed);
   while (true) {
     // at the shoe: the bit is inside casing and the next stand would take it into open hole
@@ -887,6 +932,12 @@ export function* tripInProgram(s) {
     return;
   }
   yield* addStandAndWashDown(s);
+  if (s.halt) return;
+  yield* tripInFinish(s);
+}
+
+/** After the tag: pick up off bottom, circulate, stop rotation. */
+function* tripInFinish(s) {
   yield move('pickUpAfterTag', (st) => st.q + L.pickUpAfterTag, () => L.pickUpAfterTagSpeed, { accel: L.pickUpAfterTagAccel, minDur: ACT.pickUp.screen });
   yield step('circulate', ACT.circulate.screen);
   yield* stopRotation(s);
@@ -1096,7 +1147,7 @@ export function* buildStandsProgram(s) {
     // breaking out a made-up string changes the connection and fluid state: no prepared trip carries over
     clearTripState(s);
     yield* stopRotation(s);
-    if (s.slips < 1 && Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    if (s.slips < 1) yield* toConnectionHeight(s);
     yield* pumpsOffAndBleed(s);
     if (!s.tripTankLinedUp) yield lineUpTripTank(L.drillDisplacementDry);
     if (s.slips < 1) yield setSlips();

@@ -112,7 +112,7 @@ export const STEP_LABELS = {
   fillPipe: T('Fill the pipe from the top drive', 'fillPipe', (s) => s.flow > 0 && s.connected && s.returnsTo === 'active'),
   breakCirculation: T('Break circulation at the shoe', 'breakCirculation', (s) => s.flow > 0 && s.returnsTo === 'active'),
   pickUpAfterTag: T('Pick up off bottom', 'pickUp', (s) => s.holeDepth - s.bitDepth >= 0.3 - 1e-9 && s.holeDepth - s.bitDepth <= 0.6 + 1e-9),
-  haltTripInEmpty: HALT('Setback empty: no stands left to run in. The model shows only part of the trip'),
+  haltTripInEmpty: HALT('Setback empty: no stands left to run in. The model shows only part of the trip. Trip out to rack stands back'),
   /* stand building */
   rackIndexer: T('Rack indexer releases one joint: it rolls along the rack and across the arms to the catwalk', 'buildStand', (s) => !!s.single),
   kickerArms: T('Kicker arms tip the joint over the edge into the catwalk trough', 'buildStand', (s) => !!s.single && s.single.attach === 'trough'),
