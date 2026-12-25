@@ -541,7 +541,8 @@ export function needsHandOver(s) {
  * elevator, lower the top drive onto the box, make it up and pull slips, so it ends made up on the
  * hook where it was. A string in the slips with its top off the stump (a stand still standing above
  * the floor, or slips set at another height): make up, pull slips, bring it to connection height,
- * set slips and break out, so it ends in the slips at the stump. Nothing jumps.
+ * set slips, bleed off and break out, so it ends in the slips at the stump. When bottom comes before
+ * connection height it ends made up on the hook with the slips open instead. Nothing jumps.
  */
 export function* handOverProgram(s) {
   s.manualRotation = false;
@@ -551,9 +552,16 @@ export function* handOverProgram(s) {
     yield* makeUpToString();
     yield pullSlips();
   } else if (needsHandOver(s)) {
+    // a top the top drive cannot reach (above LAYOUT.hoistMax less the saver sub) is left as it is: the
+    // controller refuses the requested mode with a reason. Live never leaves one (its block is clamped)
+    if (s.stringTopY + SAVER > L.hoistMax + 1e-9) return;
     yield* makeUpToString();
     yield pullSlips();
     yield* toConnectionHeight(s);
+    // bottom came first: the string stays made up on the hook, slips open, at least
+    // LAYOUT.lowerOffBottomMin off bottom. Every program starts from a made-up string, so nothing else
+    // is needed, and setting slips there would leave the top off the stump again
+    if (s.q > Q_SLIPS + 1e-6) return;
     yield setSlips();
     yield* bleedOffBeforeBreakOut(s);
     yield breakOutTopDrive();
@@ -710,7 +718,7 @@ export function tripOutRefusal(s) {
   // the mid-stand pick-up goes to slip height plus one stand; from higher up that is a move down, which
   // must not reach bottom (a hoist position only Live can leave)
   if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) <= s.q - Q_MID_STAND + 0.01) {
-    return `The bit is ${offBottom(s).toFixed(2)} m off bottom with the top drive above one stand over the slips. Drill the stand down first.`;
+    return `The bit is ${offBottom(s).toFixed(2)} m off bottom with the top drive above one stand over the slips. Drill the stand down with Drilling first.`;
   }
   return null;
 }

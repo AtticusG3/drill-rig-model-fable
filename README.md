@@ -358,8 +358,12 @@ it: nothing jumps, and the operation line goes back to manual control at once, w
 starts or is refused. A string hanging in the elevator is taken over first: set slips, open the
 elevator, lower the top drive onto the box and make it up, pull slips. It then hangs made up on the
 hook. A string left in the slips with a stand still standing above the floor is made up, lowered to
-connection height (never closer than 0.3 m to bottom) and broken out again. The requested mode,
-Idle included, starts or is refused only after that hand-over.
+connection height and broken out again. If bottom comes first, the lowering stops 0.3 m off bottom
+and the string stays made up on the hook with the slips open: no slips, no break-out, and nothing to
+take over on the next request. The requested mode, Idle included, starts or is refused only after
+that hand-over. If the hand-over still leaves the string off the stump, the request is refused with
+a reason and does not start. That happens only for a string top out of reach of the top drive,
+which Live cannot leave, because the block it reports is held below the crown-saver limit.
 
 `rig.live.validator.configure({...})` in the browser console changes any limit, such as
 `staleAfterMs`. That route is for developers; a feed cannot use it.
@@ -534,9 +538,25 @@ lands at every hand-over step, sometimes with a third a few ticks later. The str
 and within the limit on every tick, the last request must win, and no built-in program may start
 with the string in the elevator or with its top off the stump. It passed on the code before this
 change: a request during the hand-over only replaces the pending mode, which starts when the
-hand-over ends with the string made up or in the slips at the stump. The one state a program starts
-from off the stump is a hand-over lowering stopped 0.3 m off bottom, with the string top less than
-0.3 m above the stump; every program makes up to the string first there.
+hand-over ends with the string made up or in the slips at the stump. Fix round 3 removed the one
+exemption it had (a lowering stopped 0.3 m off bottom with the string free in the slips just above
+the stump): the hand-over now ends made up on the hook there, so no program starts off the stump.
+
+**Checks added in stage 7 fix round 3.** *Hand-made Live feeds* (`scripts/stage7-handmade.mjs`,
+part 1 in `npm run check`, part 2 in `npm run check:switches`): Live is driven through the real
+validator and driver by feeds written in the check, to leave a seeded sweep of states: string top
+from below the stump to the highest Live can leave free in the slips (the crown-saver limit less
+the 0.8 m break-out lift and the saver sub), bit on bottom to about 43 m off, the string made up
+(slips open or set), free in the slips or in the elevator (slips open or set), and the setback
+empty, part full or full. Each mode is asked for, then asked for again once it has ended or been
+refused. On every tick the bit stays in the hole and the S7-01 depth rules hold, the string is held,
+and outside Live it moves within the S7-06 limits. After a hand-over the string needs no further
+hand-over, or the mode is refused, and a second request repeats none. A hand-over that ends made up
+leaves the bit at least 0.3 m off bottom: taking that margin out of the lowering fails this check
+(it passed every other check). Every refusal names a mode that starts from the same state,
+including after a trip out to a full setback, 240 or 420 s of the simulated trip feed, then Idle.
+The 0.8 m break-out lift is the check's own value (the driver reads a move of more than 0.6 m with
+the slips set as a break-out), not a layout value.
 
 None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
 Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the

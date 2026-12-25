@@ -322,15 +322,11 @@ function part3() {
         const third = rand() < 0.3 ? MODES[Math.floor(rand() * MODES.length)] : null;
         let p = plain(s);
         let startedClean = true;
-        // a built-in program (not Live, not the hand-over) must not start off the stump unless it handles
-        // it. The one such state: the hand-over stopped its lowering 0.3 m off bottom before the stump
-        // (bit 0.3 m off bottom, free in the slips, top less than 0.3 m above the stump), which every
-        // program takes up by making up to the string top first, as it is within the block's reach
+        // a built-in program (not Live, not the hand-over) never starts with the string in the elevator or
+        // free in the slips with its top off the stump: no exemption
         const startMode = rig.startMode.bind(rig);
-        const handled = () => !s.connected && !s.stringInElevator && Math.abs(s.holeDepth - s.bitDepth - 0.3) < 1e-6
-          && s.stringTopY > 9.15 && s.stringTopY - 9.15 < 0.3;
         rig.startMode = (m) => {
-          const off = offStump(s) && !handled();
+          const off = offStump(s);
           const ok = startMode(m);
           if (ok && m !== 'live' && m !== 'idle' && off) startedClean = false;
           return ok;

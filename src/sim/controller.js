@@ -41,6 +41,10 @@ const START_MESSAGES = {
   pipe: 'Build stands: building triple stands in the mousehole from singles off the rack, with the bit inside casing.',
 };
 
+/** Reason given when a hand-over from Live ends with the string still off the stump. */
+export const HANDOVER_REFUSAL = 'The string top is out of reach of the top drive, so it cannot be taken over from the live feed. '
+  + 'Switch to Live telemetry and set the string in the slips lower down.';
+
 /**
  * Manual hoist (Idle) over `dt` seconds of real time toward `target`: the new hoist position.
  * With the string made up and the bit below the casing shoe the block moves at the open-hole trip
@@ -86,6 +90,7 @@ export class ModeController {
     this.refusal = null;
     this.hoistTarget = this.state.q;
     this.live = null;            // LiveDriver, when telemetry is available
+    this.handingOver = false;    // the running program is the hand-over from Live
     this.onStatus = () => {};
     this.onTick = null;
     this.simSpeed = 1;           // panel sim speed setting
@@ -120,6 +125,7 @@ export class ModeController {
         this.mode = 'idle';
         this.pending = mode;
         this.status(`Taking the string over from the live feed before ${modeName(mode)}: slips, elevator and top drive.`, 'info');
+        this.handingOver = true;
         this.seq.start(handOverProgram(this.state), (reason) => this.onProgramEnd(reason));
         return true;
       }
@@ -172,6 +178,19 @@ export class ModeController {
   onProgramEnd(reason) {
     const s = this.state;
     this.hoistTarget = s.q;
+    const handedOver = this.handingOver;
+    this.handingOver = false;
+    if (handedOver && this.pending && needsHandOver(s)) {
+      // the hand-over could not put the string where the built-in procedures start from: refuse the
+      // request rather than start it, or repeat the hand-over, from there
+      const next = this.pending;
+      this.pending = null;
+      this.mode = 'idle';
+      this.toManual();
+      this.refusal = HANDOVER_REFUSAL;
+      this.status(`${modeName(next)} refused: ${this.refusal}`, 'warn');
+      return;
+    }
     if (this.pending) {
       const next = this.pending;
       this.pending = null;
@@ -210,6 +229,7 @@ export class ModeController {
 
   reset() {
     this.seq.abort();
+    this.handingOver = false;
     if (this.live) this.live.attached = false;
     const rpmSet = this.state.rpmSet;
     const fresh = createState();
