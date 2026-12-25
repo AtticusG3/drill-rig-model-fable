@@ -42,6 +42,35 @@ const START_MESSAGES = {
 };
 
 /**
+ * Manual hoist (Idle) over `dt` seconds of real time toward `target`: the new hoist position.
+ * With the string made up and the bit below the casing shoe the block moves at the open-hole trip
+ * speed (LAYOUT.tripSpeedOpenHole), up or down; inside casing, or with no string made up, at
+ * LAYOUT.hoistSpeed. A move that crosses the shoe changes speed at the shoe within the tick.
+ */
+export function manualHoist(s, target, dt) {
+  let q = s.q;
+  let rem = dt;
+  for (let i = 0; i < 4 && rem > 1e-12 && Math.abs(target - q) > 1e-12; i++) {
+    const dir = Math.sign(target - q);
+    let v = L.hoistSpeed;
+    let toBoundary = Infinity;
+    if (s.connected) {
+      // a made-up string moves with the block: lowering the block deepens the bit by the same amount
+      const bit = s.bitDepth + (s.q - q);
+      const open = bit > L.shoeDepth + 1e-9 || (dir < 0 && bit >= L.shoeDepth - 1e-9);
+      v = open ? L.tripSpeedOpenHole : L.hoistSpeed;
+      if (open && dir > 0) toBoundary = bit - L.shoeDepth;
+      if (!open && dir < 0) toBoundary = L.shoeDepth - bit;
+    }
+    const step = Math.min(Math.abs(target - q), v * rem, Math.max(0, toBoundary));
+    q += dir * step;
+    rem -= step / v;
+    if (step === 0 && toBoundary > 0) break;
+  }
+  return q;
+}
+
+/**
  * Mode controller shared by the view and the checks. Holds the rig state and the step sequencer.
  * Mode changes requested while a program runs are deferred to the next safe point (the panel route:
  * request a stop, run to the next safe point, start the new mode). A mode whose preconditions fail
@@ -250,7 +279,7 @@ export class ModeController {
     } else if (this.mode === 'idle') {
       const target = Math.max(this.hoistTarget, this.manualFloor());
       const d = target - s.q;
-      s.q += Math.sign(d) * Math.min(Math.abs(d), L.hoistSpeed * dt);
+      s.q = manualHoist(s, target, dt);
       const want = s.manualRotation && s.connected && s.slips === 0 ? s.rpmSet : 0;
       // moving or rotating a made-up string by hand changes it: no prepared trip carries over
       if (s.connected && (d !== 0 || want > 0 || s.rpm > 0)) clearTripState(s);

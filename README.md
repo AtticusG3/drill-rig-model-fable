@@ -174,7 +174,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Left-drag / right-drag / wheel | Orbit / pan / zoom |
 | Keys `1`–`9` or *Camera preset* | Overview, Front, Side, Top, Drill Floor, Pipe Handling, Mud System, Service Cabins, Gate & Access Road |
 | *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
-| *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m) |
+| *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m). In real time at 3 m/s, except with the string made up and the bit below the casing shoe, where the block moves at the open-hole trip speed of 0.30 m/s up and down (approved by the owner) |
 | *RPM set-point* | 0–200 rpm used when drilling or rotating manually |
 | *Sim speed* / *Pause* | 0.25×–4× on top of each step's own speed-up, for the built-in procedures; freeze. The hint under the slider says so in plain words. Idle manual control and Live always run in real time |
 | *Start/Stop rotation* | Idle only; refused when the string is in the slips or broken out. Rotation starts and stops over the real 10 s in the layout table's rotation row, because Idle is shown in real time |
@@ -388,6 +388,21 @@ by the owner:
   the bit is 0.5 m off bottom, and the block may not go lower than that, so the contract travel
   (9.35 to 39.8 m) would not be reachable. Every tick of the run is checked against the simulator's
   own rules.
+
+**Checks rewritten in stage 7 fix round 1.** Each is at least as strict as before unless it says
+otherwise, and each was shown to fail with its fault put back:
+
+- *Idle manual hoist* (`scripts/frame-tick-check.mjs`): the owner approved limiting manual hoisting
+  to the open-hole trip speed (0.30 m/s) with the string made up and the bit below the shoe, so the
+  old rows that expected 3 m/s there now expect 0.30 m/s. This is the one deliberate relaxation of an
+  expected value. The check now follows the expected position on every frame at 60, 30 and 10 fps
+  with sim speed 4, in open hole up and down, across the shoe both ways, inside casing (still 3 m/s)
+  and with no string made up (still 3 m/s).
+- *S4-06 hose run* (`scripts/stage4-check.mjs hose`): each leg now has 1,100 steps of 0.1 s instead of
+  400, because the block moves at 0.30 m/s with the bit below the shoe. Every step is still checked
+  and the same travel is required.
+- *Time factor starts* (`scripts/time-factor-starts.mjs`): the hand-set hoist move may take 120 s
+  instead of 30 s for the same reason, and the check now fails if the hand-set position is not reached.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON

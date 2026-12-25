@@ -491,9 +491,12 @@ function hoseRun({ shorterByJoints, jointLength }) {
   const startState = { connected: an.state.connected, stringLength: an.state.stringLength, bitDepth: an.state.bitDepth, holeDepth: an.state.holeDepth, q: an.state.q, floor: an.manualFloor(), mode: an.mode, busy: an.busy };
   const A = new V(), B = new V(), c0 = new V(), c1 = new V();
   let lastQ = rig.hoist.group.position.y, step = 0, qMin = Infinity, qMax = -Infinity;
+  // Fix round 1: the bit is below the casing shoe here (about 980 m), so the owner-approved manual
+  // hoist limit moves the block at the open-hole trip speed (0.30 m/s). Each leg gets enough 0.1 s
+  // steps to finish at that speed (the longest, 39.8 to 9.35 m, needs 1015); every step is checked.
   for (const target of [39.8, 9.35, 20]) {
     an.setHoistTarget(target);
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 1100; i++) {
       an.update(0.1);
       step++;
       const q = rig.hoist.group.position.y;

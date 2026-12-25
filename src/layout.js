@@ -39,7 +39,7 @@ export const LAYOUT = Object.freeze({
   saverSubLength: 0.5,
   hoistMin: 9.35,         // drilled-down: connection 0.4 m above the rotary table
   hoistMax: 39.8,         // crown-saver limit: block top 0.5 m under the water table
-  hoistSpeed: 3.0,        // m/s, top drive moves that are not limited by the trip speed table below
+  hoistSpeed: 3.0,        // m/s, top drive moves that are not limited by the trip speed table below (manual hoist in Idle: tripSpeedOpenHole with a made-up string below the shoe)
   elevatorMinY: 8.65,     // elevator must stay above rotary table + clearance (link tilt enforces this)
   drillDownTiltDeg: 58,   // link-tilt "drill-down" position
   pickupTiltDeg: 50,      // link tilt to reach the V-door pick-up point

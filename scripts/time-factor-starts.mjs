@@ -38,7 +38,10 @@ for (const start of ['madeUp', 'inSlips']) {
       rig.setMode('idle');
       run(rig, { maxTime: 120 });
       rig.setHoistTarget(q);
-      run(rig, { maxTime: 30, stopWhenIdle: false, until: (r) => Math.abs(r.q - rig.hoistTarget) < 1e-9 });
+      // fix round 1: with the bit below the shoe the manual hoist moves at the open-hole trip speed
+      // (0.30 m/s), so allow the whole travel at that speed and require the hand-set position reached
+      run(rig, { maxTime: 120, stopWhenIdle: false, until: (r) => Math.abs(r.q - rig.hoistTarget) < 1e-9 });
+      if (Math.abs(rig.state.q - rig.hoistTarget) > 1e-9) bad.push(`${start} q ${fmt(q, 2)}: the hand-set hoist position was not reached (q ${fmt(rig.state.q, 3)})`);
       const q0 = rig.state.q;
       rig.setMode(mode);
       if (rig.refusal) continue;
