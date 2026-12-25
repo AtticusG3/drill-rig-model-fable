@@ -273,7 +273,7 @@ const recs = [];
 function measured(name, rig, opts) {
   const rec = makeRec(name);
   run(rig, { ...opts, onTick: (r, g) => measure(rec, g.state, r.label) });
-  rec.state = rig.state;
+  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
   recs.push(rec);
   return rec;
 }
@@ -330,7 +330,7 @@ for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['
     measure(rec, rig.state, rig.state.label);
     if (stop(feed)) break;
   }
-  rec.state = rig.state;
+  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
   recs.push(rec);
 }
 

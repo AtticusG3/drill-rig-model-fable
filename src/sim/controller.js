@@ -235,12 +235,18 @@ export class ModeController {
       s.sppHeld = 0;
       const hole = val('holeDepth');
       if (drilling && s.flow > 0 && s.rpm > 0 && hole !== null && hole > s.holeDepth) s.holeDepth = hole;
-      // the string is not lowered with the bit on bottom outside drilling
-      if (!drilling && s.connected && s.holeDepth - s.bitDepth <= 0.01 && s.q < prevQ) { s.q = prevQ; deriveState(s); }
       const bit = val('bitDepth');
-      if (bit !== null) {
-        const want = Math.min(bit, s.holeDepth);
-        s.stringLength = want + (s.stringTopY - L.rotaryTopY);
+      const setBit = () => {
+        if (bit === null) return;
+        s.stringLength = Math.min(bit, s.holeDepth) + (s.stringTopY - L.rotaryTopY);
+        deriveState(s);
+      };
+      setBit();
+      // the string is not lowered with the bit on bottom outside drilling: hold the block where it was
+      if (!drilling && s.connected && s.holeDepth - s.bitDepth <= 0.01 && s.q < prevQ) {
+        s.q = prevQ;
+        deriveState(s);
+        setBit();
       }
     } else if (snap && snap.link === 'lost') {
       s.flow = 0;
