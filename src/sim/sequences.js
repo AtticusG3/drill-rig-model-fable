@@ -712,9 +712,19 @@ export function* drillingProgram(s) {
 
 /* ---------------- trip out ---------------- */
 /** Why Trip out cannot start from this state, or null. */
+/**
+ * The way on when a mode is refused: the first of Trip in and Drilling that starts from this state,
+ * or, with neither, a true account of what else to do. Neither refusal it reads names this text.
+ */
+function wayOn(s) {
+  if (!tripInRefusal(s)) return 'Run the stands back in with Trip in.';
+  if (!drillingRefusal(s)) return 'Start Drilling to drill on with the stands in the setback.';
+  return 'No mode can start from here: Reset the rig.';
+}
+
 export function tripOutRefusal(s) {
-  if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand above the slips.';
-  if (!s.tripPrepared && tripNeedsMidStand(s) && nextEmptySlot(s) < 0) return 'Setback full: there is no slot for the stand picked up off bottom.';
+  if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return `Setback full: there is no slot for the stand above the slips. ${wayOn(s)}`;
+  if (!s.tripPrepared && tripNeedsMidStand(s) && nextEmptySlot(s) < 0) return `Setback full: there is no slot for the stand picked up off bottom. ${wayOn(s)}`;
   // the mid-stand pick-up goes to slip height plus one stand; from higher up that is a move down, which
   // must not reach bottom (a hoist position only Live can leave)
   if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) <= s.q - Q_MID_STAND + 0.01) {
@@ -889,7 +899,10 @@ export function* tripOutProgram(s) {
  * of bottom, the same threshold at which Drilling starts, so between them one of the two always starts.
  */
 export function tripInRefusal(s) {
-  if (s.connected && offBottom(s) <= STAND + 1e-6) return 'The string is made up within one stand of bottom. Start Drilling to wash down and tag.';
+  if (s.connected && offBottom(s) <= STAND + 1e-6) {
+    const d = drillingRefusal(s);
+    return d ? `The string is made up within one stand of bottom, and Drilling cannot start: ${d}` : 'The string is made up within one stand of bottom. Start Drilling to wash down and tag.';
+  }
   if (!s.connected && offBottom(s) <= 0.05) return 'The bit is already on bottom. Start Drilling.';
   if (tripInSetbackEmpty(s)) return `The bit is ${offBottom(s).toFixed(1)} m off bottom and ${noStandToRunIn(s)}`;
   return null;
@@ -1001,7 +1014,11 @@ function* circulateAtShoe(s) {
 /* ---------------- stand building ---------------- */
 /** Build stands only with the bit inside casing or out of the hole. */
 export function buildStandsRefusal(s) {
-  if (s.bitDepth >= L.shoeDepth) return `The bit is at ${s.bitDepth.toFixed(1)} m, below the casing shoe at ${L.shoeDepth} m. Build stands only with the bit inside casing: trip out first.`;
+  if (s.bitDepth >= L.shoeDepth) {
+    const why = `The bit is at ${s.bitDepth.toFixed(1)} m, below the casing shoe at ${L.shoeDepth} m. Build stands only with the bit inside casing`;
+    // Trip out takes the bit up toward the shoe only when it can start; otherwise say what can
+    return tripOutRefusal(s) ? `${why}, and Trip out cannot start: ${tripOutRefusal(s)}` : `${why}: Trip out first.`;
+  }
   return null;
 }
 
