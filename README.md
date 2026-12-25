@@ -164,7 +164,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m) |
 | *RPM set-point* | 0–200 rpm used when drilling or rotating manually |
-| *Sim speed* / *Pause* | 0.25×–4× simulation time for the built-in procedures, freeze. Idle manual control and Live always run in real time |
+| *Sim speed* / *Pause* | 0.25×–4× on top of each step's own speed-up, for the built-in procedures; freeze. The hint under the slider says so in plain words. Idle manual control and Live always run in real time |
 | *Start/Stop rotation* | Idle only; refused when the string is in the slips or broken out |
 | *Build stands* | Runs Pipe Handling; refused while rotating manually |
 | *Time of day* / *Day / night cycle* | Set the clock by hand, or let 24 h run in 10 minutes |
@@ -176,17 +176,20 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 
 **Panel line and readouts.** The top of the panel always shows what the rig is doing, for example
 "Flow check: shown 90 times faster than real". The factor is the step's time factor times the sim
-speed setting; Idle, Live and Stopped say "shown in real time", and a paused run says so and keeps
-the activity name. Under it are bit depth, hole depth (m, one decimal), flow (L/min), standpipe
+speed setting, so at the default 1.00× it is the step's own factor and at 2.00× the same step reads
+180 times. The hint under the *Sim speed* slider says this in plain words without hovering. Idle,
+Live and Stopped say "shown in real time" whatever the slider is set to, and a paused run says so
+and keeps the activity name. Under it are bit depth, hole depth (m, one decimal), flow (L/min), standpipe
 pressure (kPa), trip tank and pill tank volume (m³, two decimals), and the latest refusal or halt
 message. All of it stays in view with the panel closed, so on a phone it shows without opening the
 sheet. It is updated every frame.
 
-<img src="docs/phone-panel.png" alt="Phone with the panel closed: the line reads Drilling: shown 144 times faster than real, above the six readouts" width="260">
+<img src="docs/phone-panel.png" alt="Phone with the panel closed: the bar reads Drilling ahead: on bottom, rotating and circulating, above the line Drilling: shown 144 times faster than real and the six readouts" width="260">
 
 **Phones and tablets.** One finger orbits, two fingers pan and zoom. On a narrow screen the control
 panel is a bottom sheet (a side sheet on a landscape phone) that starts closed; its bar shows the
-current operation, and tapping it opens the controls. The 3D view re-centres on the part of the
+current operation in full, wrapping onto a second line when needed (the longest, the setback full
+halt, takes three at 390 px wide), and tapping it opens the controls. The 3D view re-centres on the part of the
 screen the open panel leaves free, and the camera backs off in portrait so the same width of the
 site stays in view. On touch devices the render resolution is capped at 1.5x, shadows use a 2048
 map, and if the frame rate stays under 24 fps the resolution steps down (and finally shadows
