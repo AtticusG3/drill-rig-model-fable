@@ -519,6 +519,16 @@ connection height" or "Lower circulating to slip height plus one stand", pumps o
 also has a new run (trip out after a manual hoist to the top) so the new label's end condition is
 evaluated.
 
+*Interrupted hand-over* (`scripts/stage7-handback.mjs` part 3, new): after seeded Live hand-backs
+that need hand-over steps, a second request (every other mode, Live, the same mode again, or Reset)
+lands at every hand-over step, sometimes with a third a few ticks later. The string must stay held
+and within the limit on every tick, the last request must win, and no built-in program may start
+with the string in the elevator or with its top off the stump. It passed on the code before this
+change: a request during the hand-over only replaces the pending mode, which starts when the
+hand-over ends with the string made up or in the slips at the stump. The one state a program starts
+from off the stump is a hand-over lowering stopped 0.3 m off bottom, with the string top less than
+0.3 m above the stump; every program makes up to the string first there.
+
 None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
 Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the
 layout. A tick by tick state trace of every program and of Live drilling and tripping from reset, and

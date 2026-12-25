@@ -5,7 +5,8 @@
 // than the speed limit for that move, the string is always held by the slips, the elevator or the top
 // drive, and once Live is left (mode accepted or refused) the activity, the label and the panel line
 // never say Live.
-//   node scripts/stage7-handback.mjs [--part 1|2|all] [--quick]
+// Part 3 interrupts the hand-over at every step with another mode, Live, the same mode again or Reset.
+//   node scripts/stage7-handback.mjs [--part 1|2|3|all] [--quick]
 import { makeRig, run, fmt, Report, DT, L } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
@@ -278,7 +279,89 @@ function part2() {
   }
 }
 
+/* ---------------- part 3: interrupting the hand-over ---------------- */
+/**
+ * Seeded Live hand-backs that need hand-over steps. At every step of the hand-over a second request
+ * lands: another mode, Live, a second press of the same mode, or Reset; sometimes a third request
+ * follows a few ticks later. On every tick the string is held and moves within the limit; the last
+ * request wins (the mode that runs, or is refused, is the last one asked for); no built-in program
+ * starts with the string in the elevator or free with its top off the stump. Leaving Live does not
+ * move the block more than one tick allows (detach keeps q above the string top plus the saver sub).
+ */
+function part3() {
+  const fails = { held: [], last: [], start: [], jump: [] };
+  const rand = rng(31337);
+  let cases = 0;
+  const offStump = (s) => s.stringInElevator || (!s.connected && Math.abs(s.stringTopY - 9.15) > 1e-6);
+  const n = QUICK ? 6 : 16;
+  for (let i = 0; i < n; i++) {
+    const secs = Math.round(20 + rand() * 880);
+    const program = i % 2 ? 'cycle' : 'trip';
+    const first = MODES[Math.floor(rand() * MODES.length)];
+    // count the hand-over steps once
+    const probe = liveFor(secs, program, 7);
+    const before = plain(probe.rig.state);
+    probe.rig.leaveLive();
+    for (const m of tickLimit(before, plain(probe.rig.state))) fails.jump.push(`${program} ${secs}s leaving Live: ${m}`);
+    probe.rig.setMode(first);
+    if (!(probe.rig.busy && probe.rig.pending === first)) continue;
+    let steps = 0;
+    for (let t = 0; t < 120 && probe.rig.pending === first; t += DT) { const k = probe.rig.seq.stepIndex; probe.rig.update(DT, 0); if (probe.rig.seq.stepIndex !== k) steps++; }
+    // every step of the hand-over (a request after it has ended is the ordinary panel route)
+    for (let k = 1; k <= steps; k++) {
+      for (const second of [...MODES.filter((m) => m !== first), first, 'live', 'reset']) {
+        cases++;
+        const { rig, now } = liveFor(secs, program, 7);
+        const s = rig.state;
+        const tag = `${program} ${secs}s ${first} then ${second} at hand-over step ${k}`;
+        rig.setMode(first);
+        let t = 0;
+        while (t < 120 && rig.busy && rig.seq.stepIndex < k) { rig.update(DT, now + t * 1000); t += DT; }
+        let last = second;
+        if (second === 'reset') rig.reset(); else rig.setMode(second);
+        const third = rand() < 0.3 ? MODES[Math.floor(rand() * MODES.length)] : null;
+        let p = plain(s);
+        let startedClean = true;
+        // a built-in program (not Live, not the hand-over) must not start off the stump unless it handles
+        // it. The one such state: the hand-over stopped its lowering 0.3 m off bottom before the stump
+        // (bit 0.3 m off bottom, free in the slips, top less than 0.3 m above the stump), which every
+        // program takes up by making up to the string top first, as it is within the block's reach
+        const startMode = rig.startMode.bind(rig);
+        const handled = () => !s.connected && !s.stringInElevator && Math.abs(s.holeDepth - s.bitDepth - 0.3) < 1e-6
+          && s.stringTopY > 9.15 && s.stringTopY - 9.15 < 0.3;
+        rig.startMode = (m) => {
+          const off = offStump(s) && !handled();
+          const ok = startMode(m);
+          if (ok && m !== 'live' && m !== 'idle' && off) startedClean = false;
+          return ok;
+        };
+        for (let j = 0; j < 30 * 200 && (rig.busy || rig.pending); j++) {
+          if (third && j === 3) { last = third; rig.setMode(third); }
+          rig.update(DT, now + (t + j * DT) * 1000);
+          const r = plain(s);
+          if (!held(r)) { fails.held.push(`${tag}: "${s.label}" string not held`); break; }
+          for (const m of tickLimit(p, r)) fails.jump.push(`${tag}: "${s.label}" ${m}`);
+          p = r;
+          // the hand-over has ended and the last request has started, or been refused: stop measuring
+          if (j > 3 && !rig.pending && (rig.mode !== 'idle' || !rig.busy)) break;
+        }
+        if (!startedClean) fails.start.push(`${tag}: a program step began with the string in the elevator or off the stump`);
+        if (last === 'reset') { if (rig.mode !== 'idle' || rig.pending) fails.last.push(`${tag}: after Reset, mode ${rig.mode} pending ${rig.pending}`); continue; }
+        const won = rig.mode === last || (rig.refusal && rig.mode === 'idle' && !rig.pending);
+        if (!won || rig.pending) fails.last.push(`${tag}${third ? ` then ${third}` : ''}: mode ${rig.mode}, pending ${rig.pending}, refusal ${rig.refusal}`);
+        if (rig.mode !== 'live' && rig.mode !== 'idle' && offStump(s) && !rig.busy) fails.start.push(`${tag}: ${rig.mode} with the string off the stump`);
+      }
+    }
+  }
+  const cut = (a) => (a.length ? `${a.length} failures: ${a.slice(0, 3).join(' | ')}` : '');
+  const sum = `${cases} interrupted hand-overs`;
+  rep.check('LIVE-4', 'interrupted hand-over: the string is held and within the limit on every tick', fails.held.length + fails.jump.length === 0, cut([...fails.held, ...fails.jump]) || sum);
+  rep.check('LIVE-5', 'interrupted hand-over: the last request wins (mode, Live, same mode again or Reset)', fails.last.length === 0, cut(fails.last) || sum);
+  rep.check('LIVE-6', 'interrupted hand-over: no program starts with the string in the elevator or off the stump', fails.start.length === 0, cut(fails.start) || sum);
+}
+
 if (PART === '1' || PART === 'all') part1();
 if (PART === '2' || PART === 'all') part2();
+if (PART === '3' || PART === 'all') part3();
 const failed = rep.print();
 process.exit(failed ? 1 : 0);
