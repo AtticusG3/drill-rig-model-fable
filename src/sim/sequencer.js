@@ -44,6 +44,7 @@ export class Sequencer {
     this.onFinish = null;
     this.stepIndex = 0;
     this.onStepEnd = null;     // optional (step, state) callback after each step ends, for the checks
+    this.onStepBegin = null;   // optional (step, state) callback before each step begins, for the checks
     this.nextDue = false;      // the step ended on the last tick; the next one begins on this tick
   }
 
@@ -100,6 +101,7 @@ export class Sequencer {
     this.stepIndex++;
     s.label = st.label;
     s.activity = st.activity;
+    if (this.onStepBegin) this.onStepBegin(st, s);
     if (st.begin) st.begin(s);
     const tm = stepTiming(st, s);
     s.timeFactor = tm.factor;

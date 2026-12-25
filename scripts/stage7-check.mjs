@@ -58,7 +58,21 @@ const stepEnds = [];
 function rigWithHook() {
   const rig = makeRig();
   // the label table's end conditions read a plain copy of the rig state at the end of each step
-  if (rig.seq) rig.seq.onStepEnd = (st, s) => stepEnds.push({ label: st.label, act: s.activity, s: JSON.parse(JSON.stringify(s)) });
+  // and at the start of the run of consecutive steps with that label (some labels cover a ramp and a hold)
+  if (rig.seq) {
+    let runLabel = null;
+    let runStart = null;
+    rig.seq.onStepBegin = (st, s) => {
+      if (st.label !== runLabel) {
+        // the step before was the last of its run of the same label
+        const last = stepEnds[stepEnds.length - 1];
+        if (last && last.rig === rig) last.runEnd = true;
+        runLabel = st.label;
+        runStart = JSON.parse(JSON.stringify(s));
+      }
+    };
+    rig.seq.onStepEnd = (st, s) => stepEnds.push({ rig, label: st.label, act: s.activity, s: JSON.parse(JSON.stringify(s)), b: runStart, runEnd: false });
+  }
   return rig;
 }
 function tripOutStoppedAfter(n) {
@@ -83,6 +97,7 @@ guard('S7-04', 'trip in after the full trip out', () => {
   if (!T_OUT) return;
   const rig = T_OUT.rig;
   const before = snap(rig, 0);
+  T_OUT.full = JSON.stringify(rig.state);      // the setback-full halt state, for the trip in halt run below
   rig.setMode('tripIn');
   T_IN = { rig, before, ticks: run(rig, { maxTime: 3000 }), refusal: rig.refusal };
   allRuns.push(['trip in to bottom', T_IN.ticks]);
@@ -107,6 +122,43 @@ guard('S7-01', 'idle from reset', () => {
   const rig = rigWithHook();
   rig.setMode('idle');
   allRuns.push(['idle', run(rig, { maxTime: 30, stopWhenIdle: false })]);
+});
+// fix round 1: runs that reach the steps no other run here ends, so every label's end condition is
+// evaluated (S7-11): a trip tank refill, and the three halts of Trip in and Build stands
+guard('S7-11', 'runs to the remaining step ends', () => {
+  {
+    // trip out from a nearly empty trip tank: refilled before the first pull
+    const rig = rigWithHook();
+    const p = JSON.parse(JSON.stringify(rig.state));
+    p.tripTankVolume = 0.3;
+    rig.loadState(p);
+    rig.setMode('hoisting');
+    const ticks = run(rig, { maxTime: 3000, until: (r) => r.act === 'pulling' });
+    allRuns.push(['trip out from a low trip tank', ticks]);
+  }
+  if (T_OUT && T_OUT.full) {
+    // trip in with only 4 stands racked: the setback runs out before bottom
+    const rig = rigWithHook();
+    const p = JSON.parse(T_OUT.full);
+    let keep = 4;
+    p.setback = p.setback.map((v) => (v && keep-- > 0));
+    rig.loadState(p);
+    rig.setMode('tripIn');
+    const ticks = run(rig, { maxTime: 3000 });
+    allRuns.push(['trip in with 4 stands racked', ticks]);
+  }
+  if (T_BUILD) {
+    // build stands with the setback full, and with too few joints left on the rack
+    for (const [key, edit] of [['full', (p) => { p.setback = p.setback.map(() => true); }], ['rack', (p) => { p.rackPicked = RS.RACK_PICK_LIST.length - 2; }]]) {
+      const rig = rigWithHook();
+      const p = JSON.parse(JSON.stringify(T_BUILD.pre.rig.state));
+      edit(p);
+      rig.loadState(p);
+      rig.setMode('pipe');
+      const ticks = run(rig, { maxTime: 600 });
+      allRuns.push([`build stands, ${key}`, ticks]);
+    }
+  }
 });
 let T_DD = null;
 guard('S7-02', 'drilling down a stand then trip out', () => {
@@ -527,23 +579,46 @@ guard('S7-08', 'racking layout', () => {
 /* ---------------- S7-11 label table, reset, purity ---------------- */
 let STEP_LABELS = null;
 try { STEP_LABELS = (await import('../src/sim/stepLabels.js')).STEP_LABELS; } catch { STEP_LABELS = null; }
-guard('S7-11', 'step label table', () => {
-  if (!STEP_LABELS) return rep.check('S7-11', 'step label table src/sim/stepLabels.js exists', false, 'missing');
-  const byText = new Map(Object.values(STEP_LABELS).map((e) => [e.text, e]));
+/**
+ * The label checker: every recorded step end against the table. Returns the labels not in the table,
+ * the failures (wrong activity, end condition false, end-of-run condition false) and the labels seen.
+ */
+function checkStepEnds(ends, table) {
+  const byText = new Map(Object.values(table).map((e) => [e.text, e]));
   const unknown = new Set();
   const failed = [];
   const seen = new Set();
-  for (const e of stepEnds) {
+  let runEnds = 0;
+  for (const e of ends) {
     const entry = byText.get(e.label);
     if (!entry) { unknown.add(e.label); continue; }
     seen.add(e.label);
     if (entry.activity !== e.act) failed.push(`"${e.label}" ran as ${e.act}, table says ${entry.activity}`);
-    else if (typeof entry.end !== 'function' || !entry.end(e.s)) failed.push(`"${e.label}" end condition false`);
+    else if (typeof entry.end !== 'function' || !entry.end(e.s, e.b)) failed.push(`"${e.label}" end condition false`);
+    else if (e.runEnd && entry.endRun) { runEnds++; if (!entry.endRun(e.s, e.b)) failed.push(`"${e.label}" end-of-run condition false`); }
   }
+  return { unknown, failed, seen, runEnds };
+}
+guard('S7-11', 'step label table', () => {
+  if (!STEP_LABELS) return rep.check('S7-11', 'step label table src/sim/stepLabels.js exists', false, 'missing');
+  const { unknown, failed, seen, runEnds } = checkStepEnds(stepEnds, STEP_LABELS);
   const noRow = Object.values(STEP_LABELS).filter((e) => !(row(e.activity).screen > 0)).map((e) => e.activity);
   rep.check('S7-11', 'every step label run is in the label table, runs as its table activity, and its end condition holds at the end of the step', stepEnds.length > 500 && unknown.size === 0 && failed.length === 0 && noRow.length === 0,
-    `${stepEnds.length} step ends, ${seen.size} labels; unknown: ${[...unknown].slice(0, 3).join(' | ') || 'none'}; failed: ${failed.slice(0, 3).join(' | ') || 'none'}; activities with no table row: ${[...new Set(noRow)].join(', ') || 'none'}`);
-  rep.check('S7-11', 'the label checker rejects a label not in the table', !byText.has('Fill the hole from the trip tank') && byText.size === Object.keys(STEP_LABELS).length, 'self test');
+    `${stepEnds.length} step ends, ${seen.size} labels, ${runEnds} end-of-run conditions; unknown: ${[...unknown].slice(0, 3).join(' | ') || 'none'}; failed: ${failed.slice(0, 3).join(' | ') || 'none'}; activities with no table row: ${[...new Set(noRow)].join(', ') || 'none'}`);
+  // fix round 1: every label in the table reaches the end of a step in these runs, so every end condition is evaluated
+  const never = Object.entries(STEP_LABELS).filter(([, e]) => !seen.has(e.text)).map(([k]) => k);
+  rep.check('S7-11', 'every label in the table reaches the end of a step in the runs (every end condition is evaluated)', never.length === 0,
+    never.length ? `never ended: ${never.join(', ')}` : `${Object.keys(STEP_LABELS).length} of ${Object.keys(STEP_LABELS).length} labels`);
+  // fix round 1: the self test passes fake step ends through the checker itself
+  const real = stepEnds.find((e) => e.label === STEP_LABELS.lowerIntoMousehole.text);
+  const fakeLabel = { label: 'Lower the joint into the mousehole quickly', act: 'buildStand', s: real?.s, b: real?.b };
+  const fakeEnd = real && { ...real, s: { ...real.s, q: real.s.q + 0.6 } };
+  const t1 = checkStepEnds([fakeLabel], STEP_LABELS);
+  const t2 = fakeEnd ? checkStepEnds([fakeEnd], STEP_LABELS) : { failed: [] };
+  const t3 = real ? checkStepEnds([real], STEP_LABELS) : { failed: ['no real step end'] };
+  rep.check('S7-11', 'the label checker rejects a label not in the table, and an end state 0.6 m short of the mousehole, and accepts the real end',
+    t1.unknown.size === 1 && t2.failed.length === 1 && t3.failed.length === 0 && t3.unknown.size === 0,
+    `made-up label: ${t1.unknown.size} unknown; joint stopped 0.6 m high: ${t2.failed.join(' | ') || 'accepted'}; real end: ${t3.failed.join(' | ') || 'accepted'}`);
   rep.check('S7-11', 'step labels have no em dashes', Object.values(STEP_LABELS).every((e) => !/\u2014/.test(e.text)), '');
 });
 guard('S7-11', 'reset and purity', () => {

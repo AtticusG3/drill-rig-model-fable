@@ -421,6 +421,15 @@ otherwise, and each was shown to fail with its fault put back:
   stage 7 trip out racks the stand above the slips first, so stopping after one racked stand never
   pulled a stand on elevators. It now runs until two stands are racked, through a real pull, and
   requires the string to hang in the elevator in both the simulator and the model.
+- *Step label table* (`src/sim/stepLabels.js`, `scripts/stage7-check.mjs`): no label uses `always`
+  any more. The nine working steps that did (iron roughneck spin-in and torque, skate push, lowering
+  into the mousehole, stabbing in the mousehole, spinning in at the mousehole, lowering the double)
+  now test the end position or the turns spun; halts test that the halt message is set. The unused
+  `lowerToSlips` is gone. The slug label also checks that the pill tank fell by the slug volume at the
+  end of its ramp and hold. Every label must now reach the end of a step in the runs (new runs end in
+  a trip tank refill and the three halts of Trip in and Build stands). The self test passes a made-up
+  label and a mousehole lowering that stops 0.6 m short through the checker itself and expects both
+  to fail.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON
