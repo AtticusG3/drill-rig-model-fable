@@ -14,6 +14,43 @@ function el(tag, cls, text) {
   return e;
 }
 
+/**
+ * Readouts always in view at the top of the panel: state key, label, unit and shown decimals.
+ * The browser check reads the same precision from the data attributes.
+ */
+const READOUTS = [
+  { key: 'bitDepth', label: 'Bit depth', unit: 'm', digits: 1 },
+  { key: 'holeDepth', label: 'Hole depth', unit: 'm', digits: 1 },
+  { key: 'flow', label: 'Flow', unit: 'L/min', digits: 0 },
+  { key: 'spp', label: 'Standpipe', unit: 'kPa', digits: 0 },
+  { key: 'tripTankVolume', label: 'Trip tank', unit: 'm³', digits: 2 },
+  { key: 'pillTankVolume', label: 'Pill tank', unit: 'm³', digits: 2 },
+];
+
+/** How much faster than real a factor is, in plain words. */
+export function factorWords(f) {
+  if (!Number.isFinite(f) || f <= 0) return 'time factor unknown';
+  if (Math.abs(f - 1) < 0.005) return 'shown in real time';
+  if (f > 1) return `shown ${roundFactor(f)} times faster than real`;
+  return `shown ${roundFactor(1 / f)} times slower than real`;
+}
+/** Shown precision of a factor: whole numbers from 10, one decimal below. */
+export function roundFactor(f) {
+  return f >= 10 ? String(Math.round(f)) : String(Math.round(f * 10) / 10);
+}
+
+/**
+ * The panel line: the running activity and how much faster than real it is shown (its factor times
+ * the sim speed applied to it). Activities shown in real time say so. Never empty.
+ */
+export function panelLine(animator) {
+  const s = animator.state;
+  const name = LAYOUT.activities[s.activity]?.name ?? (s.activity || 'Idle');
+  const sep = name.includes(':') ? ',' : ':';
+  if (animator.paused) return `${name}${sep} paused (${factorWords(animator.shownFactor)} when running)`;
+  return `${name}${sep} ${factorWords(animator.shownFactor)}`;
+}
+
 function slider(label, min, max, step, value, onInput, format = (v) => v.toFixed(1)) {
   const row = el('div', 'row');
   const lab = el('label', null, label);
@@ -72,12 +109,38 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
   const s = animator.state;
 
   const header = el('div', 'panel-header');
-  header.append(el('h1', null, 'Rig Control'));
+  const headTop = el('div', 'head-top');
+  headTop.append(el('h1', null, 'Rig Control'));
   const headerOp = el('span', 'op', '');          // current operation, shown while the panel is collapsed
-  header.append(headerOp);
+  headTop.append(headerOp);
   const collapse = el('button', null, '–');
   collapse.setAttribute('aria-label', 'Show or hide the control panel');
-  header.append(collapse);
+  headTop.append(collapse);
+  header.append(headTop);
+
+  // Always in view, also with the panel collapsed: what the rig is doing and how much faster than
+  // real it is shown, the main readings, and the latest refusal or halt message.
+  const now = el('div', 'now');
+  const nowLine = el('div', 'now-line', '');
+  nowLine.setAttribute('role', 'status');
+  nowLine.setAttribute('aria-label', 'Running activity and time factor');
+  const readouts = el('dl', 'readouts');
+  readouts.setAttribute('aria-label', 'Rig readings');
+  const readCells = {};
+  for (const r of READOUTS) {
+    const cell = el('div', 'readout');
+    cell.dataset.key = r.key;
+    cell.dataset.digits = r.digits;
+    const dt = el('dt', null, r.label);
+    const dd = el('dd', null, '');
+    cell.append(dt, dd);
+    readouts.append(cell);
+    readCells[r.key] = dd;
+  }
+  const notice = el('div', 'notice', '');
+  notice.setAttribute('role', 'alert');
+  now.append(nowLine, readouts, notice);
+  header.append(now);
   root.append(header);
   const body = el('div', 'panel-body');
   root.append(body);
@@ -99,7 +162,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
     collapse.textContent = on ? '+' : '–';
     notifyLayout();
   }
-  header.addEventListener('click', () => setCollapsed(!root.classList.contains('collapsed')));
+  headTop.addEventListener('click', () => setCollapsed(!root.classList.contains('collapsed')));
   if (compact.matches) setCollapsed(true);
   window.addEventListener('resize', notifyLayout);
 
@@ -117,8 +180,8 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
 
   const btnRot = button('Start rotation', () => { animator.toggleRotation(); sync(); });
   const btnPipe = button('Build stands', () => { animator.startTransfer(); sync(); });
-  // minimal Trip in button; the panel line and readouts are the next builder's (S7-10)
   const btnTripIn = button('Trip in', () => { animator.setMode('tripIn'); sync(); });
+  btnTripIn.title = 'Run racked stands back to bottom on the trip tank';
   const btnPause = button('Pause', () => { animator.paused = !animator.paused; sync(); });
   const btnReset = button('Reset', () => { animator.reset(); sync(); });
   const btns = el('div', 'btn-row');
@@ -310,6 +373,20 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
   }
   sync();
 
+  /** Panel line, readouts and notice: every frame, so they follow the state within one frame. */
+  function updateNow() {
+    nowLine.textContent = panelLine(animator);
+    nowLine.classList.toggle('paused', animator.paused);
+    for (const r of READOUTS) {
+      const v = s[r.key];
+      readCells[r.key].textContent = Number.isFinite(v) ? `${v.toFixed(r.digits)} ${r.unit}` : '–';
+    }
+    const msg = animator.refusal ? `Refused: ${animator.refusal}` : s.halt ? `Stopped: ${s.halt}` : '';
+    if (notice.textContent !== msg) notice.textContent = msg;
+    notice.hidden = !msg;
+  }
+  updateNow();
+
   let frames = 0;
   let acc = 0;
   let lastDiag = 0;
@@ -323,6 +400,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
     }
     opLine.textContent = `▶ ${animator.operation}`;
     headerOp.textContent = animator.operation;
+    updateNow();
     if (now - lastDiag > 250) {
       lastDiag = now;
       const fps = acc > 0 ? frames / acc : 0;

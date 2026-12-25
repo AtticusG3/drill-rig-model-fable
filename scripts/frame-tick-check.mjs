@@ -21,6 +21,7 @@ const SPEEDS = [0.25, 1, 4];
 const SHOE = 800;
 const DRILL_FLOW = 2300;                                         // L/min
 const LIMIT = { open: 0.30, cased: 0.60, empty: 1.0, rop: 20 / 3600 };  // m/s real
+const MANUAL_HOIST = 3.0;                                       // m/s real, manual hoist speed (held in the test)
 const MAX_SIM = { hoisting: 1500, tripIn: 1500, pipe: 900, drilling: 900 };  // simulated seconds per run
 const table = L.activities || {};
 const keyOf = new Map(Object.entries(STEP_LABELS).map(([k, e]) => [e.text, k]));
@@ -44,7 +45,7 @@ function record(rig, mode, fps, speed) {
   rig.simSpeed = speed;
   rig.onTick = (dt) => {
     const s = rig.state;
-    ticks.push({ dt, label: s.label, act: s.activity, q: s.q, bit: s.bitDepth, flow: s.flow, tf: s.timeFactor, basis: s.timeBasis });
+    ticks.push({ dt, shown: rig.shownFactor, label: s.label, act: s.activity, q: s.q, bit: s.bitDepth, flow: s.flow, tf: s.timeFactor, basis: s.timeBasis });
   };
   rig.setMode(mode);
   let sim = 0;
@@ -69,7 +70,8 @@ function measure(ticks, speed, fails, name) {
     const tk = ticks.slice(sp.i0, sp.i1 + 1);
     const row = table[sp.act];
     if (!row || row.basis === 'real') continue;
-    const shown = tk.map((r) => r.tf * speed);
+    const shown = tk.map((r) => r.shown);
+    if (tk.some((r) => Math.abs(r.shown - r.tf * speed) > 1e-9)) fails.push(`${name}: "${sp.label.slice(0, 50)}" shown factor is not timeFactor x sim speed`);
     if (shown.some((x) => !Number.isFinite(x) || x <= 0)) { fails.push(`${name}: "${sp.label.slice(0, 50)}" missing factor`); continue; }
     const wall = tk.reduce((a, r) => a + r.dt, 0) / speed;
     let measured;
@@ -136,6 +138,30 @@ for (const fps of FPS) {
       fails.length === 0 && steps > 100 && empty === 0,
       fails.length ? `${fails.length} over:\n      ${fails.slice(0, 12).join('\n      ')}` : `${steps} steps, largest tick ${fmt(maxTick, 4)} s simulated`);
   }
+}
+
+// Idle manual control: real time whatever the sim speed setting (the panel says real time there)
+for (const fps of FPS) {
+  const rig = makeRig();
+  rig.simSpeed = 4;
+  rig.setMode('idle');
+  let guard = 0;
+  while (rig.busy && guard++ < 1e5) rig.frame(1 / fps);
+  const q0 = rig.state.q;
+  rig.setHoistTarget(q0 + 20);
+  let wall = 0;
+  let maxSpeed = 0;
+  let prev = q0;
+  for (let i = 0; i < fps * 2; i++) {
+    rig.frame(1 / fps);
+    wall += 1 / fps;
+    maxSpeed = Math.max(maxSpeed, (rig.state.q - prev) * fps);
+    prev = rig.state.q;
+  }
+  const want = MANUAL_HOIST;
+  rep.check('S7-10', `Idle manual hoist at ${fps} fps, sim speed 4: moves at the real manual speed (sim speed ignored), shown factor 1`,
+    !rig.busy && rig.state.activity === 'idle' && Math.abs(maxSpeed - want) <= TOL * want && rig.shownFactor === 1,
+    `peak ${fmt(maxSpeed, 3)} m/s on the wall clock, manual speed ${want} m/s, shown factor ${rig.shownFactor}`);
 }
 
 // Live: one feed read per frame, real time whatever the sim speed setting

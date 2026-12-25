@@ -194,26 +194,45 @@ export class ModeController {
 
   /**
    * One rendered frame of `rawDt` seconds of wall time: the route the panel and the checks share.
-   * Applies pause and the sim speed setting, then advances the simulation. Returns the simulated
-   * time advanced. Calls `onTick(dt)` after each simulation tick when set (for the checks).
+   * Applies pause and the sim speed setting, then advances the simulation in ticks of at most
+   * LAYOUT.maxSimTick of simulated time, so a step lasts its on-screen time at any frame rate and sim
+   * speed. Activities shown in real time (Idle manual control, Live, Stopped) ignore the sim speed
+   * setting. Returns the simulated time advanced. Calls `onTick(dt)` after each tick (for the checks).
    */
   frame(rawDt, nowMs = 0) {
     const step = (dt) => {
       ModeController.prototype.update.call(this, dt, nowMs);
       if (this.onTick) this.onTick(dt);
     };
+    if (this.paused) return 0;
     if (this.mode === 'live' && this.live && !this.seq.active) {
-      // live feed runs in real time, independent of the sim-speed slider
-      const dtl = this.paused ? 0 : Math.min(rawDt, 1);
+      // live feed runs in real time, independent of the sim-speed slider; read once per frame
+      const dtl = Math.min(rawDt, 1);
       step(dtl);
       return dtl;
     }
-    const dt = this.paused ? 0 : Math.min(rawDt, 0.1) * this.simSpeed;
-    // ticks of at most 1/30 s of simulated time, so a step lasts its on-screen time at any frame rate
-    // and sim speed; the live feed above is read once per frame
-    const n = Math.max(1, Math.ceil(dt / MAX_TICK - 1e-9));
-    for (let i = 0; i < n; i++) step(dt / n);
-    return dt;
+    let wall = Math.min(rawDt, 0.1);
+    let sim = 0;
+    for (let guard = 0; wall > 1e-12 && guard < 1000; guard++) {
+      const speed = this.speedNow();
+      // the rest of the frame in even ticks of at most MAX_TICK of simulated time
+      const n = Math.max(1, Math.ceil((wall * speed) / MAX_TICK - 1e-9));
+      const dt = (wall * speed) / n;
+      step(dt);
+      sim += dt;
+      wall -= dt / speed;
+    }
+    return sim;
+  }
+
+  /** Sim speed applied to the running activity: 1 for activities shown in real time. */
+  speedNow() {
+    return L.activities[this.state.activity]?.basis === 'real' ? 1 : this.simSpeed;
+  }
+
+  /** Factor the panel shows: the step's factor times the sim speed applied to it. */
+  get shownFactor() {
+    return this.state.timeFactor * this.speedNow();
   }
 
   /** Advance by dt seconds of simulated time. `nowMs` is the clock the live feed is read against. */
