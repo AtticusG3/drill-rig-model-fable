@@ -36,8 +36,9 @@ export function segmentDistance(p1, q1, p2, q2) {
 /**
  * Per-tick mechanical rules of a top-drive rig. Returns a list of violation
  * strings for the current state (empty when everything is consistent).
+ * `ctx` comes from ruleContext() and carries the last tick's tubular positions.
  */
-function tickRules(s, prev, ctx) {
+export function tickRules(s, prev, ctx) {
   const v = [];
   const E = getElevatorPoint(s, ctx.E);
   if (s.q < L.hoistMin - 1e-6 || s.q > L.hoistMax + 1e-6) v.push(`hoist ${fmt(s.q)} outside travel limits`);
@@ -97,12 +98,16 @@ function tickRules(s, prev, ctx) {
   return v;
 }
 
+/** Scratch vectors and running measurements for tickRules: one per run. */
+export function ruleContext() {
+  return { E: new THREE.Vector3(), b: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Vector3(), f: troughFrame(0), stand: null, single: null, build: null, maxStep: 0, maxSeatErr: 0, minRackGap: Infinity };
+}
+
 function runProgram(name, program, { until, maxTime = 400, prep, state, dt = 1 / 30 } = {}) {
   const s = state || createState();
   if (prep) prep(s);
   const startSetback = s.setback.filter(Boolean).length;
-  const ctx = { E: new THREE.Vector3(), b: new THREE.Vector3(), p: new THREE.Vector3(), q: new THREE.Vector3(), f: undefined, stand: null, single: null, build: null, maxStep: 0, maxSeatErr: 0, minRackGap: Infinity };
-  ctx.f = troughFrame(0);
+  const ctx = ruleContext();
   const violations = [];
   let steps = 0;
   const labels = [];

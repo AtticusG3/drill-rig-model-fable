@@ -30,6 +30,7 @@ import {
   PRESETS, LOW_SUN, log,
 } from './lib/stage4-browser.mjs';
 import { findMergedLeftovers } from './lib/merge-leftovers.mjs';
+import { ownedBoxes } from './lib/box-owners.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const CHECK = args._[0];
@@ -63,8 +64,13 @@ function labelCountFromSource() {
  * and print their result, marked SUPERSEDED, and do not set the exit code. S4-03 is graded by eye from
  * the shots, which are still taken; it is superseded the same way. Nothing else is relaxed.
  */
-const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /];
+const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /, /^S4-10 collectBoxes .* same boxes as main/];
 const SUPERSEDED_WHY = 'superseded by the stage 7 layout change (stage 7 contract S7-11)';
+// The S4-10 collectBoxes comparison with main is not named in S7-11. The owner agreed on 25 December
+// 2026 to retire the stage 4 comparisons against main, this one included, and to list them in the PR.
+// It still runs and prints. In its place, S4-10 "every box that differs from main belongs to equipment
+// stage 7 moved on purpose" (MOVED_ON_PURPOSE below) counts towards the exit code.
+const SUPERSEDED_BY_OWNER = { '/^S4-10 collectBoxes .* same boxes as main/': 'retired with the owner\'s agreement of 25 December 2026; not named in the stage 7 contract S7-11' };
 
 // Locked values from the contract, except the label count (see labelCountFromSource).
 const BASE = {
@@ -74,6 +80,8 @@ const BASE = {
   canvasTextures: 24,
   boxesOnMain: 4160,      // smoke scene; the built page also has the Deadline beam, so 4161
 };
+const { LAYOUT } = await import('../src/layout.js');
+const JOINT_LENGTH = LAYOUT.pipeJointLength;
 
 let browser = null;
 const servers = [];
@@ -429,7 +437,17 @@ async function checkMotion(rep) {
 /* ================================================================== */
 /*  S4-06: hose run                                                   */
 /* ================================================================== */
-function hoseRun() {
+// Start state. inputs.S4-06 starts from the common state (reset) and asks Idle for 9.35 m. Stage 7
+// added the rule that the bit never goes below the hole: from reset the bit is 0.5 m off bottom, so
+// ModeController.manualFloor() rightly stops the block at 19.52 m. To keep the full contract travel
+// (9.35 to 39.8 m and back to 20 m) without changing that rule, the run differs from inputs.S4-06
+// only in its start: after Idle is ready, ModeController.loadState puts the rig in the same state with
+// the string two joints shorter (19 m), still made up to the top drive. The bit is then 19.5 m off
+// bottom and the block can reach 9.35 m. Every simulator tick of the run, from that loaded state to
+// the end, is checked against the simulator's own rules (tickRules in src/sim/checks.js) in Node.
+const HOSE_SHORTER_BY_JOINTS = 2;
+
+function hoseRun({ shorterByJoints, jointLength }) {
   const S = window.__s4, a = window.rigApp, rig = window.rig, r = a.renderer, an = rig.animator, scene = rig.scene;
   S.common();
   S.setView('overview', 11, true);
@@ -455,6 +473,19 @@ function hoseRun() {
   an.setMode('idle');
   let guard = 0;
   while (an.busy && guard++ < 20000) an.update(0.1);
+  const idleReady = !an.busy && an.mode === 'idle';
+  // the start state (see HOSE_SHORTER_BY_JOINTS): same rig, string shorter, still made up
+  const plain = (st) => JSON.parse(JSON.stringify(st));
+  const start = plain(an.state);
+  const resetState = { connected: start.connected, bitDepth: start.bitDepth, holeDepth: start.holeDepth, q: start.q, floor: an.manualFloor() };
+  start.stringLength -= shorterByJoints * jointLength;
+  start.bitDepth -= shorterByJoints * jointLength;
+  start.lastBitDepth = start.bitDepth;
+  an.loadState(start);
+  an.applyView(0);
+  const states = [plain(an.state)];
+  an.onTick = () => states.push(plain(an.state));
+  const startState = { connected: an.state.connected, stringLength: an.state.stringLength, bitDepth: an.state.bitDepth, holeDepth: an.state.holeDepth, q: an.state.q, floor: an.manualFloor(), mode: an.mode, busy: an.busy };
   const A = new V(), B = new V(), c0 = new V(), c1 = new V();
   let lastQ = rig.hoist.group.position.y, step = 0, qMin = Infinity, qMax = -Infinity;
   for (const target of [39.8, 9.35, 20]) {
@@ -482,22 +513,45 @@ function hoseRun() {
       }
     }
   }
+  an.onTick = null;
   r.render(scene, a.camera);
   const mem1 = { geometries: r.info.memory.geometries, textures: r.info.memory.textures };
   for (const s of Object.values(st)) { delete s.geom; delete s.pos; }
-  return { hoses: st, mem0, mem1, blockTravel: [qMin, qMax, lastQ], steps: step, idleReady: !an.busy };
+  return { hoses: st, mem0, mem1, blockTravel: [qMin, qMax, lastQ], steps: step, idleReady: idleReady && !an.busy, resetState, startState, states };
+}
+
+/** Runs the simulator's own per-tick rules over every state the hose run recorded. */
+async function hoseInvariants(states) {
+  const { tickRules, ruleContext } = await import('../src/sim/checks.js');
+  const ctx = ruleContext();
+  const bad = [];
+  let first = null;
+  states.forEach((st, i) => {
+    for (const msg of tickRules(st, null, ctx)) { if (first === null) first = i; if (bad.length < 6 && !bad.includes(msg)) bad.push(msg); }
+  });
+  return { ticks: states.length, violations: bad, firstAt: first };
 }
 
 async function checkHose(rep) {
   const srv = await serve(args.branch); servers.push(srv);
   const pg = await openPage(browser, srv.base); pg.label = 'branch hose';
-  const res = await pg.page.evaluate(hoseRun);
+  const res = await pg.page.evaluate(hoseRun, { shorterByJoints: HOSE_SHORTER_BY_JOINTS, jointLength: JOINT_LENGTH });
   // merged originals left behind (M18): hidden meshes are never uploaded or drawn, so the memory
   // counts above cannot see them; look for them in the scene instead
   const left = await pg.page.evaluate(`(${findMergedLeftovers.toString()})(window.rig.scene)`);
   await pg.close();
+  const inv = await hoseInvariants(res.states);
+  const startInv = await hoseInvariants(res.states.slice(0, 1));
+  delete res.states;
   rep.data = res;
+  rep.data.invariants = inv;
   rep.data.mergedLeftovers = left;
+  const ss = res.startState;
+  rep.crit('S4-06 start state: string made up, bit off bottom, simulator rules hold', ss.connected && ss.bitDepth < ss.holeDepth && ss.mode === 'idle' && !ss.busy && startInv.violations.length === 0,
+    `reset: bit ${res.resetState.bitDepth.toFixed(3)} m, hole ${res.resetState.holeDepth.toFixed(3)} m, manual floor ${res.resetState.floor.toFixed(3)} m; loaded with the string ${HOSE_SHORTER_BY_JOINTS} joints shorter: connected ${ss.connected}, bit ${ss.bitDepth.toFixed(3)} m, hole ${ss.holeDepth.toFixed(3)} m, block ${ss.q.toFixed(3)} m, manual floor ${ss.floor.toFixed(3)} m`,
+    startInv.violations.join(' | '));
+  rep.crit('S4-06 simulator rules (src/sim/checks.js tickRules) hold on every tick of the run', inv.ticks > 1 && inv.violations.length === 0,
+    `${inv.ticks} ticks checked, ${inv.violations.length} kinds of violation${inv.firstAt !== null ? `, first at tick ${inv.firstAt}` : ''}`, inv.violations.join(' | '));
   const [lo, hi, end] = res.blockTravel;
   rep.crit('S4-06 run reached the contract travel (9.35 to 39.8 m and back to 20 m)', res.idleReady && Math.abs(lo - 9.35) < 0.01 && Math.abs(hi - 39.8) < 0.01 && Math.abs(end - 20) < 0.01, `block ${lo.toFixed(3)} to ${hi.toFixed(3)} m, ended at ${end.toFixed(3)} m`);
   for (const [k, s] of Object.entries(res.hoses)) {
@@ -645,6 +699,23 @@ function boxesRun() {
   return { boxes: flat, arrays: arrays.map((c) => c.length), testSideCountNow: own };
 }
 
+/*
+ * Start-up checks that stage 7 rewrote to the new procedure and renamed (stage 7 contract S7-11:
+ * rewritten only to be at least as strict, each listed with its reason; see the README). Main's name
+ * on the left must appear on the branch under the name on the right. Every other check on main must
+ * appear on the branch under the same name.
+ */
+const STARTUP_REWRITES = {
+  // trip out now starts with circulate, flow check, slug and trip tank, and picks the first stand up
+  // from part way down; all of the old conditions are kept
+  'Trip-out procedure (latch, pull stand, slips, break out, rack back)':
+    'Trip-out procedure (circulate, flow check, slug, trip tank, mid-stand stand racked, then latch, pull, slips, break out, rack back)',
+  // from reset the bit is in open hole, so stand building runs from the 8-racked state inside casing
+  // (and a new check proves it is refused from reset); all of the old conditions are kept
+  'Stand building: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free':
+    'Stand building inside casing: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free',
+};
+
 function parseStartup(lines) {
   const out = [];
   for (const l of lines) {
@@ -666,7 +737,7 @@ function matchBoxes(A, B, tol = 0.01) {
     grid.get(k).push(i);
   }
   let unmatched = 0, worst = 0;
-  const examples = [];
+  const examples = [], unmatchedIdx = [];
   for (let i = 0; i < A.length / 6; i++) {
     const cx = cell(A[i * 6]), cz = cell(A[i * 6 + 2]);
     let hit = -1;
@@ -678,9 +749,66 @@ function matchBoxes(A, B, tol = 0.01) {
         if (d <= tol) { hit = j; worst = Math.max(worst, d); break; }
       }
     }
-    if (hit < 0) { unmatched++; if (examples.length < 3) examples.push(A.slice(i * 6, i * 6 + 6).map((v) => +v.toFixed(3)).join(',')); } else used[hit] = 1;
+    if (hit < 0) { unmatched++; unmatchedIdx.push(i); if (examples.length < 3) examples.push(A.slice(i * 6, i * 6 + 6).map((v) => +v.toFixed(3)).join(',')); } else used[hit] = 1;
   }
-  return { unmatched, extra: nb - used.reduce((s, v) => s + v, 0), worst, examples };
+  const extraIdx = [];
+  for (let j = 0; j < nb; j++) if (!used[j]) extraIdx.push(j);
+  return { unmatched, extra: extraIdx.length, worst, examples, unmatchedIdx, extraIdx };
+}
+
+/*
+ * Equipment stage 7 moved on purpose, for the S4-10 check that replaces the collectBoxes comparison
+ * with main. A box of main's that the branch no longer has, or a branch box main does not have, must
+ * belong to one of these: its owner (the names of its named ancestors, scripts/lib/box-owners.mjs)
+ * must match and the box must lie inside that rule's region. Regions are tight boxes in src/layout.js
+ * terms: the branch's from src/layout.js, main's from the values main's src/layout.js had (MAIN_LAYOUT),
+ * with a 0.1 to 0.2 m margin for tube radii. There is no region over the whole rig, so a cabin, tank or
+ * any other part shifted by even 0.5 m is not covered and fails the check.
+ */
+const MAIN_LAYOUT = {            // origin/main src/layout.js and src/rig, before stage 7
+  setbackXs: [-1.1, -0.7, -0.3, 0.3, 0.7, 1.1], setbackZs: [-2.0, -2.35],
+  boardZ: [-LAYOUT.mastHalfZ - 1.5, -1.75],     // racking board deck behind the rear face, fingers out to z -1.75
+  standpipeX: -2.1, standpipeZ: 2.15,
+  hoseInlet: [0.35, 5.0, 0.6],
+};
+function movedOnPurposeRules() {
+  const L = LAYOUT, M = MAIN_LAYOUT;
+  const STAND = L.pipeJointLength * L.standJoints;
+  const halfX = (y) => L.mastBaseHalfX + (L.mastTopHalfX - L.mastBaseHalfX) * ((y - L.mastBaseY) / (L.mastTopY - L.mastBaseY));
+  const bayH = (L.mastTopY - L.mastBaseY) / L.mastBays;
+  const supportY = L.mastBaseY + Math.floor((L.monkeyBoardY - L.mastBaseY) / bayH) * bayH;
+  const span = (v, m) => [Math.min(...v) - m, Math.max(...v) + m];
+  const R = (x, y, z) => ({ x, y, z });
+  const q = L.qReset;
+  const HEADER_Y = 1.2, GROUND_RUN_X = -5.5, GROUND_RUN_Z = 0.6;   // discharge ground run (src/rig/mudSystem.js)
+  const stands = (xs, zs) => R(span(xs, 0.15), [L.setbackY - 0.15, L.setbackY + STAND + 0.15], span(zs, 0.15));
+  const pads = (xs, zs) => R(span(xs.map(Math.abs).flatMap((x) => [x, -x]), 0.3), [L.floorY - 0.01, L.floorY + 0.06], span(zs, 0.3));
+  const column = (x, z, z2) => R([x - 0.55, x + 0.75], [HEADER_Y - 0.15, L.standpipeTopY + 0.6], [Math.min(z, z2) - 0.4, Math.max(z, z2) + 0.4]);
+  const clamps = (x, z, z2) => R([-L.mastBaseHalfX, x + 0.15], [L.floorY, L.standpipeTopY], [Math.min(z, z2) - 0.1, Math.max(z, z2) + 0.1]);
+  const groundRun = (x) => R([GROUND_RUN_X - 0.15, x + 0.15], [HEADER_Y - 0.15, HEADER_Y + 0.15], [GROUND_RUN_Z - 0.15, GROUND_RUN_Z + 0.15]);
+  const inlet = (h) => R([h[0] - 0.5, h[0] + 0.5], [q + h[1] - 0.5, q + h[1] + 0.5], [h[2] - 0.5, h[2] + 0.5]);
+  const mh = L.mousehole;
+  const mousehole = R([mh[0] - 0.3, mh[0] + 0.3], [L.floorY - 0.2, L.floorY + 0.7], [mh[2] - 0.3, mh[2] + 0.3]);
+  return [
+    { name: 'setback stands', owner: /^Rig\/FloorEquipment\/Setback$/, main: stands(M.setbackXs, M.setbackZs), branch: stands(L.setbackXs, L.setbackZs) },
+    { name: 'setback pads', owner: /^Rig\/FloorEquipment$/, main: pads(M.setbackXs, M.setbackZs), branch: pads(L.setbackXs, L.setbackZs) },
+    { name: 'racking board and fingerboard', owner: /^Rig\/Mast(\/RackingBoard)?$/,
+      main: R([-halfX(L.monkeyBoardY) - 0.1, halfX(L.monkeyBoardY) + 0.1], [supportY - 0.1, L.monkeyBoardY + 1.2], [M.boardZ[0] - 0.1, M.boardZ[1] + 0.1]),
+      branch: R([-Math.max(L.fingerRailX, halfX(supportY)) - 0.1, Math.max(L.fingerRailX, halfX(supportY)) + 0.1], [supportY - 0.1, L.monkeyBoardY + 1.2], [L.fingerboardFaceZ - 0.1, L.boardWalkZ[1] + 0.1]) },
+    // removed only: the branch has no bracing on this face below mastFrontOpenTopY
+    { name: 'mast V-door face bracing', owner: /^Rig\/Mast(\/MastBracing)?$/,
+      main: R([-L.mastBaseHalfX - 0.1, L.mastBaseHalfX + 0.1], [L.mastBaseY - 0.1, L.mastFrontOpenTopY + 0.1], [L.mastHalfZ - 0.1, L.mastHalfZ + 0.1]), branch: null },
+    { name: 'standpipe, manifold and gooseneck', owner: /^MudSystem(\/FlowIndicators)?$/, main: column(M.standpipeX, M.standpipeZ, GROUND_RUN_Z), branch: column(L.standpipeX, L.standpipeZ, GROUND_RUN_Z) },
+    { name: 'standpipe clamps', owner: /^MudSystem$/, main: clamps(M.standpipeX, M.standpipeZ, L.mastHalfZ - 0.1), branch: clamps(L.standpipeX, L.standpipeZ, L.standpipeZ) },
+    { name: 'discharge ground run to the standpipe', owner: /^MudSystem$/, main: groundRun(M.standpipeX), branch: groundRun(L.standpipeX) },
+    { name: 'rotary hose', owner: /^MudSystem\/RotaryHose$/, main: R([M.standpipeX - 0.5, M.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [M.hoseInlet[2] - 0.5, M.standpipeZ + 0.5]), branch: R([L.standpipeX - 0.5, L.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [L.standpipeZ - 0.5, L.hoseInlet[2] + 0.5]) },
+    { name: 'top drive hose inlet', owner: /^Rig\/HoistingAssembly\/TopDrive$/, main: inlet(M.hoseInlet), branch: inlet(L.hoseInlet) },
+    { name: 'mousehole collar (stand building)', owner: /^Rig\/Substructure$/, main: mousehole, branch: mousehole },
+  ];
+}
+function movedOnPurpose(rules, side, box, owner) {
+  const inside = (r) => r && box[0] >= r.x[0] && box[3] <= r.x[1] && box[1] >= r.y[0] && box[4] <= r.y[1] && box[2] >= r.z[0] && box[5] <= r.z[1];
+  return rules.find((r) => r.owner.test(owner) && inside(r[side]))?.name ?? null;
 }
 
 async function checkStartup(rep) {
@@ -692,13 +820,26 @@ async function checkStartup(rep) {
     const loadLine = await pg.page.evaluate(() => [...document.querySelectorAll('#ui .status-line')].map((e) => e.textContent).find((t) => /start-up checks/.test(t)));
     const startup = parseStartup(pg.consoleLines);
     const boxes = await pg.page.evaluate(boxesRun);
-    res[who] = { loadLine, startup, boxes };
+    const owned = await pg.page.evaluate(`(${ownedBoxes.toString()})()`);
+    res[who] = { loadLine, startup, boxes, owned };
     await pg.close();
   }
-  rep.data = { main: { ...res.main, boxes: { ...res.main.boxes, boxes: undefined, count: res.main.boxes.boxes.length / 6 } }, branch: { ...res.branch, boxes: { ...res.branch.boxes, boxes: undefined, count: res.branch.boxes.boxes.length / 6 } } };
+  rep.data = { main: { ...res.main, owned: undefined, boxes: { ...res.main.boxes, boxes: undefined, count: res.main.boxes.boxes.length / 6 } }, branch: { ...res.branch, owned: undefined, boxes: { ...res.branch.boxes, boxes: undefined, count: res.branch.boxes.boxes.length / 6 } } };
   const m = res.main.startup, b = res.branch.startup;
-  rep.crit('S4-10 start-up checks all pass in the built page', b.length > 0 && b.every((r) => r.pass) && b.length === m.length,
-    `${b.filter((r) => r.pass).length} of ${b.length} pass (main ${m.filter((r) => r.pass).length} of ${m.length}); "${res.branch.loadLine}"`, b.filter((r) => !r.pass).map((r) => r.text).join(' | '));
+  // Every check on the branch passes, and every check on main, matched by name (the text before the
+  // detail), is still on the branch. Checks added since main are allowed and printed by name.
+  const nameOf = (r) => r.text.split(' — ')[0];
+  const bNames = new Set(b.map(nameOf)), mNames = new Set(m.map(nameOf));
+  const missing = [...mNames].filter((n) => !bNames.has(STARTUP_REWRITES[n] ?? n));
+  const rewrittenTo = new Set([...mNames].map((n) => STARTUP_REWRITES[n]).filter(Boolean));
+  const added = [...bNames].filter((n) => !mNames.has(n) && !rewrittenTo.has(n));
+  const rewrites = [...mNames].filter((n) => STARTUP_REWRITES[n]).map((n) => ({ main: n, branch: STARTUP_REWRITES[n], onBranch: bNames.has(STARTUP_REWRITES[n]) }));
+  rep.data.startupNames = { missingFromBranch: missing, addedSinceMain: added, rewrites };
+  for (const w of rewrites) console.log(`INFO  start-up check rewritten under S7-11: "${w.main}" is now "${w.branch}" (${w.onBranch ? 'present' : 'MISSING'})`);
+  for (const n of added) console.log(`INFO  start-up check added since main: ${n}`);
+  rep.crit('S4-10 start-up checks all pass in the built page, and every check on main is still there', b.length > 0 && m.length > 0 && b.every((r) => r.pass) && missing.length === 0 && bNames.size === b.length,
+    `${b.filter((r) => r.pass).length} of ${b.length} pass (main ${m.filter((r) => r.pass).length} of ${m.length}); ${missing.length} of main's missing, ${rewrites.length} rewritten under S7-11, ${added.length} added since main; "${res.branch.loadLine}"`,
+    [...b.filter((r) => !r.pass).map((r) => `FAIL ${r.text}`), ...missing.map((n) => `missing: ${n}`), ...(bNames.size !== b.length ? ['two branch checks share a name'] : [])].join(' | '));
   const diffs = [];
   for (let i = 0; i < Math.max(m.length, b.length); i++) if (!m[i] || !b[i] || m[i].text !== b[i].text) diffs.push(`main: ${m[i]?.text ?? '-'}  branch: ${b[i]?.text ?? '-'}`);
   rep.crit('S4-10 detail text of every start-up check identical to main', diffs.length === 0 && m.length > 0, `${diffs.length} differ of ${m.length}`, diffs.slice(0, 3).join(' | '));
@@ -709,6 +850,37 @@ async function checkStartup(rep) {
   rep.crit('S4-10 collectBoxes over the obstacle roots gives the same boxes as main within 0.01 m', nm > 0 && nbx === nm && mm.unmatched === 0 && mm.extra === 0,
     `main ${nm} boxes (the contract's ${BASE.boxesOnMain} is the smoke scene, which has no Deadline beam), branch ${nbx}; ${mm.unmatched} of main's not matched, ${mm.extra} extra; worst match ${mm.worst.toFixed(4)} m; arrays seen main ${res.main.boxes.arrays.join('/')}, branch ${res.branch.boxes.arrays.join('/')}`,
     mm.examples.length ? `unmatched e.g. ${mm.examples.join(' ; ')}` : '');
+  // Replacement for the comparison above (superseded): every box that differs from main must belong
+  // to equipment stage 7 moved on purpose. The owner list must line up box for box with the array
+  // the start-up checks used, so the owners describe exactly the boxes compared.
+  const aligned = (who) => {
+    const A = res[who].boxes.boxes, O = res[who].owned;
+    if (O.boxes.length !== A.length || O.owners.length !== A.length / 6) return false;
+    for (let i = 0; i < A.length; i++) if (Math.abs(A[i] - O.boxes[i]) > 1e-9) return false;
+    return true;
+  };
+  const rules = movedOnPurposeRules();
+  const tally = {}, stray = [];
+  const sort = (side, idx, flat, owners) => {
+    for (const i of idx) {
+      const bx = flat.slice(i * 6, i * 6 + 6), owner = owners[i];
+      const rule = movedOnPurpose(rules, side, bx, owner);
+      const key = `${side === 'main' ? 'unmatched' : 'extra'} | ${rule ?? 'NOT MOVED ON PURPOSE'} | ${owner}`;
+      tally[key] = (tally[key] || 0) + 1;
+      if (!rule && stray.length < 8) stray.push(`${side === 'main' ? 'main' : 'branch'} ${owner} ${bx.map((v) => v.toFixed(2)).join(',')}`);
+    }
+  };
+  const alignedBoth = aligned('main') && aligned('branch');
+  if (alignedBoth) {
+    sort('main', mm.unmatchedIdx, res.main.boxes.boxes, res.main.owned.owners);
+    sort('branch', mm.extraIdx, res.branch.boxes.boxes, res.branch.owned.owners);
+  }
+  rep.data.movedBoxes = tally;
+  for (const [k, n] of Object.entries(tally).sort()) console.log(`INFO  ${String(n).padStart(4)}  ${k}`);
+  const strayCount = Object.entries(tally).filter(([k]) => k.includes('NOT MOVED ON PURPOSE')).reduce((t, [, n]) => t + n, 0);
+  rep.crit('S4-10 every box that differs from main belongs to equipment stage 7 moved on purpose', nm > 0 && nbx > 0 && alignedBoth && strayCount === 0,
+    `${mm.unmatched} unmatched and ${mm.extra} extra boxes; ${strayCount} outside the moved equipment; owners line up with the start-up check boxes on both builds ${alignedBoth}`,
+    stray.join(' | '));
   reportErrors(rep, 'startup', pages);
 }
 
@@ -963,7 +1135,10 @@ for (const name of list) {
   } finally {
     await cleanup();
   }
-  for (const it of rep.items) if (SUPERSEDED.some((re) => re.test(it.id))) { it.superseded = SUPERSEDED_WHY; }
+  for (const it of rep.items) {
+    const re = SUPERSEDED.find((x) => x.test(it.id));
+    if (re) it.superseded = SUPERSEDED_BY_OWNER[String(re)] ?? SUPERSEDED_WHY;
+  }
   const file = rep.save();
   const counted = rep.items.filter((r) => !r.superseded);
   const fails = counted.filter((r) => !r.pass);
