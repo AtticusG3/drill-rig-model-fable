@@ -135,7 +135,7 @@ function mastMembers() {
 }
 function boardParts() {
   const B = fingerboardGeometry();
-  const fingers = B.fingers.map(([a, b]) => seg(V(...a), V(...b), B.fingerR));
+  const fingers = [...B.fingers, ...B.latches].map(([a, b]) => box(a, b));   // box-section fingers and their latches
   const board = B.beams.map(([a, b, r]) => seg(V(...a), V(...b), r));
   for (const bx of B.boxes) board.push(box(bx[0], bx[1]));
   return { fingers, board };

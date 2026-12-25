@@ -184,6 +184,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Live: links start tilting to the fingerboard 4 m below the latch height, and swing a stand top at 3 rad/s | Live | Model values (the feed has no link tilt) |
 | Each tick at most 1/30 s of simulated time | Time factor | Model value |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
+| Fingerboard steelwork: finger box section 0.08 m by 0.12 m, backbone, girders, knee braces, latches and walkway grating bar sizes | Layout | Assumption, chosen to read like a typical board (`src/layout.js`, fingerboard steelwork block) |
 
 ## 5. Controls
 

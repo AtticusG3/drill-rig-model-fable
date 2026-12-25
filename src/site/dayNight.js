@@ -66,7 +66,12 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
   }
   for (const y of [12.5, 20, 28, 36, 44]) {
     const half = THREE.MathUtils.lerp(L.mastBaseHalfX, L.mastTopHalfX, (y - L.mastBaseY) / (L.mastTopY - L.mastBaseY));
-    for (const sx of [-1, 1]) group.add(box(0.14, 0.5, 0.14, MATERIALS.lightFixture, sx * (half + 0.12), y, L.mastHalfZ + 0.12));
+    // lamp on the outer side of each V-door leg: a clamp plate on the leg, a short arm and the lamp head
+    for (const sx of [-1, 1]) {
+      group.add(box(0.14, 0.5, 0.14, MATERIALS.lightFixture, sx * (half + 0.43), y, L.mastHalfZ));
+      group.add(box(0.26, 0.08, 0.08, MATERIALS.bopDark, sx * (half + 0.24), y, L.mastHalfZ));
+      group.add(box(0.03, 0.34, 0.26, MATERIALS.bopDark, sx * (half + 0.125), y, L.mastHalfZ));
+    }
   }
   const beaconMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x7a1010, emissive: 0xff2010, emissiveIntensity: 0, roughness: 0.4 }));
   group.add(sphere(0.2, beaconMat, 0, L.mastTopY + 2.75, 0));

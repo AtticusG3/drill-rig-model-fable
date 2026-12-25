@@ -68,11 +68,22 @@ export const LAYOUT = Object.freeze({
   fingerPitchZ: 0.4,      // finger spacing; a finger either side of every row
   fingerTipX: 0.62,       // finger tips each side of the centre lane
   fingerRailX: 2.4,       // outer ends of the fingers and the side rails of the board
-  fingerR: 0.03,          // finger tube radius
   fingerboardFaceZ: 2.5,  // mast face the fingerboard hangs from (the V-door face, mastHalfZ toward the catwalk)
   fingerExitX: 0.45,      // derrickman pulls a stand top out of its finger row to here before swinging it to the elevator
   boardWalkZ: [3.6, 4.5], // derrickman's walkway across the front of the fingerboard (z range, nearest the well first)
   derrickmanPos: [0, 35.0, 3.95],   // where the derrickman stands on the walkway, at the end of the lane
+  // Fingerboard steelwork sizes (stage 7 looks). Assumed values chosen to read like a typical board;
+  // not taken from a published rig. All boxes are measured by scripts/stage7-clearance.mjs.
+  fingerW: 0.08,          // finger box section width (z), assumed
+  fingerD: 0.12,          // finger box section depth (y), assumed
+  fingerTipLen: 0.25,     // safety yellow tip at the lane end of each finger, assumed
+  fingerLatch: [0.1, 0.04, 0.07],   // latch on top of the finger beside each stand (x, y, z), assumed
+  boardBackboneW: 0.16,   // backbone beam along the outer end of each bank of fingers, assumed
+  boardGirder: [0.16, 0.3],         // girders under the deck from the mast legs out to the walkway (width, depth), assumed
+  boardKneeBraceR: 0.05,  // knee brace radius, leg node to the girder, assumed
+  gratingPitch: 0.08,     // walkway bearing bar pitch along x, assumed
+  gratingBar: [0.018, 0.035],       // bearing bar width and depth, assumed
+  gratingCrossPitch: 0.12,          // cross bar pitch along z, assumed
 
   // Drawworks (-X side on drill floor)
   drawworksPos: [-4.8, 8.0, -0.9],
