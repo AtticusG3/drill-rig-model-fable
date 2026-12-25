@@ -11,8 +11,13 @@ import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { fingerboardGeometry, standpipeClamps } from '../src/structure.js';
+import { hoseSag } from '../src/hoseSag.js';
 
 const LIMIT = 0.03;
+// Clear centre lane between the tool-joint surfaces of racked stands either side of well centre (m,
+// contract S7-08). The handled stand, elevator and derrickman work along x = 0 from well centre to
+// the derrickman's position, so the lane is measured from x = 0 on each side.
+const LANE = 1.3;
 const t0 = Date.now();
 const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -163,11 +168,11 @@ const HOSE_A = V(L.standpipeX + L.standpipeGooseneck[0], L.standpipeTopY + L.sta
 function hoseSegs(q) {
   const b = V(L.hoseInlet[0], q + L.hoseInlet[1], L.hoseInlet[2]);
   const a = HOSE_A;
-  const sag = Math.max(2.0, (26 - a.distanceTo(b)) * 0.45);   // geometry.js Hose sag rule, rotary hose length 26, min sag 2
+  const { v1, v2 } = hoseSag(a, b, L.rotaryHoseLength, L.rotaryHoseMinSag);   // the view's sag rule (src/hoseSag.js)
   hoseCurve.v0.copy(a); hoseCurve.v3.copy(b);
-  hoseCurve.v1.set(a.x + (b.x - a.x) * 0.15, a.y - sag, a.z + (b.z - a.z) * 0.15);
-  hoseCurve.v2.set(b.x - (b.x - a.x) * 0.15, b.y - sag, b.z - (b.z - a.z) * 0.15);
-  const pts = hoseCurve.getPoints(32);
+  hoseCurve.v1.set(...v1);
+  hoseCurve.v2.set(...v2);
+  const pts = hoseCurve.getPoints(48);
   const out = [];
   for (let i = 0; i < pts.length - 1; i++) out.push(seg(pts[i], pts[i + 1], 0.1));
   return out;
@@ -211,7 +216,7 @@ const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
 /* ---------------- measurement ---------------- */
 const MOVERS = ['handled pipe', 'links', 'elevator', 'top drive'];
 const OBST = ['racked stands', 'fingerboard', 'racking board', 'mast legs', 'mast bracing', 'guide rails', 'standpipe', 'rotary hose', 'catwalk trough', 'iron roughneck', 'derrickman', 'mousehole scabbard and collar', 'joint in the mousehole'];
-function makeRec(name) { return { name, pairs: {}, ticks: 0, fails: [] }; }
+function makeRec(name) { return { name, pairs: {}, ticks: 0, fails: [], lane: Infinity, laneTicks: 0, laneFails: [] }; }
 function note(rec, mover, obst, d, label, q) {
   const k = `${mover} | ${obst}`;
   const p = rec.pairs[k];
@@ -225,6 +230,24 @@ function measure(rec, s, label) {
     if (!s.setback[i] || (s.stand && s.stand.slot === i)) continue;
     const p = slotPos(i);
     racked.push(seg(V(p.x, L.setbackY, p.z), V(p.x, L.setbackY + STAND, p.z), TJ));
+  }
+  // clear lane, measured on the racked stands this tick: twice the smallest surface distance of a
+  // racked stand from x = 0 (a stand across x = 0 leaves no lane), for stands between well centre and
+  // the derrickman's position in z
+  const laneZ = [Math.min(0, L.derrickmanPos[2]), Math.max(0, L.derrickmanPos[2])];
+  let half = Infinity;
+  for (const r of racked) {
+    const z0 = Math.min(r.a.z, r.b.z) - r.r, z1 = Math.max(r.a.z, r.b.z) + r.r;
+    if (z1 < laneZ[0] || z0 > laneZ[1]) continue;
+    const x0 = Math.min(r.a.x, r.b.x), x1 = Math.max(r.a.x, r.b.x);
+    const gap = x0 <= 0 && x1 >= 0 ? 0 : Math.min(Math.abs(x0), Math.abs(x1));
+    half = Math.min(half, Math.max(0, gap - r.r));
+  }
+  if (half < Infinity) {
+    rec.laneTicks++;
+    const lane = 2 * half;
+    if (lane < rec.lane) rec.lane = lane;
+    if (lane < LANE - 1e-9 && rec.laneFails.length < 20) rec.laneFails.push(`clear lane ${fmt(lane)} m < ${LANE} m between racked stands at q ${fmt(s.q, 2)} "${label}"`);
   }
   const inMouse = s.build && s.build.attach === 'mousehole' ? s.build : null;
   const mouseJoint = inMouse ? [seg(V(mhx, mhy + L.mouseholeCollarTop, mhz), inMouse.top.clone(), TJ)] : [];
@@ -341,15 +364,18 @@ const needPairs = ['handled pipe | racked stands', 'handled pipe | fingerboard',
 for (const rec of recs) {
   const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
   const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
-  const ok = rec.ticks > 100 && rec.fails.length === 0 && missing.length === 0;
+  if (rec.laneTicks === 0) missing.push('clear lane (no racked stand measured)');
+  const ok = rec.ticks > 100 && rec.fails.length === 0 && rec.laneFails.length === 0 && missing.length === 0;
   if (!ok) failed++;
   lines.push(`${ok ? 'PASS' : 'FAIL'}  S7-08 ${rec.name}: ${rec.ticks} ticks, closest ${entries.length ? `${fmt(entries[0][1].d)} m ${entries[0][0]} ("${entries[0][1].label}")` : 'nothing measured'}`);
+  lines.push(`      clear lane between racked stands: narrowest ${fmt(rec.lane)} m over ${rec.laneTicks} ticks (at least ${LANE} m)`);
   if (rec.state) lines.push(`      setback ${rec.state.setback.filter(Boolean).length}/${SLOTS}, racked ${rec.state.standsRacked}, built ${rec.state.standsBuilt}, connections ${rec.state.connections}`);
   for (const f of rec.fails.slice(0, 6)) lines.push(`      below ${LIMIT}: ${f}`);
+  for (const f of rec.laneFails.slice(0, 3)) lines.push(`      ${f}`);
   if (missing.length) lines.push(`      pairs never measured: ${missing.join(', ')}`);
   for (const [k, v] of entries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
 }
 console.log(lines.join('\n'));
 console.log(`\n${recs.length - failed}/${recs.length} clearance runs passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
+if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
 process.exit(failed ? 1 : 0);

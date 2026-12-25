@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MATERIALS } from './materials.js';
 import { markShared } from './merge.js';
+import { hoseSag } from './hoseSag.js';
 
 /* ------------------------------------------------------------------ */
 /*  Shared unit geometries                                            */
@@ -574,14 +575,14 @@ export class Hose {
     if (!this._dirty && a.distanceToSquared(this.a) < 1e-8 && b.distanceToSquared(this.b) < 1e-8) return;
     this.a.copy(a);
     this.b.copy(b);
-    const dist = a.distanceTo(b);
-    const sag = Math.max(this.minSag, (this.hoseLength - dist) * 0.45);
+    // sag rule shared with the clearance check (src/hoseSag.js)
+    const { v1, v2 } = hoseSag(a, b, this.hoseLength, this.minSag);
     const c = this.curve;
     c.v0.copy(a);
     c.v3.copy(b);
     // leave the goosenecks heading up/outward then hang down
-    c.v1.set(a.x + (b.x - a.x) * 0.15, a.y - sag, a.z + (b.z - a.z) * 0.15);
-    c.v2.set(b.x - (b.x - a.x) * 0.15, b.y - sag, b.z - (b.z - a.z) * 0.15);
+    c.v1.set(v1[0], v1[1], v1[2]);
+    c.v2.set(v2[0], v2[1], v2[2]);
     this._writeTube();
     this._dirty = false;
   }

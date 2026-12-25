@@ -441,6 +441,18 @@ otherwise, and each was shown to fail with its fault put back:
   hose boxes, and the position of every stand body and tool joint (0.01 m), finger, board beam,
   clamp, the standpipe and the hose outlet. Main's unchanged mast ring members (rear face at y 34 and
   36, V-door face at y 40) no longer count as moved, so their loss fails. The old criterion is kept.
+- *Pill tank over several trips* (`scripts/stage7-tank-check.mjs`, new): three trip out and trip in
+  cycles without a reset, a trip out stopped part way through the slug and restarted, and a restart
+  from a state saved part way through the slug. The pill tank must stay between 0 and 3.0 m³ on every
+  tick and every slug must take 3.0 m³ within 5%. It failed before the slug was mixed again
+  (the pill tank reached -6.0 m³ in three cycles).
+- *S7-08 measured clearance* (`scripts/stage7-clearance.mjs`): the rotary hose now uses the view's
+  sag rule from `src/hoseSag.js` and its length and least sag from `src/layout.js`, with 48 points as
+  the view draws it, instead of a copy with 26 m and 2.0 m typed in and 32 points. Every run also
+  measures, on every tick, the clear lane between the tool-joint surfaces of the racked stands either
+  side of x = 0 and fails below 1.3 m. Before, a racked stand moved into the centre lane (inner slot
+  at x 0.25 or -0.25) passed all 7 runs; only the static slot rule in `npm run check` caught it. Now
+  5 of the 7 runs fail. Nothing in the old measurement was removed.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON

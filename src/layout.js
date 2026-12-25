@@ -100,8 +100,8 @@ export const LAYOUT = Object.freeze({
   standpipeGooseneck: [0.45, 0.35, 0.25],   // gooseneck outlet from the standpipe top, turned toward well centre
   standpipeClampStep: 4.0,                   // clamps from the standpipe to the drawworks face every 4 m
   hoseInlet: [-0.45, 5.0, -0.3],             // gooseneck on the top drive, local to the quill datum
-  rotaryHoseLength: 26,                      // drawn rotary hose length; the sag rule is in geometry.js Hose
-  rotaryHoseMinSag: 2.0,
+  rotaryHoseLength: 26,                      // m, drawn rotary hose length, assumption; the sag rule is in src/hoseSag.js
+  rotaryHoseMinSag: 2.0,                     // m, least sag of the drawn rotary hose, model value
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,
