@@ -234,6 +234,7 @@ export const LAYOUT = Object.freeze({
     flowCheck: { name: 'Flow check', screen: 10, real: 900 },                      // 15 min (AER D036 11.3.1 minimum 10 min)
     slug: { name: 'Pumping the slug', screen: 12, real: 900 },                     // ramp and hold, assumption
     slugSettle: { name: 'Waiting for the slug to settle', screen: 5, real: 300 },
+    mixSlug: { name: 'Mixing a slug in the pill tank', screen: 5, real: 1800 },      // 30 min to weight up 3 m3 in the pill tank, assumption
     lineUpTripTank: { name: 'Lining up the trip tank', screen: 2, real: 60 },
     tripTankDump: { name: 'Dumping the trip tank to the active system', screen: 3, real: 180 },   // about 1 m3/min transfer pump, assumption
     tripTankFill: { name: 'Filling the trip tank from the active system', screen: 3, real: 180 },  // about 1 m3/min transfer pump, assumption

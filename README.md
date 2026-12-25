@@ -105,7 +105,10 @@ falls by the dry steel volume of each stand. Before a pull would take the trip t
 is refilled from the active system, and before a stand run or the slug settling would take it above
 7 m³ it is dumped to the active system, each to 4 m³ as its own step with the string still (levels
 and the 3 min transfer are assumptions in `src/layout.js`), so repeated trips without a reset stay
-inside the 8 m³ tank. The model has 16 setback slots and does not count
+inside the 8 m³ tank. Each trip out pumps one 3.0 m³ slug from the pill tank. When the pill tank
+holds less than one slug (a second trip out without a reset, or a trip stopped part way through the
+slug), a new slug is mixed back to 3.0 m³ as its own step with the string still, before the pumps
+come up for the circulation. The model has 16 setback slots and does not count
 stands off screen, so a trip halts when the setback is full and says it shows only part of the trip.
 A trip out stopped and resumed with nothing in between carries on from the next stand. If anything
 else changes the string, connection or fluids in between (Live, Drilling, Trip in, Build stands from a
@@ -150,6 +153,7 @@ with an empty elevator).
 | Circulate 20 min real; flow check 15 min real | Trip out | One bottoms up or more (AER Directive 036 11.3); flow check minimum 10 min (AER 11.3.1) |
 | Slug 3.0 m³ at 1.44 sg in 1.20 sg mud: settling rise 0.600 m³ | Trip tank | Assumption; formula from IWCF well control calculations |
 | Trip tank 8 m³, 4.0 m³ at reset; pill tank 3.0 m³ | Tanks | Assumption |
+| Mix a new slug in the pill tank, back to 3.0 m³, when it holds less than one slug: 30 min real (5 s on screen) | Trip out | Assumption |
 | Trip tank dumped above 7 m³ and refilled below 1 m³, each to 4 m³ in 3 min real (3 s on screen) | Trip tank | Assumption |
 | 5 in 19.5 lb/ft pipe: 0.105 m³ dry and 0.375 m³ closed end per 28.5 m stand | Trip tank | IWCF metal displacement table with tool joints (dry); closed end with tool joints from a pipe data sheet. Tool joint allowance is an assumption |
 | Real trip speeds 0.30 m/s open hole, 0.60 m/s cased, 1.0 m/s empty elevator; on screen x4, x4, x3 | Speeds | Assumption; no published limit found |

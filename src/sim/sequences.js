@@ -336,6 +336,16 @@ function* tripTankTransfer(s, rise) {
 }
 /** Trip tank change of one stand: steel displacement per metre times a stand. */
 const standVolume = (perMetre) => perMetre * STAND;
+/**
+ * Mix a new slug in the pill tank when it holds less than one slug (a trip out after an earlier one
+ * without a reset, or after a trip stopped part way through the slug). Its own step before the pumps
+ * come up, so nothing new appears between the trip out steps of the contract order. The string does
+ * not move and the flow is unchanged. The pill tank is brought back to its reset level.
+ */
+function* mixSlug(s) {
+  if (s.pillTankVolume >= L.slugVolume - 1e-9) return;
+  yield tween('mixSlug', ACT.mixSlug.screen, { pillTankVolume: L.pillTankReset }, { end: (st) => { st.pillTankVolume = L.pillTankReset; } });
+}
 /** Slug settling rise of the trip tank (m3). */
 const SETTLE_RISE = L.slugVolume * (L.slugDensity / L.mudDensity - 1);
 
@@ -670,6 +680,7 @@ function* tripOutPreparation(s) {
   // bring the trip tank to a level that takes the settling rise and the first pull before it is lined up
   if (s.tripTankVolume + SETTLE_RISE > L.tripTankHighLevel + 1e-9) yield* tripTankTransfer(s, SETTLE_RISE);
   else yield* tripTankTransfer(s, -standVolume(L.drillDisplacementDry));
+  yield* mixSlug(s);
   yield* pumpsUp(s);
   if (midStand) yield move('pickUpMidStand', Q_MID_STAND, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
   else if (Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
@@ -681,8 +692,9 @@ function* tripOutPreparation(s) {
   const slugRate = L.slugVolume / (ACT.pumpsUp.screen / 2 + ACT.slug.screen);    // m3 per on-screen second at full flow
   yield* rampAndHold(s, 'pumpSlug', FLOW, ACT.slug.screen, {
     begin: (st) => { pill0 = st.pillTankVolume; },
-    during: (st, dt) => { st.pillTankVolume -= slugRate * (st.flow / FLOW) * dt; },
-    holdUpdate: (st, k, dt) => { st.pillTankVolume -= slugRate * dt; },
+    // never below what is left once the whole slug is out, whatever the tick size
+    during: (st, dt) => { st.pillTankVolume = Math.max(pill0 - L.slugVolume, st.pillTankVolume - slugRate * (st.flow / FLOW) * dt); },
+    holdUpdate: (st, k, dt) => { st.pillTankVolume = Math.max(pill0 - L.slugVolume, st.pillTankVolume - slugRate * dt); },
     end: (st) => { st.pillTankVolume = pill0 - L.slugVolume; st.slugInPipe = L.slugVolume; },
   });
   yield* pumpsOffAndBleed(s);

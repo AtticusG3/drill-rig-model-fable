@@ -86,6 +86,7 @@ export const STEP_LABELS = {
   pumpSlug: T('Pump the slug from the pill tank and displace it into the pipe', 'slug', (s, b) => s.flow > 0 && s.connected && !!b && s.pillTankVolume < b.pillTankVolume, {
     endRun: (s, b) => near(b.pillTankVolume - s.pillTankVolume, L.slugVolume, 0.05 * L.slugVolume) && s.slugInPipe === L.slugVolume,
   }),
+  mixSlug: T('Mix a new slug in the pill tank, string still', 'mixSlug', (s) => near(s.pillTankVolume, L.pillTankReset, 1e-9) && s.pillTankVolume >= L.slugVolume - 1e-9),
   lineUpTripTank: T('Line up the trip tank on the well', 'lineUpTripTank', (s) => s.tripTankLinedUp === true),
   lineOffTripTank: T('Line the well back to the active system', 'lineUpTripTank', (s) => s.tripTankLinedUp === false),
   tripTankDump: T('Dump the trip tank to the active system, string still', 'tripTankDump', (s) => near(s.tripTankVolume, L.tripTankWorkingLevel, 0.001) && s.flow === 0),
