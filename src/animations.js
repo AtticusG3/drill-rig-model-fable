@@ -12,8 +12,8 @@ const DOWN = new THREE.Vector3(0, -1, 0);
  * headless. Mode changes requested while an operation runs are deferred to the next safe point
  * (string made up, or string in the slips with an empty elevator), never mid-lift.
  *
- * State the panel reads (all on `animator.state`): activity and timeFactor (current activity and its
- * time factor), bitDepth, holeDepth, flow (L/min), spp (kPa), tripTankVolume, pillTankVolume (m3),
+ * State the panel reads (all on `animator.state`): activity, timeFactor (factor of the running step
+ * before the sim speed setting) and timeBasis ('real', 'speed' or 'time'), bitDepth, holeDepth, flow (L/min), spp (kPa), tripTankVolume, pillTankVolume (m3),
  * tripTankLinedUp, and halt. A refused mode leaves its reason in `animator.refusal`.
  */
 export class RigAnimator extends ModeController {
