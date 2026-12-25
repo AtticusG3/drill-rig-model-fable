@@ -254,8 +254,11 @@ export class ModeController {
       const want = s.manualRotation && s.connected && s.slips === 0 ? s.rpmSet : 0;
       // moving or rotating a made-up string by hand changes it: no prepared trip carries over
       if (s.connected && (d !== 0 || want > 0 || s.rpm > 0)) clearTripState(s);
-      s.rpm += Math.sign(want - s.rpm) * Math.min(Math.abs(want - s.rpm), 80 * dt);
-      if (s.rpm < 0.5 && !s.manualRotation) s.rpm = 0;
+      // manual start and stop run at the real rate: the set-point in the table's real rotation time
+      // (Idle is shown in real time, so the ramp must be real too)
+      const rate = Math.max(s.rpmSet, 1) / L.activities.rotation.real;
+      s.rpm += Math.sign(want - s.rpm) * Math.min(Math.abs(want - s.rpm), rate * dt);
+      if (s.rpm < 1e-6 && !s.manualRotation) s.rpm = 0;
     }
     tickRotation(s, dt);
     deriveState(s);

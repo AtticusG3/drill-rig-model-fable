@@ -177,7 +177,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m) |
 | *RPM set-point* | 0–200 rpm used when drilling or rotating manually |
 | *Sim speed* / *Pause* | 0.25×–4× on top of each step's own speed-up, for the built-in procedures; freeze. The hint under the slider says so in plain words. Idle manual control and Live always run in real time |
-| *Start/Stop rotation* | Idle only; refused when the string is in the slips or broken out |
+| *Start/Stop rotation* | Idle only; refused when the string is in the slips or broken out. Rotation starts and stops over the real 10 s in the layout table's rotation row, because Idle is shown in real time |
 | *Build stands* | Runs Pipe Handling; refused while rotating manually |
 | *Time of day* / *Day / night cycle* | Set the clock by hand, or let 24 h run in 10 minutes |
 | *Live Telemetry* → address + *Connect* | Connects to a WebSocket feed and switches to Live telemetry mode |

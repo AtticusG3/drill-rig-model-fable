@@ -164,6 +164,41 @@ for (const fps of FPS) {
     `peak ${fmt(maxSpeed, 3)} m/s on the wall clock, manual speed ${want} m/s, shown factor ${rig.shownFactor}`);
 }
 
+// Idle manual rotation start and stop: real time, so the ramp takes the real rotation time in the
+// layout table on the wall clock (the panel says real time there), whatever the sim speed setting
+const ROTATION_REAL = 10;                                       // s real to start or stop rotation (held in the test)
+for (const fps of FPS) {
+  const rig = makeRig();
+  rig.simSpeed = 4;
+  rig.setMode('idle');
+  let guard = 0;
+  while (rig.busy && guard++ < 1e5) rig.frame(1 / fps);
+  const s = rig.state;
+  const set = s.rpmSet;
+  /** Wall-clock seconds from the first frame the RPM moves until it reaches `target`. */
+  const ramp = (target) => {
+    let wall = 0;
+    let moving = false;
+    let real = true;
+    for (let i = 0; i < fps * 60 && Math.abs(s.rpm - target) > 1e-6; i++) {
+      const r0 = s.rpm;
+      rig.frame(1 / fps);
+      if (s.rpm !== r0) moving = true;
+      if (moving) wall += 1 / fps;
+      if (rig.shownFactor !== 1 || s.activity !== 'idle') real = false;
+    }
+    return { wall, real, reached: Math.abs(s.rpm - target) <= 1e-6 };
+  };
+  s.manualRotation = true;            // the panel's Start rotation (string made up, slips out)
+  const up = ramp(set);
+  for (let i = 0; i < fps * 2; i++) rig.frame(1 / fps);
+  s.manualRotation = false;           // Stop rotation
+  const down = ramp(0);
+  const ok = (r) => r.reached && r.real && Math.abs(r.wall - ROTATION_REAL) <= TOL * ROTATION_REAL;
+  rep.check('S7-10', `Idle manual rotation at ${fps} fps, sim speed 4: start and stop each take the real ${ROTATION_REAL} s on the wall clock within 5%, shown factor 1`,
+    ok(up) && ok(down), `0 to ${set} rpm in ${fmt(up.wall, 2)} s, ${set} to 0 rpm in ${fmt(down.wall, 2)} s; real time shown throughout: ${up.real && down.real}`);
+}
+
 // Live: one feed read per frame, real time whatever the sim speed setting
 for (const fps of FPS) {
   const feed = new RigFeed({ program: 'drilling', seed: 7 });
