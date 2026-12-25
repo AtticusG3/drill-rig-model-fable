@@ -20,8 +20,6 @@ export class RigAnimator extends ModeController {
   constructor(rig) {
     super();
     this.rig = rig;
-    this.simSpeed = 1;
-    this.paused = false;
     this.lastQ = this.state.q;
     this.applyView(0);
   }
@@ -85,15 +83,8 @@ export class RigAnimator extends ModeController {
 
   /* -------------------------- per frame -------------------------- */
   update(rawDt) {
-    if (this.mode === 'live' && this.live && !this.seq.active) {
-      // live feed runs in real time, independent of the sim-speed slider
-      const dtl = this.paused ? 0 : Math.min(rawDt, 1);
-      super.update(dtl, performance.now());
-      this.applyView(dtl);
-      return;
-    }
-    const dt = this.paused ? 0 : Math.min(rawDt, 0.1) * this.simSpeed;
-    super.update(dt);
+    // pause, sim speed and ticks are applied in the shared controller route the checks also drive
+    const dt = this.frame(rawDt, performance.now());
     this.applyView(dt);
   }
 

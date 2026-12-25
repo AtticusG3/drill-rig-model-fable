@@ -177,6 +177,7 @@ export const LAYOUT = Object.freeze({
   tripSpeedCased: 0.60,           // m/s pulling or running with the bit inside casing
   emptyElevatorSpeed: 1.0,        // m/s, empty elevator
   tripAccel: 0.3,                 // m/s2 real; on screen it is multiplied by the factor squared
+  maxSimTick: 1 / 30,             // s of simulated time: each rendered frame is split into ticks no longer than this
   realRop: 20,                    // m/h real rate of penetration, assumption (on screen it is rop above)
 
   /*

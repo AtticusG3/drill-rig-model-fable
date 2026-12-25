@@ -107,14 +107,25 @@ function moveProfile(q0, goal, vmax, a) {
   let v = 0;
   let n = 0;
   let reached = false;
+  const path = [q0];
   while (Math.abs(goal - q) >= 1e-9 && n < 1e6) {
     const d = goal - q;
     v = Math.min(vmax, v + a * TICK, Math.sqrt(2 * a * Math.abs(d)));
     if (v >= vmax - 1e-9) reached = true;
     q += Math.sign(d) * Math.min(Math.abs(d), v * TICK);
+    path.push(q);
     n++;
   }
-  return { ticks: n, reached };
+  return { ticks: n, reached, path };
+}
+
+/** Position on a profile sampled every TICK at time t (s), held at the last sample after the end. */
+function profileAt(path, t) {
+  const x = t / TICK;
+  const i = Math.floor(x + 1e-9);
+  if (i >= path.length - 1) return path[path.length - 1];
+  const f = Math.max(0, x - i);
+  return path[i] + (path[i + 1] - path[i]) * f;
 }
 
 /**
@@ -125,13 +136,15 @@ function moveProfile(q0, goal, vmax, a) {
  * Kind of step (contract S7-10): a move whose limit is its activity's speed limit (stringLimit or
  * emptyLimit) and whose travel is long enough to reach that limit is a moving step, shown at the row's
  * fixed factor. Any other move is a timed step: its real duration comes from the table by label key,
- * and its on-screen time is worked out here at begin.
+ * and its on-screen time is worked out here at begin. A timed move follows the profile worked out at
+ * begin by time, so it lasts that on-screen time whatever the tick size.
  */
 function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePoint = false } = {}) {
   let goal = 0;
   let q0 = 0;
   let v = 0;
   let t = 0;
+  let path = null;
   const e = S[key];
   return {
     key,
@@ -152,17 +165,23 @@ function move(key, target, vmax, { accel, minDur = 0, during, begin, end, safePo
       const p = moveProfile(s.q, goal, vmax(s, dir), accel ?? accelFor(e.activity));
       this.moving = !!vmax.rowLimit && p.reached;
       this.screen = Math.max(p.ticks, Math.ceil(minDur / TICK - 1e-6)) * TICK;
+      path = this.moving ? null : p.path;
     },
     update(s, k, dt) {
       t += dt;
-      const d = goal - s.q;
-      const dir = Math.sign(d);
-      const a = accel ?? accelFor(e.activity);
-      v = Math.min(vmax(s, dir), v + a * dt, Math.sqrt(2 * a * Math.abs(d)));
-      s.q += dir * Math.min(Math.abs(d), v * dt);
+      if (path) {
+        s.q = profileAt(path, t);
+      } else {
+        const d = goal - s.q;
+        const dir = Math.sign(d);
+        const a = accel ?? accelFor(e.activity);
+        v = Math.min(vmax(s, dir), v + a * dt, Math.sqrt(2 * a * Math.abs(d)));
+        s.q += dir * Math.min(Math.abs(d), v * dt);
+      }
       if (during) during(s, q0 === goal ? 1 : clamp01((s.q - q0) / (goal - q0)));
     },
     done(s) {
+      if (path) return t >= this.screen - 1e-9 && Math.abs(goal - s.q) < 1e-9;
       return Math.abs(goal - s.q) < 1e-9 && t >= minDur - 1e-9;
     },
     end(s) {

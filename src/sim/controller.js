@@ -17,6 +17,8 @@ export const MODES = [
 ];
 export const modeName = (id) => MODES.find((m) => m.id === id)?.name ?? id;
 
+const MAX_TICK = L.maxSimTick;
+
 const PROGRAMS = {
   idle: idleProgram,
   drilling: drillingProgram,
@@ -56,6 +58,9 @@ export class ModeController {
     this.hoistTarget = this.state.q;
     this.live = null;            // LiveDriver, when telemetry is available
     this.onStatus = () => {};
+    this.onTick = null;
+    this.simSpeed = 1;           // panel sim speed setting
+    this.paused = false;
     this.state.label = 'Idle';
     this.state.activity = 'idle';
   }
@@ -185,6 +190,30 @@ export class ModeController {
     this.mode = 'idle';
     this.pending = null;
     this.hoistTarget = s.q;
+  }
+
+  /**
+   * One rendered frame of `rawDt` seconds of wall time: the route the panel and the checks share.
+   * Applies pause and the sim speed setting, then advances the simulation. Returns the simulated
+   * time advanced. Calls `onTick(dt)` after each simulation tick when set (for the checks).
+   */
+  frame(rawDt, nowMs = 0) {
+    const step = (dt) => {
+      ModeController.prototype.update.call(this, dt, nowMs);
+      if (this.onTick) this.onTick(dt);
+    };
+    if (this.mode === 'live' && this.live && !this.seq.active) {
+      // live feed runs in real time, independent of the sim-speed slider
+      const dtl = this.paused ? 0 : Math.min(rawDt, 1);
+      step(dtl);
+      return dtl;
+    }
+    const dt = this.paused ? 0 : Math.min(rawDt, 0.1) * this.simSpeed;
+    // ticks of at most 1/30 s of simulated time, so a step lasts its on-screen time at any frame rate
+    // and sim speed; the live feed above is read once per frame
+    const n = Math.max(1, Math.ceil(dt / MAX_TICK - 1e-9));
+    for (let i = 0; i < n; i++) step(dt / n);
+    return dt;
   }
 
   /** Advance by dt seconds of simulated time. `nowMs` is the clock the live feed is read against. */
