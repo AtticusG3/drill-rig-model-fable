@@ -246,8 +246,9 @@ console.log(`${plainBad.length ? 'FAIL' : 'PASS'}  S7-01 trip out stopped and re
 const both = tally.resumed > 0 && tally.reprepared > 0;
 if (!both) fails++;
 console.log(`${both ? 'PASS' : 'FAIL'}  S7-01 returns to a trip out exercised both ways: ${tally.reprepared} prepared again after a change, ${tally.resumed} resumed with nothing changed`);
-const ok = fails === 0 && runs > 0;
+const ok = fails === 0 && runs > 0 && neverStarted.length === 0;
 console.log(`${ok ? 'PASS' : 'FAIL'}  S7-01 three-mode sequences: ${triples.length} triples, ${runs} runs (${returns} stop a trip, visit another mode and return to a trip), third mode ends ${JSON.stringify(ends)}`);
-if (neverStarted.length) console.log(`note: third mode never started (still finishing the second mode after 2000 s): ${neverStarted.join(", ")}`);
+// fix round 1: a third mode that never starts (the second mode never reached a safe point) is a failure, not a note
+console.log(`${neverStarted.length ? 'FAIL' : 'PASS'}  S7-01 every third mode started (the second mode always reached a safe point within 2000 s): ${neverStarted.length ? `${neverStarted.length} never started:\n      ${neverStarted.join('\n      ')}` : `${runs} runs`}`);
 console.log(`\n${triples.length} triples in ${((Date.now() - t0) / 1000).toFixed(0)} s; ${fails} failing`);
 process.exit(ok ? 0 : 1);

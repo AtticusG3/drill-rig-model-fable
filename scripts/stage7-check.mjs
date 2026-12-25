@@ -346,6 +346,36 @@ guard('S7-04', 'drilling off bottom', () => {
   const tagI = t2.findIndex((r) => r.act === 'tag');
   const washI = t2.findIndex((r) => r.act === 'washDown');
   rep.check('S7-04', 'Drilling from reset (0.5 m off bottom) washes down and tags before the hole deepens', washI >= 0 && tagI > washI && firstGrow > tagI, `wash at tick ${washI}, tag at ${tagI}, first deepening at ${firstGrow}`);
+  // fix round 1: a made-up string with bottom further below the bit than the block can lower it (as Live
+  // can hand it back). Built by the test from reset: string 13 m shorter, block at 22.5 m, so the bit is 16 m off bottom. Drilling must
+  // add a stand and reach bottom (the tag ends on bottom); with the setback empty it must refuse, never
+  // hang in the tag.
+  const outOfReach = (setbackFull) => {
+    const r = rigWithHook();
+    const st = JSON.parse(JSON.stringify(r.state));
+    st.stringTopY += 22.5 - st.q; st.q = 22.5; st.stringLength -= 13;
+    st.bitDepth = st.stringLength - (st.stringTopY - 8.45); st.lastBitDepth = st.bitDepth;
+    st.setback = st.setback.map((v, i) => (setbackFull ? v : false));
+    r.loadState(st);
+    return r;
+  };
+  const r3 = outOfReach(true);
+  const off3 = r3.state.holeDepth - r3.state.bitDepth;
+  r3.setMode('drilling');
+  const t3 = run(r3, { maxTime: 600, until: (r) => r.act === 'drilling' && r.hole > r3.state.holeDepth - 1e-9 && r.hole - r.bit <= 0.001 });
+  const d3 = new DepthRules();
+  for (const r of t3) d3.tick(r);
+  const tagEnd = t3.findIndex((r, i) => i > 0 && t3[i - 1].act === 'tag' && r.act !== 'tag');
+  const conn3 = t3.some((r) => r.act === 'connection');
+  rep.check('S7-04', 'Drilling with bottom beyond the block\'s reach (string made up, block at 22.5 m, bit 16 m off bottom) adds a stand, tags bottom and drills, never stuck in the tag',
+    off3 > 22.5 - 9.35 && conn3 && tagEnd > 0 && t3[t3.length - 1].act === 'drilling' && d3.ok,
+    `off bottom at start ${fmt(off3)}, stand added ${conn3}, tag ended at tick ${tagEnd}, last activity ${t3[t3.length - 1]?.act}, depth rules ${d3.summary()}`);
+  const r4 = outOfReach(false);
+  const b4 = JSON.stringify(r4.state);
+  r4.setMode('drilling');
+  const same4 = JSON.stringify(r4.state) === b4;
+  run(r4, { maxTime: 30 });
+  rep.check('S7-04', 'the same start with the setback empty is refused with a reason, state unchanged', !!r4.refusal && same4 && r4.mode !== 'drilling', `refusal "${r4.refusal}"`);
 });
 
 /* ---------------- S7-05 stand building ---------------- */

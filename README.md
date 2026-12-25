@@ -81,7 +81,10 @@ end of this section). The simulator tracks bit depth, hole depth and string leng
 only while drilling and the bit never goes below it.
 
 **Drilling mode: drill a stand down, then make a connection.** Started off bottom, it washes down
-and tags first; more than one stand off bottom it is refused (use Trip in).
+and tags first; more than one stand off bottom it is refused (use Trip in). If bottom is further
+below the bit than the top drive can lower the string (a string handed back by Live, for example),
+it washes down to connection height and adds a stand from the setback first; with the setback
+empty it is refused.
 1. Drill ahead: rotating, circulating, links in the drill-down tilt so the elevator clears the floor.
 2. Drilled down: stop rotation, pick up off bottom to connection height, ramp the pumps down and bleed off.
 3. Set power slips; break out the saver sub (pipe-handler backup grips, quill turns left).
@@ -408,6 +411,8 @@ otherwise, and each was shown to fail with its fault put back:
   no effect). The connection activity is allowed only for breaking out the lower connection, and
   only in the mid-stand run between the slips and the top drive break-out; exactly one stand (mid-stand
   run) or none (drilled-down run) may be racked before the first pull.
+- *Three-mode switches* (`scripts/stage7-switches3.mjs`): a third mode that never starts, because
+  the second mode never reached a safe point, is now a failure instead of a note.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON

@@ -531,14 +531,48 @@ function drillAhead() {
   };
 }
 
-/** Wash down to just off bottom with the pumps on, then tag bottom gently. */
+/** Bottom is out of reach of the block: tagging would need the quill below its lower limit. */
+const bottomOutOfReach = (s) => offBottom(s) > s.q - L.hoistMin + 1e-9;
+
+/**
+ * Wash down to just off bottom with the pumps on, then tag bottom gently. When bottom is further below
+ * the bit than the block can lower the string (a string handed back by Live, for example), the string
+ * is first washed down to connection height and a stand from the setback is added, as in a drilling
+ * connection; with no stand left the program halts. So the tag always ends.
+ */
 function* washAndTag(s) {
+  for (let guard = 0; guard < 4 && bottomOutOfReach(s); guard++) {
+    if (s.q > Q_SLIPS + 1e-9) yield move('washDown', Q_SLIPS, stringLimit('washDown'));
+    else if (s.q < Q_SLIPS - 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    if (bottomOutOfReach(s)) {
+      if (nextFullSlot(s) < 0) {
+        yield haltStep('haltSetbackEmpty');
+        return;
+      }
+      yield* stopRotation(s);
+      yield* addStandToString(s);
+    }
+  }
   if (offBottom(s) > L.tagGap + 1e-6) {
     yield move('washDown', (st) => st.q - (offBottom(st) - L.tagGap), stringLimit('washDown'));
   }
   if (offBottom(s) > 0) {
     yield move('tagBottom', (st) => st.q - offBottom(st), () => 0.15, { accel: 0.3, minDur: ACT.tag.screen });
   }
+}
+
+/** From a made-up string at connection height: slips, break out, add the next stand, back on the pumps and rotating. */
+function* addStandToString(s) {
+  yield* pumpsOffAndBleed(s);
+  yield setSlips();
+  yield breakOutTopDrive();
+  yield* pickStandFromSetback(s, nextFullSlot(s));
+  yield* stabAndSpinIn('stand');
+  yield* makeUpTopDriveTo('stand');
+  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield pullSlips();
+  yield* pumpsUp(s);
+  yield* startRotation();
 }
 
 /** Making a connection when the stand has been drilled down. */
@@ -569,6 +603,7 @@ export function drillingRefusal(s) {
   const off = offBottom(s);
   if (off > STAND + 1e-6) return `The bit is ${off.toFixed(1)} m off bottom, more than one stand. Run back to bottom with Trip in first.`;
   if (!s.connected && off > DRILL_RANGE && nextFullSlot(s) < 0) return 'No stand left in the setback to reach bottom. Build stands first.';
+  if (s.connected && off > s.q - L.hoistMin + 1e-9 && nextFullSlot(s) < 0) return 'Bottom is below the reach of the top drive and no stand is left in the setback to add. Trip out to rack stands back first.';
   return null;
 }
 
