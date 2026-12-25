@@ -259,7 +259,7 @@ export const LAYOUT = Object.freeze({
     pulling: { name: 'Pulling a stand', screen: 4, factor: 4, limit: 'string' },
     running: {
       name: 'Running a stand', screen: 4, factor: 4, limit: 'string',
-      real: { lowerToConnection: 20 },   // a lowering to connection height too short to reach the limit (under about 5 m): assumption
+      real: { lowerToConnection: 20, lowerToMidStand: 20 },   // a lowering to connection height, or to slip height plus a stand, too short to reach the limit (under about 5 m): assumption
     },
     emptyElevator: {
       name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty',

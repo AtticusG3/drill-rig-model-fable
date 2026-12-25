@@ -167,7 +167,7 @@ with an empty elevator).
 | Real trip speeds 0.30 m/s open hole, 0.60 m/s cased, 1.0 m/s empty elevator; on screen x4, x4, x3 | Speeds | Assumption; no published limit found |
 | Fill the pipe 3 min, break circulation 5 min, pump the slug 15 min real, each covering its pump ramp and hold | Trip | Assumption; break circulation at least 5 min (SWPSC) |
 | Pump ramps 1 min real for the full flow range, scaled by the size of the flow change (factor 12) | Pumps | Assumption |
-| Short moves that never reach their speed limit, real: pick up to slip height 6 s, pick up after the tag 10 s, short pick up to slip height plus one stand 6 s, short wash down 3 s, lower the empty elevator to the string 5 s, raise it clear of the mousehole pipe 6 s, short lower to the rotary 5 s, short hoist to the racking board 9 s | Handling | Assumption |
+| Short moves that never reach their speed limit, real: lower to connection height or to slip height plus one stand 20 s, pick up to slip height 6 s, pick up after the tag 10 s, short pick up to slip height plus one stand 6 s, short wash down 3 s, lower the empty elevator to the string 5 s, raise it clear of the mousehole pipe 6 s, short lower to the rotary 5 s, short hoist to the racking board 9 s | Handling | Assumption |
 | Handling steps, real: slips 5 s each (8 s under the lower connection); break out the saver sub 12 s; lower the top drive onto the stand 8 s, spin in the saver sub 10 s; roughneck in or out 6 s (8 s to and from the mousehole); stab 8 s, spin in 12 s, torque 8 s, break out a stand 15 s; elevator latch 5 to 6 s, open 4 s, tilt to drill-down 6 s; derrickman pulls a stand 25 s, swing to centre 10 s, pick off the setback 8 s, guide the pin 15 s; rack back: seat 5 s, lift clear 4 s, walk the pin 12 s, set down 8 s, swing out 10 s, open 5 s, rack in the board 20 s | Handling | Assumption. Chosen so a drilling connection's handling (slips set to slips pulled) is about 3 min, the whole-job figure in the stage 7 procedure study, itself an assumption |
 | Stand building steps, real: rack indexer 15 s, kicker arms 6 s, catwalk raise 40 s, skate push 12 s, hoist off the catwalk 25 s, catwalk lower 15 s, lower into the mousehole 20 s, land 5 s, stab 8 s, weight on the elevator 4 s, pull from the mousehole 30 s, swing to centre 8 s | Build stands | Assumption. Adds up to about 10 min per stand, the procedure study's whole-job figure, itself an assumption |
 | Idle, Live and Stopped are real time (factor 1); drilling 144 (0.8 m/s on screen for 20 m/h real) | Time factor | Model choice; rate of penetration an assumption |
@@ -501,6 +501,23 @@ otherwise, and each was shown to fail with its fault put back:
   the elbow and fittings alone, and the top drive fittings against the mast, stands, fingerboard,
   racking board and guide rails, across every run, and fails below 0.03 m. Stricter: the measured
   parts only grew.
+
+**Checks added in stage 7 fix round 2.** *String speed from any start*
+(`scripts/stage7-string-speed.mjs`, in `npm run check`): every mode is started from reset, from 10
+seeded Live hand-backs (trip and cycle feeds), from those hand-backs followed by Idle manual
+hoisting, and from Idle manual hoisting after drilling, at reset and part way through a trip out,
+then run again after an Idle stop without a reset. On every tick with the string on the hook (made
+up or in the elevator) q and bit depth stay within the S7-06 string limit times the factor shown for
+that tick (factor 1 for Idle, shown in real time), within 2%. A pick-up or pulling label never lowers
+the string and a running, washing down or tagging label never raises it; slips and elevator steps
+move the string at most 0.3 m each (an allowance capped, not exempt); the string is never lowered
+onto bottom outside drilling and tagging. It failed before the fix: after a Live hand-back or a
+manual hoist the trip out preparation lowered the string as far as 28 m under "Pick up off bottom to
+connection height" and "Pick up circulating to slip height plus one stand". The trip out
+preparation now lowers the string from above at the running limit under "Lower the string to
+connection height" or "Lower circulating to slip height plus one stand", pumps on. `npm run check`
+also has a new run (trip out after a manual hoist to the top) so the new label's end condition is
+evaluated.
 
 None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
 Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the

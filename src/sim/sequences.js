@@ -25,6 +25,8 @@ const ACT = L.activities;
 const RAMP_RATE = FLOW / ACT.pumpsUp.screen;     // L/min per on-screen second
 const noop = () => {};
 const offBottom = (s) => s.holeDepth - s.bitDepth;
+/** Longest pick-up to connection height: from the quill's lower limit (no new number, see toConnectionHeight). */
+const PICK_UP_TWEEN_MAX = Q_SLIPS - L.hoistMin;
 /** Hoist travel left below the string connection height before the quill reaches its lower limit. */
 const DRILL_RANGE = Q_SLIPS + 0.3 - L.hoistMin;
 
@@ -519,7 +521,10 @@ function* addStandAndWashDown(s) {
  */
 function* toConnectionHeight(s) {
   if (s.q < Q_SLIPS - 1e-9) {
-    yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    // the block cannot go below LAYOUT.hoistMin, so a pick-up from below is at most PICK_UP_TWEEN_MAX
+    // and its fixed-time tween stays under the string limit; anything longer is a speed-limited move
+    if (Q_SLIPS - s.q <= PICK_UP_TWEEN_MAX + 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    else yield move('pickUpToSlips', Q_SLIPS, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
   } else if (s.q > Q_SLIPS + 1e-9) {
     const target = (st) => Math.max(Q_SLIPS, Math.min(st.q, st.q - (offBottom(st) - L.lowerOffBottomMin)));
     if (target(s) < s.q - 1e-9) yield move('lowerToConnection', target, stringLimit('running'), { minDur: ACT.running.screen });
@@ -602,7 +607,7 @@ const bottomOutOfReach = (s) => offBottom(s) > s.q - L.hoistMin + 1e-9;
 function* washAndTag(s) {
   for (let guard = 0; guard < 4 && bottomOutOfReach(s); guard++) {
     if (s.q > Q_SLIPS + 1e-9) yield move('washDown', Q_SLIPS, stringLimit('washDown'));
-    else if (s.q < Q_SLIPS - 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+    else yield* toConnectionHeight(s);
     if (bottomOutOfReach(s)) {
       if (nextFullSlot(s) < 0) {
         yield haltStep('haltSetbackEmpty');
@@ -638,7 +643,7 @@ function* addStandToString(s) {
 function* drillingConnection(s) {
   // the state before this step (drilled down, string made up) is a safe place to stop
   yield tween('drilledDown', ACT.rotation.screen, { rpm: 0 }, { safePoint: true, end: (st) => { st.rpm = 0; } });
-  yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+  yield* toConnectionHeight(s);
   if (nextFullSlot(s) < 0) {
     yield haltStep('haltSetbackEmpty');
     return;
@@ -738,8 +743,15 @@ function* tripOutPreparation(s) {
   else yield* tripTankTransfer(s, -standVolume(L.drillDisplacementDry));
   yield* mixSlug(s);
   yield* pumpsUp(s);
-  if (midStand) yield move('pickUpMidStand', Q_MID_STAND, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
-  else if (Math.abs(s.q - Q_SLIPS) > 1e-9) yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+  // pumps stay on through either move. From above the target the string is lowered at the running
+  // limit under a lowering label (a Live hand-back or manual hoisting can leave the block anywhere);
+  // tripOutRefusal and tripNeedsMidStand keep that lowering off bottom
+  if (midStand) {
+    if (s.q > Q_MID_STAND + 1e-9) yield move('lowerToMidStand', Q_MID_STAND, stringLimit('running'), { minDur: ACT.running.screen });
+    else yield move('pickUpMidStand', Q_MID_STAND, stringLimit('pickUp'), { minDur: ACT.pickUp.screen });
+  } else {
+    yield* toConnectionHeight(s);
+  }
   yield step('circulate', ACT.circulate.screen);
   yield* pumpsOffAndBleed(s);
   yield step('flowCheck', ACT.flowCheck.screen);

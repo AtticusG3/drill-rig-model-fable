@@ -9,7 +9,7 @@
  * of the last step of that run (a label that covers a pump ramp and a hold, for example).
  */
 import { LAYOUT as L } from '../layout.js';
-import { PICK, JOINT, MOUSE_TOP_Y, MOUSE_Z, MOUSE_TILT, Q_SLIPS, qForElevatorY } from './rigState.js';
+import { PICK, JOINT, MOUSE_TOP_Y, MOUSE_Z, MOUSE_TILT, Q_SLIPS, Q_MID_STAND, qForElevatorY } from './rigState.js';
 
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const bled = (s) => s.flow === 0 && s.spp <= L.sppBledOff;
@@ -82,6 +82,8 @@ export const STEP_LABELS = {
   rackInBoard: T('Derrickman racks the stand into the fingerboard', 'racking', (s) => !s.stand),
   /* trip out */
   pickUpMidStand: T('Pick up circulating to slip height plus one stand', 'pickUp', (s) => s.flow > 0 && s.connected),
+  lowerToMidStand: T('Lower circulating to slip height plus one stand', 'running', (s) => s.flow > 0 && s.connected
+    && near(s.q, Q_MID_STAND, 1e-6) && s.holeDepth - s.bitDepth >= 0.3 - 1e-9),
   circulate: T('Circulate the hole clean, bit off bottom', 'circulate', (s) => s.flow > 0 && s.holeDepth - s.bitDepth >= 0.3 - 1e-9),
   flowCheck: T('Flow check: pumps off, string still, watching the well', 'flowCheck', (s) => s.flow === 0),
   // the slug is a pump ramp then a hold under one label: the pill tank has fallen by the slug volume when the last of them ends

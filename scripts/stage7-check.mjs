@@ -175,6 +175,18 @@ guard('S7-11', 'runs to the remaining step ends', () => {
     const ticks = run(rig, { maxTime: 600 });
     allRuns.push(['hand-over of a stand above the floor', ticks]);
   }
+  {
+    // fix round 2, job 3: Idle manual hoist of the made-up string to the top of the derrick, then Trip
+    // out: the string is lowered (not picked up) to slip height plus one stand, pumps on
+    const rig = rigWithHook();
+    rig.setMode('idle');
+    run(rig, { maxTime: 60 });
+    rig.setHoistTarget(39.8);
+    for (let i = 0; i < 200 * 30 && rig.state.q < 39.8 - 1e-6; i++) rig.update(1 / 30, 0);
+    rig.setMode('hoisting');
+    const ticks = run(rig, { maxTime: 900, until: (r) => r.act === 'pulling' });
+    allRuns.push(['trip out after a manual hoist to the top', ticks]);
+  }
 });
 let T_DD = null;
 guard('S7-02', 'drilling down a stand then trip out', () => {
