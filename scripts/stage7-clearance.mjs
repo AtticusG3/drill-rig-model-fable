@@ -10,7 +10,7 @@ import { makeRig, run, fmt, DT, L, RS } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
-import { fingerboardGeometry, standpipeClamps } from '../src/structure.js';
+import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings } from '../src/structure.js';
 import { hoseSag } from '../src/hoseSag.js';
 
 const LIMIT = 0.03;
@@ -142,9 +142,8 @@ function boardParts() {
 }
 function standpipeParts() {
   const x = L.standpipeX, z = L.standpipeZ, parts = [];
-  const g = L.standpipeGooseneck;
   parts.push(seg(V(x, L.floorY, z), V(x, L.standpipeTopY, z), 0.12));
-  parts.push(seg(V(x, L.standpipeTopY, z), V(x + g[0], L.standpipeTopY + g[1], z + g[2]), 0.12));
+  for (const [a, b, r] of gooseneckElbow()) parts.push(seg(V(...a), V(...b), r));   // steel gooseneck elbow (src/structure.js)
   parts.push(box([x - 0.3, L.floorY, z - 0.25], [x + 0.58, L.floorY + 1.4, z + 0.25]));   // manifold and valve wheels
   for (const c of standpipeClamps()) parts.push(seg(V(...c[0]), V(...c[1]), 0.05 / 2 * SQ2));
   return parts;
@@ -175,8 +174,16 @@ function hoseSegs(q) {
   const pts = hoseCurve.getPoints(48);
   const out = [];
   for (let i = 0; i < pts.length - 1; i++) out.push(seg(pts[i], pts[i + 1], 0.1));
+  // end fittings: fixed at the gooseneck, and at the top drive moving with the hoist (src/structure.js)
+  for (const p of HOSE_FIXED_FIT) out.push(p);
+  for (const p of inletFittingSegs(q)) out.push(p);
   return out;
 }
+const fitSegs = (f, dy = 0) => [...f.steel, ...f.cable].map(([a, b, r]) => seg(V(a[0], a[1] + dy, a[2]), V(b[0], b[1] + dy, b[2]), r));
+const HOSE_FIXED_FIT = fitSegs(hoseFixedEndFittings());
+const INLET_FIT = hoseInletFittings();
+/** Top drive end fittings of the rotary hose at hoist position q (local to the quill datum, so they move with q). */
+const inletFittingSegs = (q) => fitSegs(INLET_FIT, q);
 function roughneckParts(s) {
   const carX = L.roughneckParkX + (L.roughneckWorkX - L.roughneckParkX) * s.roughneck;
   const th = swingAngle * (s.roughneckSwing || 0);
@@ -199,6 +206,7 @@ function topDriveParts(q) {
   return [
     box([-0.9, q - 0.5, -1.2], [0.9, q + L.blockTopLocal, 1.05]),
     box([-L.guideRailX - 0.21, q + 1.55, Math.min(gz - 0.06, gz + 0.39)], [L.guideRailX + 0.21, q + 4.35, Math.max(gz - 0.06, gz + 0.39)]),
+    ...inletFittingSegs(q),             // the hose end fittings that ride on the top drive
   ];
 }
 function linkParts(s) {
@@ -290,6 +298,28 @@ function measure(rec, s, label) {
       if (best < Infinity) note(rec, mn, on, best, label, s.q);
     }
   }
+  // the gooseneck elbow and the rotary hose end fittings (fix round 1): every mover against them, and
+  // the top drive end fittings (they ride on the hoist) against the mast, stands and fingerboard. They
+  // are already inside 'standpipe', 'rotary hose' and 'top drive' above; this line reports them alone.
+  const fit = inletFittingSegs(s.q);
+  const fixedNew = [...GOOSENECK, ...HOSE_FIXED_FIT];
+  for (const [mn, parts] of [...pipes.map((p) => ['handled pipe', [p.part]]), ['links', movers.links], ['elevator', movers.elevator]]) {
+    for (const [on, oparts] of [['gooseneck and fixed hose fittings', fixedNew], ['top drive hose fittings', fit]]) {
+      let best = Infinity;
+      for (const m of parts) for (const o of oparts) best = Math.min(best, dist(m, o));
+      noteNew(`${mn} | ${on}`, best, label, s.q);
+    }
+  }
+  for (const on of ['mast legs', 'mast bracing', 'racked stands', 'fingerboard', 'racking board', 'guide rails']) {
+    let best = Infinity;
+    for (const m of fit) for (const o of obst[on]) best = Math.min(best, dist(m, o));
+    if (best < Infinity) noteNew(`top drive hose fittings | ${on}`, best, label, s.q);
+  }
+}
+const GOOSENECK = gooseneckElbow().map(([a, b, r]) => seg(V(...a), V(...b), r));
+const NEW_PARTS = {};
+function noteNew(k, d, label, q) {
+  if (!NEW_PARTS[k] || d < NEW_PARTS[k].d) NEW_PARTS[k] = { d, label, q };
 }
 /* ---------------- runs (contract S7-08 run list) ---------------- */
 const recs = [];
@@ -376,6 +406,12 @@ for (const rec of recs) {
   for (const [k, v] of entries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
 }
 console.log(lines.join('\n'));
-console.log(`\n${recs.length - failed}/${recs.length} clearance runs passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+// gooseneck elbow and hose end fittings, over every run
+const newEntries = Object.entries(NEW_PARTS).sort((a, b) => a[1].d - b[1].d);
+const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT;
+if (!newOk) failed++;
+console.log(`${newOk ? 'PASS' : 'FAIL'}  S7-08 gooseneck elbow and rotary hose end fittings, all runs: closest ${newEntries.length ? `${fmt(newEntries[0][1].d)} m ${newEntries[0][0]} at q ${fmt(newEntries[0][1].q, 2)} ("${newEntries[0][1].label}")` : 'nothing measured'}`);
+for (const [k, v] of newEntries.slice(0, 8)) console.log(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+console.log(`\n${recs.length + 1 - failed}/${recs.length + 1} clearance results passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
 process.exit(failed ? 1 : 0);

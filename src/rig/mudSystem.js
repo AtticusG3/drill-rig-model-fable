@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { box, cyl, cylX, cylZ, makeSkid, makeRailing, makeLadder, makePipeRun, polylineCurve, Hose, sphere, beamBetween, v3 } from '../geometry.js';
+import { box, cyl, cylX, cylZ, makeSkid, makeRailing, makeLadder, makePipeRun, polylineCurve, Hose, sphere, beamBetween, BeamBatch, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
-import { standpipeClamps, standpipeOutlet as gooseneckOutlet } from '../structure.js';
+import { standpipeClamps, standpipeOutlet as gooseneckOutlet, gooseneckElbow, hoseFixedEndFittings } from '../structure.js';
 
 /**
  * Drilling-fluid circulation: mud pumps (-X, -Z) -> discharge header ->
@@ -190,9 +190,22 @@ export function buildMudSystem(hoist, bop) {
     v3(spX, L.standpipeTopY, spZ),
     v3(...gooseneckOutlet()),              // gooseneck turns toward well centre, away from the guide dolly
   ];
-  const discharge = makePipeRun(dischargePts, 0.12, MATERIALS.bopDark);
+  const discharge = makePipeRun(dischargePts.slice(0, -1), 0.12, MATERIALS.standpipeSteel);   // bare steel, so the standpipe reads apart from the hose
   discharge.name = 'DischargeLine';
+  discharge.userData.points = dischargePts.map((p) => p.clone());
   group.add(discharge);
+  // steel gooseneck elbow from the standpipe top over to the hose outlet, and the fixed end fittings
+  // of the rotary hose (the same numbers the clearance check uses, src/structure.js)
+  const steelBatch = new BeamBatch(MATERIALS.standpipeSteel, 'cyl');
+  for (const [a, b, r] of gooseneckElbow()) steelBatch.add(v3(...a), v3(...b), r);
+  group.add(steelBatch.build());
+  const hoseEnd = hoseFixedEndFittings();
+  const forged = new BeamBatch(MATERIALS.forgedSteel, 'cyl');
+  for (const [a, b, r] of hoseEnd.steel) forged.add(v3(...a), v3(...b), r);
+  group.add(forged.build());
+  const cable = new BeamBatch(MATERIALS.wireRope, 'cyl');
+  for (const [a, b, r] of hoseEnd.cable) cable.add(v3(...a), v3(...b), r);
+  group.add(cable.build({ castShadow: false }));
   // pipe supports along the ground run
   for (let x = -24; x < -6; x += 4) group.add(box(0.15, headerY, 0.15, MATERIALS.galvanised, x, headerY / 2, headerZ));
   for (let z = -24; z < 0; z += 5) group.add(box(0.15, headerY, 0.15, MATERIALS.galvanised, -5.5, headerY / 2, z));
@@ -209,7 +222,7 @@ export function buildMudSystem(hoist, bop) {
   /* ------------------------------------------------------------------ */
   /*  Rotary hose (dynamic) between the gooseneck and the top drive      */
   /* ------------------------------------------------------------------ */
-  const hose = new Hose(0.1, MATERIALS.hoseBlack, { segments: 48, hoseLength: L.rotaryHoseLength, minSag: L.rotaryHoseMinSag });
+  const hose = new Hose(0.1, MATERIALS.rotaryHose, { segments: 48, hoseLength: L.rotaryHoseLength, minSag: L.rotaryHoseMinSag });
   hose.mesh.name = 'RotaryHose';
   group.add(hose.mesh);
   const _inlet = new THREE.Vector3();

@@ -185,6 +185,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Each tick at most 1/30 s of simulated time | Time factor | Model value |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
 | Fingerboard steelwork: finger box section 0.08 m by 0.12 m, backbone, girders, knee braces, latches and walkway grating bar sizes | Layout | Assumption, chosen to read like a typical board (`src/layout.js`, fingerboard steelwork block) |
+| Rotary hose end fittings: gooseneck elbow rise 0.1 m and radius 0.11 m, couplings 0.32 m by 0.135 m, hammer union nuts 0.1 m by 0.18 m with three lugs, safety clamps, 0.012 m safety cables and their anchors | Layout | Assumption, chosen to read like a typical 3 in rotary hose (`src/layout.js`, rotary hose end fittings block) |
 
 ## 5. Controls
 
@@ -467,6 +468,13 @@ otherwise, and each was shown to fail with its fault put back:
   side of x = 0 and fails below 1.3 m. Before, a racked stand moved into the centre lane (inner slot
   at x 0.25 or -0.25) passed all 7 runs; only the static slot rule in `npm run check` caught it. Now
   5 of the 7 runs fail. Nothing in the old measurement was removed.
+- *S7-08 clearance, hose fittings* (`scripts/stage7-clearance.mjs`): the standpipe now includes the
+  steel gooseneck elbow from `src/structure.js` in place of the single straight gooseneck segment, the
+  rotary hose includes its end fittings (coupling, hammer union, safety clamp and cable) at both ends,
+  and the top drive includes the end fittings that ride on it. A new line measures every mover against
+  the elbow and fittings alone, and the top drive fittings against the mast, stands, fingerboard,
+  racking board and guide rails, across every run, and fails below 0.03 m. Stricter: the measured
+  parts only grew.
 
 None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
 Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the

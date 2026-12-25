@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { box, cyl, cylZ, beamBetween, updateBeam, Hose, v3 } from '../geometry.js';
+import { box, cyl, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } from '../geometry.js';
 import { elevatorPoint } from '../sim/rigState.js';
 import { mergeStatic } from '../merge.js';
+import { hoseInletFittings } from '../structure.js';
 
 /**
  * Hoisting assembly: integrated travelling block-hook + top drive. The group
@@ -69,6 +70,16 @@ export function buildHoistingAssembly(mast) {
   const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.topDriveDark, 12, hoseInletLocal.x * 0.85, hoseInletLocal.y + 0.05, hoseInletLocal.z * 0.75);
   gooseneck.rotation.set(-Math.sign(hoseInletLocal.z) * 0.4, 0, Math.sign(hoseInletLocal.x) * 0.4);   // leans out toward the hose
   body.add(gooseneck);
+  // rotary hose end fittings at the inlet: coupling, hammer union, safety clamp and cable to a lug on
+  // the swivel housing (src/structure.js, the same numbers the clearance check measures)
+  const inletFit = hoseInletFittings();
+  const forged = new BeamBatch(MATERIALS.forgedSteel, 'cyl');
+  for (const [a, b, r] of inletFit.steel) forged.add(v3(...a), v3(...b), r);
+  body.add(forged.build());
+  const cable = new BeamBatch(MATERIALS.wireRope, 'cyl');
+  for (const [a, b, r] of inletFit.cable) cable.add(v3(...a), v3(...b), r);
+  body.add(cable.build({ castShadow: false }));
+  body.add(box(0.06, 0.12, 0.06, MATERIALS.topDriveDark, ...L.hoseInletAnchor));      // cable anchor lug
   const serviceLoopLocal = v3(-0.6, 4.4, -0.9);
   body.add(box(0.3, 0.3, 0.4, MATERIALS.topDriveDark, -0.6, 4.4, -0.75));             // electrical junction box
   // torque reaction arms to the guide dolly (rear, -Z)
@@ -156,7 +167,8 @@ export function buildHoistingAssembly(mast) {
   const crownRopeY = mast.crownSheaveY;
 
   /* ---------------- Electrical service loop ---------------- */
-  const serviceLoop = new Hose(0.05, MATERIALS.rubber, { segments: 32, hoseLength: 22, minSag: 1.2 });
+  // half the rotary hose's radius, with a matt cable jacket, so the two read apart
+  const serviceLoop = new Hose(0.05, MATERIALS.cableJacket, { segments: 32, hoseLength: 22, minSag: 1.2 });
   serviceLoop.mesh.name = 'ServiceLoop';
 
   /* ---------------- Update from simulation state ---------------- */

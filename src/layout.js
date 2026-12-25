@@ -115,6 +115,19 @@ export const LAYOUT = Object.freeze({
   rotaryHoseMinSag: 2.0,                     // m, least sag of the drawn rotary hose, model value
   standpipeRiserDrop: 1.0,                   // m below the floor where the pump discharge riser jogs to the standpipe, model value
   standpipeRiserZ: 0.6,                      // z of the riser beside the BOP, clear of the kill line at z = 0, model value
+  // Rotary hose end fittings (fix round 1). Sizes chosen to read like a typical 3 in rotary hose:
+  // forged couplings with hammer unions, a safety clamp and a short cable at each end. Every value in
+  // this block is an assumption. The hose path, length, sag rule and radius above are unchanged.
+  gooseneckRise: 0.1,          // m, how far the steel gooseneck elbow arches above the hose outlet, assumed
+  gooseneckR: 0.11,            // m, gooseneck elbow pipe radius, assumed
+  hoseCouplingLen: 0.32,       // m, forged steel coupling swaged on each hose end, assumed
+  hoseCouplingR: 0.135,        // m, coupling radius (the hose is 0.1), assumed
+  hoseUnion: [0.1, 0.18],      // m, hammer union nut length and radius at the fitting end of each coupling, assumed
+  hoseUnionLug: [0.06, 0.03],  // m, hammer lug reach beyond the nut and lug radius, three per nut, assumed
+  hoseClamp: [0.07, 0.125],    // m, safety clamp band length and radius, just past each coupling, assumed
+  hoseClampCableR: 0.012,      // m, safety cable radius, assumed
+  hoseClampAnchorDrop: 0.45,   // m, safety cable anchor on the standpipe, below its top, assumed
+  hoseInletAnchor: [-0.58, 4.6, -0.39],   // top drive safety cable anchor lug, local to the quill datum, assumed
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,

@@ -150,6 +150,37 @@ function makeToolJointTexture() {
   return t;
 }
 
+/** Rotary hose cover: charcoal rubber with a faint spiral wrap and a pale layline along its length (u along the hose). */
+function makeHoseTexture() {
+  const rnd = mulberry32(2105);
+  const w = 64;
+  const h = 64;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#4c5156';
+  ctx.fillRect(0, 0, w, h);
+  // spiral wrap: one diagonal band per tile, so repeating along the hose makes a helix
+  ctx.strokeStyle = 'rgba(78,82,86,0.55)';
+  ctx.lineWidth = 7;
+  for (const o of [-w, 0, w]) { ctx.beginPath(); ctx.moveTo(o, 0); ctx.lineTo(o + w, h); ctx.stroke(); }
+  // worn rubber speckle
+  for (let i = 0; i < 260; i++) {
+    ctx.fillStyle = rnd() < 0.5 ? 'rgba(20,21,22,0.5)' : 'rgba(96,100,104,0.35)';
+    ctx.fillRect(rnd() * w, rnd() * h, 1, 1);
+  }
+  // layline: a thin pale stripe along the hose
+  ctx.fillStyle = 'rgba(150,152,150,0.8)';
+  ctx.fillRect(0, 30, w, 3);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(44, 1);        // about one wrap turn per 0.6 m of the 26 m hose
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 export const MATERIALS = {
   // Structure (painted steel is a dielectric finish: low metalness)
   mastSteel: mat(0xe4e7e9, 0.5, 0.15),
@@ -189,6 +220,10 @@ export const MATERIALS = {
   drillCollar: mat(0xb4bbc1, 0.3, 0.9),
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
+  rotaryHose: mat(0xffffff, 0.62, 0.0, { map: makeHoseTexture() }),   // charcoal rubber; the lower roughness gives a soft round highlight
+  standpipeSteel: mat(0x7d868d, 0.5, 0.55),    // standpipe, discharge line and gooseneck: weathered bare steel
+  forgedSteel: mat(0xa7adb2, 0.35, 0.85),      // hose couplings and hammer unions
+  cableJacket: mat(0x121212, 0.95, 0.0),       // electrical service loop: matt black, darker and flatter than the rotary hose
   wireRope: mat(0x4a4a4a, 0.5, 0.8),
   mudBrown: mat(0x6a4a2a, 0.9, 0.0),
   mudParticle: mat(0xc98a3a, 0.6, 0.0, { emissive: 0x8a5a1a, emissiveIntensity: 0.8 }),

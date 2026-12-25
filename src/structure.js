@@ -104,3 +104,65 @@ export function standpipeOutlet() {
   const g = L.standpipeGooseneck;
   return [L.standpipeX + g[0], L.standpipeTopY + g[1], L.standpipeZ + g[2]];
 }
+
+/*
+ * Gooseneck elbow and rotary hose end fittings. Plain segments [a, b, r] (cylinders from a to b), so
+ * the view draws and the clearance check measures the same parts. Sizes are the assumed values in
+ * src/layout.js. The hose leaves both ends straight down (its sag rule hangs the inner control points
+ * below both ends), so each coupling points down from its end point.
+ */
+
+/** Steel gooseneck elbow from the standpipe top, arching over and down to the hose outlet: [[a, b, r]]. */
+export function gooseneckElbow(n = 6) {
+  const p0 = [L.standpipeX, L.standpipeTopY, L.standpipeZ];
+  const p3 = standpipeOutlet();
+  const h = L.gooseneckRise * 4 / 3 + (p3[1] - p0[1]);   // handles: the arch peaks about gooseneckRise above the outlet
+  const p1 = [p0[0], p0[1] + h, p0[2]];
+  const p2 = [p3[0], p0[1] + h, p3[2]];
+  const at = (t) => p0.map((_, i) => (1 - t) ** 3 * p0[i] + 3 * (1 - t) ** 2 * t * p1[i] + 3 * (1 - t) * t * t * p2[i] + t ** 3 * p3[i]);
+  const out = [];
+  for (let i = 0; i < n; i++) out.push([at(i / n), at((i + 1) / n), L.gooseneckR]);
+  return out;
+}
+
+/**
+ * Coupling, hammer union nut with three lugs, safety clamp and a slack two-part safety cable at one
+ * hose end `e` ([x, y, z], the hose end point), the cable anchored at `anchor`. Returns
+ * { steel, cable }, each a list of [a, b, r].
+ */
+export function hoseEndFittings(e, anchor, { onCoupling = false } = {}) {
+  const [x, y, z] = e;
+  const P = (dy, dx = 0, dz = 0) => [x + dx, y + dy, z + dz];
+  const cl = L.hoseCouplingLen;
+  const [ul, ur] = L.hoseUnion, [lr, lw] = L.hoseUnionLug, [kl, kr] = L.hoseClamp;
+  const steel = [
+    [P(0.02), P(-cl), L.hoseCouplingR],                              // coupling over the hose end
+    [P(0.02), P(0.02 - ul), ur],                                     // hammer union nut at the fitting
+  ];
+  for (let k = 0; k < 3; k++) {                                      // three hammer lugs round the nut
+    const c = Math.cos(k * 2 * Math.PI / 3), s = Math.sin(k * 2 * Math.PI / 3);
+    steel.push([P(0.02 - ul / 2, c * (ur - 0.02), s * (ur - 0.02)), P(0.02 - ul / 2, c * (ur + lr), s * (ur + lr)), lw]);
+  }
+  // safety clamp band: on the hose just past the coupling, or (onCoupling) round the coupling below
+  // the nut where the hose itself runs into the equipment
+  const clampY = onCoupling ? 0.02 - ul - 0.1 : -cl - 0.06;
+  steel.push([P(clampY + kl / 2), P(clampY - kl / 2), onCoupling ? L.hoseCouplingR + 0.015 : kr]);
+  // slack cable from the clamp ear to the anchor, 0.08 m of sag at its middle
+  const dx = anchor[0] - x, dz = anchor[2] - z, d = Math.hypot(dx, dz) || 1;
+  const ear = P(clampY, dx / d * (kr + 0.02), dz / d * (kr + 0.02));
+  const mid = ear.map((v, i) => (v + anchor[i]) / 2 - (i === 1 ? 0.08 : 0));
+  const cable = [[ear, mid, L.hoseClampCableR], [mid, anchor, L.hoseClampCableR]];
+  return { steel, cable };
+}
+
+/** Fittings at the gooseneck end of the rotary hose (fixed), in world terms: { steel, cable }. */
+export function hoseFixedEndFittings() {
+  const anchor = [L.standpipeX + 0.12, L.standpipeTopY - L.hoseClampAnchorDrop, L.standpipeZ];   // lug on the standpipe wall
+  return hoseEndFittings(standpipeOutlet(), anchor);
+}
+
+/** Fittings at the top drive end of the rotary hose, local to the quill datum (they move with the hoist). */
+export function hoseInletFittings() {
+  // the hose runs down the side of the motor here, so the clamp goes round the coupling
+  return hoseEndFittings(L.hoseInlet, L.hoseInletAnchor, { onCoupling: true });
+}
