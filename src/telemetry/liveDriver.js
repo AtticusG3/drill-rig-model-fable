@@ -59,27 +59,30 @@ export class LiveDriver {
     s.label = this.activity;
   }
 
-  /** Hand the rig back to the built-in procedures in a state they can start from. */
+  /**
+   * Hand the rig back to the built-in procedures. A string hanging in the elevator stays there, with
+   * the block, string top and bit where the feed left them: the controller runs the hand-over steps
+   * (slips, open the elevator, make up the top drive, pull slips) before the requested mode.
+   */
   detach(s) {
     this.returnStand(s);
+    this.attached = false;
     if (s.stringInElevator) {
-      // tripping on elevators: hand over as "made up" at the same string position
-      s.stringInElevator = false;
-      s.connected = true;
-      s.q = s.stringTopY + SAVER;
+      s.elevator = 1;
+      s.rpm = 0;
+      return;
     }
     s.elevator = 0;
     if (s.connected) {
       s.slips = 0;                 // string on the hook, wherever the block is
     } else {
       s.slips = 1;
-      // the string is handed back in the slips at the stump; the bit stays where the feed left it
-      setStringTop(s, STUMP_Y);
-      s.q = Math.max(s.q, STUMP_Y + SAVER + 0.3);
+      // the string stays in the slips where the feed left it, bit and string top unchanged; when its
+      // top is not at the stump the controller runs the hand-over steps to put it there
+      s.q = Math.max(s.q, s.stringTopY + SAVER);
       s.rpm = 0;
       s.pumpsOn = false;
     }
-    this.attached = false;
   }
 
   returnStand(s) {

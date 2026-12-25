@@ -184,6 +184,7 @@ export const LAYOUT = Object.freeze({
   sppTrapped: 200,                // kPa held in the standpipe after the pumps stop, until bled off, assumption
   sppBledOff: 50,                 // kPa or less counts as bled off (contract S7-07)
   tagGap: 0.3,                    // m, wash down ends this far off bottom, then the bit is tagged gently, assumption
+  lowerOffBottomMin: 0.3,         // m, lowering a made-up string to connection height stops at least this far off bottom, assumption
   pickUpAfterTag: 0.5,            // m, pick up after tagging bottom (0.3 to 0.6 m: drilling manual PDC practice), assumption
   tagSpeed: 0.15,                 // m/s on screen, easing the bit onto bottom, assumption
   tagAccel: 0.3,                  // m/s2 on screen, assumption
@@ -256,7 +257,10 @@ export const LAYOUT = Object.freeze({
     },
     washDown: { name: 'Washing down', screen: 2, factor: 4, limit: 'string', real: { washDown: 3 } },  // short wash (under 0.3 m): assumption
     pulling: { name: 'Pulling a stand', screen: 4, factor: 4, limit: 'string' },
-    running: { name: 'Running a stand', screen: 4, factor: 4, limit: 'string' },
+    running: {
+      name: 'Running a stand', screen: 4, factor: 4, limit: 'string',
+      real: { lowerToConnection: 20 },   // a lowering to connection height too short to reach the limit (under about 5 m): assumption
+    },
     emptyElevator: {
       name: 'Moving the empty elevator', screen: 1.5, factor: 3, limit: 'empty',
       real: { lowerToString: 5, liftElevatorClear: 6, lowerToRotary: 5, hoistToBoard: 9 },   // short moves (under 1.5 m; hoist to the board from just below it, at least 3 s on screen): assumption

@@ -9,7 +9,7 @@
  * of the last step of that run (a label that covers a pump ramp and a hold, for example).
  */
 import { LAYOUT as L } from '../layout.js';
-import { PICK, JOINT, MOUSE_TOP_Y, MOUSE_Z, MOUSE_TILT, qForElevatorY } from './rigState.js';
+import { PICK, JOINT, MOUSE_TOP_Y, MOUSE_Z, MOUSE_TILT, Q_SLIPS, qForElevatorY } from './rigState.js';
 
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 const bled = (s) => s.flow === 0 && s.spp <= L.sppBledOff;
@@ -44,6 +44,8 @@ export const STEP_LABELS = {
   drillAhead: T('Drilling ahead: on bottom, rotating and circulating', 'drilling', (s) => s.flow > 0 && s.holeDepth - s.bitDepth <= 0.01),
   drilledDown: T('Drilled down: stop rotation', 'rotation', (s) => s.rpm === 0 && s.holeDepth - s.bitDepth <= 0.01),
   pickUpToSlips: T('Pick up off bottom to connection height', 'pickUp', (s) => s.connected && s.bitDepth < s.holeDepth),
+  lowerToConnection: T('Lower the string to connection height', 'running', (s) => s.connected
+    && (near(s.q, Q_SLIPS, 1e-6) || near(s.holeDepth - s.bitDepth, L.lowerOffBottomMin, 1e-6)) && s.holeDepth - s.bitDepth >= L.lowerOffBottomMin - 1e-6),
   washDown: T('Wash down toward bottom with the pumps on', 'washDown', (s) => s.flow > 0 && s.holeDepth - s.bitDepth > 0),
   tagBottom: T('Tag bottom gently', 'tag', (s) => near(s.bitDepth, s.holeDepth, 0.01)),
   haltSetbackEmpty: HALT('Setback empty: no stand left to drill down. Switch to Trip out to rack stands back'),

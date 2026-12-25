@@ -512,6 +512,55 @@ function* addStandAndWashDown(s) {
 /* ------------------------------------------------------------------ */
 /*  Programs                                                           */
 /* ------------------------------------------------------------------ */
+/**
+ * Bring a made-up string to connection height (Q_SLIPS): a short pick-up from below, or a move down
+ * at the string speed limit from above. The string is never lowered onto bottom: it stops at
+ * LAYOUT.lowerOffBottomMin off bottom if bottom comes first.
+ */
+function* toConnectionHeight(s) {
+  if (s.q < Q_SLIPS - 1e-9) {
+    yield tween('pickUpToSlips', ACT.pickUp.screen, { q: Q_SLIPS });
+  } else if (s.q > Q_SLIPS + 1e-9) {
+    const target = (st) => Math.max(Q_SLIPS, Math.min(st.q, st.q - (offBottom(st) - L.lowerOffBottomMin)));
+    if (target(s) < s.q - 1e-9) yield move('lowerToConnection', target, stringLimit('running'), { minDur: ACT.running.screen });
+  }
+}
+
+/** Live handed back a string that the built-in procedures cannot start from: in the elevator, or in the slips off the stump. */
+export function needsHandOver(s) {
+  return s.stringInElevator || (!s.connected && Math.abs(s.stringTopY - STUMP_Y) > 1e-6);
+}
+
+/**
+ * Hand-over from Live, run before the requested mode. A string in the elevator: set slips, open the
+ * elevator, lower the top drive onto the box, make it up and pull slips, so it ends made up on the
+ * hook where it was. A string in the slips with its top off the stump (a stand still standing above
+ * the floor, or slips set at another height): make up, pull slips, bring it to connection height,
+ * set slips and break out, so it ends in the slips at the stump. Nothing jumps.
+ */
+export function* handOverProgram(s) {
+  s.manualRotation = false;
+  if (s.stringInElevator) {
+    if (s.slips < 0.999) yield setSlips();
+    yield tween('openElevator', ACT.latch.screen, { elevator: 0 }, { begin: (st) => { st.stringInElevator = false; } });
+    yield* makeUpToString();
+    yield pullSlips();
+  } else if (needsHandOver(s)) {
+    yield* makeUpToString();
+    yield pullSlips();
+    yield* toConnectionHeight(s);
+    yield setSlips();
+    yield* bleedOffBeforeBreakOut(s);
+    yield breakOutTopDrive();
+  }
+}
+
+/** Pumps off, then open the bleed-off and confirm the standpipe reads bled off, even if nothing was trapped. */
+function* bleedOffBeforeBreakOut(s) {
+  if (s.flow > 0) yield ramp('pumpsDown', 0);
+  yield tween('bleedOff', ACT.bleedOff.screen, { sppHeld: 0 }, { end: (st) => { st.sppHeld = 0; } });
+}
+
 export function* idleProgram(s) {
   yield* stopRotation(s);
   if (s.connected) yield* pumpsOffAndBleed(s);

@@ -2,7 +2,7 @@ import { LAYOUT as L } from '../layout.js';
 import { createState, deriveState, clearTripState, SAVER, STUMP_Y } from './rigState.js';
 import { Sequencer, tickRotation } from './sequencer.js';
 import {
-  idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram,
+  idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram, handOverProgram, needsHandOver,
   drillingRefusal, tripOutRefusal, tripInRefusal, buildStandsRefusal,
 } from './sequences.js';
 
@@ -113,14 +113,29 @@ export class ModeController {
       return true;
     }
     if (this.mode === 'live' && mode !== 'live') this.leaveLive();
+    if (mode !== 'live') {
+      if (needsHandOver(this.state)) {
+        // the string is not where the built-in procedures start from: hand it over first, then start
+        // (or refuse) the requested mode from the state the hand-over leaves
+        this.mode = 'idle';
+        this.pending = mode;
+        this.status(`Taking the string over from the live feed before ${modeName(mode)}: slips, elevator and top drive.`, 'info');
+        this.seq.start(handOverProgram(this.state), (reason) => this.onProgramEnd(reason));
+        return true;
+      }
+    }
     return this.startMode(mode);
   }
 
-  /** Give the rig back to the built-in procedures in a state they can start from. */
+  /**
+   * Give the rig back to the built-in procedures. The string stays where the feed left it; activity
+   * and label go back to manual control before any refusal test, so nothing still says Live.
+   */
   leaveLive() {
     if (this.live && this.live.attached) this.live.detach(this.state);
     this.state.external = false;
-    deriveState(this.state);
+    this.mode = 'idle';
+    this.toManual();
     this.hoistTarget = this.state.q;
   }
 

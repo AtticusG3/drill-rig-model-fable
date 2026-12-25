@@ -159,6 +159,22 @@ guard('S7-11', 'runs to the remaining step ends', () => {
       allRuns.push([`build stands, ${key}`, ticks]);
     }
   }
+  {
+    // fix round 2: a Live hand-back with a stand still standing above the floor in the slips (string top
+    // one stand up): the hand-over makes up, lowers the string to connection height and breaks out
+    const rig = rigWithHook();
+    const p = JSON.parse(JSON.stringify(rig.state));
+    p.connected = false;
+    p.saverMadeUp = false;
+    p.slips = 1;
+    p.stringTopY = Q_SLIPS - 0.5 + STAND;          // stump plus one stand
+    p.stringLength = 950 + (p.stringTopY - 8.45);  // bit at 950 m, 50 m off bottom
+    p.q = p.stringTopY + 0.5 + 1.0;
+    rig.loadState(p);
+    rig.setMode('idle');
+    const ticks = run(rig, { maxTime: 600 });
+    allRuns.push(['hand-over of a stand above the floor', ticks]);
+  }
 });
 let T_DD = null;
 guard('S7-02', 'drilling down a stand then trip out', () => {

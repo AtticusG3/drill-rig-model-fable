@@ -175,6 +175,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Trapped standpipe pressure 200 kPa after the pumps stop, bled off at 50 kPa or less | Pumps | Assumption (bled-off level from the contract) |
 | Fill the pipe at 30% and break circulation at 60% of drilling flow | Trip in | Assumption |
 | Trip acceleration 0.3 m/s² real, multiplied by the factor squared on screen | Speeds | Assumption |
+| Lowering a made-up string to connection height stops at least 0.3 m off bottom; a lowering too short to reach the running limit takes 20 s real | Handling | Assumption |
 | Wash down ends 0.3 m off bottom, then the bit is tagged at 0.15 m/s with 0.3 m/s² on screen | Drilling, trip in | Assumption |
 | Pick up after the tag at 0.3 m/s with 0.5 m/s² on screen | Trip in | Assumption |
 | Trip in runs a full stand only while more than one stand plus 0.5 m is left to bottom | Trip in | Assumption |
@@ -344,7 +345,13 @@ is fetching a stand, which is shown in the elevator, swung in and stabbed; a blo
 down past a tall stump means that stand was racked back; a string picked up with the block about
 1.2 m higher than a made-up connection, with no rotation or pumps, is tripping on elevators. The
 operation line shows the detected rig state (drilling, sliding, connection, tripping,
-circulating). Leaving Live mode hands the rig back to the built-in procedures at a safe state.
+circulating). Leaving Live mode hands the rig back to the built-in procedures where the feed left
+it: nothing jumps, and the operation line goes back to manual control at once, whether the next mode
+starts or is refused. A string hanging in the elevator is taken over first: set slips, open the
+elevator, lower the top drive onto the box and make it up, pull slips. It then hangs made up on the
+hook. A string left in the slips with a stand still standing above the floor is made up, lowered to
+connection height (never closer than 0.3 m to bottom) and broken out again. The requested mode,
+Idle included, starts or is refused only after that hand-over.
 
 `rig.live.validator.configure({...})` in the browser console changes any limit, such as
 `staleAfterMs`. That route is for developers; a feed cannot use it.
