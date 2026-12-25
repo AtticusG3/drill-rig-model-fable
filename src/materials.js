@@ -191,7 +191,7 @@ export const MATERIALS = {
   drillCollar: mat(0xb4bbc1, 0.3, 0.9),
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
-  rotaryHose: mat(0x3d4145, 0.58, 0.0),        // plain charcoal rubber (no texture: stage 7 adds none), between the black service loop and the steel standpipe; the soft highlight reads round
+  rotaryHose: mat(0x57534e, 0.85, 0.0),        // plain matt charcoal rubber, neutral to slightly warm (no texture: stage 7 adds none); clearly lighter than the black service loop and darker than the steel standpipe in sun and shade
   standpipeSteel: mat(0x7d868d, 0.5, 0.55),    // standpipe, discharge line and gooseneck: weathered bare steel
   forgedSteel: mat(0xa7adb2, 0.35, 0.85),      // hose couplings and hammer unions
   cableJacket: mat(0x121212, 0.95, 0.0),       // electrical service loop: matt black, darker and flatter than the rotary hose

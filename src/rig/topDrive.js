@@ -67,7 +67,8 @@ export function buildHoistingAssembly(mast) {
   }
   // mud inlet gooseneck on top (rotary hose attaches here)
   const hoseInletLocal = v3(...L.hoseInlet);
-  const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.topDriveDark, 12, hoseInletLocal.x * 0.85, hoseInletLocal.y + 0.05, hoseInletLocal.z * 0.75);
+  // bare steel like the standpipe gooseneck, so the end of the rubber hose reads against it
+  const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.standpipeSteel, 12, hoseInletLocal.x * 0.85, hoseInletLocal.y + 0.05, hoseInletLocal.z * 0.75);
   gooseneck.rotation.set(-Math.sign(hoseInletLocal.z) * 0.4, 0, Math.sign(hoseInletLocal.x) * 0.4);   // leans out toward the hose
   body.add(gooseneck);
   // rotary hose end fittings at the inlet: coupling, hammer union, safety clamp and cable to a lug on
