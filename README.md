@@ -13,7 +13,7 @@ tumbleweeds.
 
 | | |
 |---|---|
-| ![Stand pick-up at the racking board](docs/stand-pickup.png) | ![Iron roughneck making up a stand](docs/iron-roughneck.png) |
+| ![Trip in: a stand picked from the fingerboard on the V-door side](docs/stand-pickup.png) | ![Iron roughneck making up a stand](docs/iron-roughneck.png) |
 | ![Catwalk presenting a joint to the elevator](docs/pipe-transfer.png) | ![Crown block on the water table](docs/crown.png) |
 | ![DD office, MWD unit and toolpusher office](docs/service-cabins.png) | ![Water truck spraying the pad for dust](docs/water-truck.png) |
 | ![Fuel truck on the access road](docs/fuel-truck.png) | ![Cattle near the stock bore](docs/livestock.png) |
@@ -148,7 +148,10 @@ with an empty elevator).
 **Time factor.** The panel's factor (`state.timeFactor`, before the sim speed setting) is true for
 every step. A timed step shows its real duration from the table over its on-screen duration. A move
 long enough to reach its speed limit shows the fixed factor (pulling and running 4, empty elevator 3).
-`npm run check` measures both on every tick of every built-in mode.
+`npm run check` measures both on every tick of every built-in mode. Each rendered frame is split into
+ticks of at most 1/30 s of simulated time (`LAYOUT.maxSimTick`), so the factor stays true at low frame
+rates and at sim speed 4; `npm run check` also measures every step on the wall clock at 60, 30 and
+10 fps with sim speeds 0.25, 1 and 4 through the same route the panel uses.
 | Pick up 0.5 m after tagging bottom | Trip in | Drilling manual practice 0.3 to 0.6 m |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
 
@@ -161,7 +164,7 @@ long enough to reach its speed limit shows the fixed factor (pulling and running
 | *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m) |
 | *RPM set-point* | 0–200 rpm used when drilling or rotating manually |
-| *Sim speed* / *Pause* | 0.25×–4× simulation time, freeze |
+| *Sim speed* / *Pause* | 0.25×–4× simulation time for the built-in procedures, freeze. Idle manual control and Live always run in real time |
 | *Start/Stop rotation* | Idle only; refused when the string is in the slips or broken out |
 | *Build stands* | Runs Pipe Handling; refused while rotating manually |
 | *Time of day* / *Day / night cycle* | Set the clock by hand, or let 24 h run in 10 minutes |
@@ -170,6 +173,16 @@ long enough to reach its speed limit shows the fixed factor (pulling and running
 | *Run validation* | Re-runs all checks; results in the browser console |
 | *Traffic, livestock and tumbleweeds* | Turns the ambient site life on or off |
 | *Call water truck* / *Call fuel truck* | Sends that truck in now (one truck on site at a time) |
+
+**Panel line and readouts.** The top of the panel always shows what the rig is doing, for example
+"Flow check: shown 90 times faster than real". The factor is the step's time factor times the sim
+speed setting; Idle, Live and Stopped say "shown in real time", and a paused run says so and keeps
+the activity name. Under it are bit depth, hole depth (m, one decimal), flow (L/min), standpipe
+pressure (kPa), trip tank and pill tank volume (m³, two decimals), and the latest refusal or halt
+message. All of it stays in view with the panel closed, so on a phone it shows without opening the
+sheet. It is updated every frame.
+
+<img src="docs/phone-panel.png" alt="Phone with the panel closed: the line reads Drilling: shown 144 times faster than real, above the six readouts" width="260">
 
 **Phones and tablets.** One finger orbits, two fingers pan and zoom. On a narrow screen the control
 panel is a bottom sheet (a side sheet on a landscape phone) that starts closed; its bar shows the
@@ -300,10 +313,20 @@ circulating). Leaving Live mode hands the rig back to the built-in procedures at
 `staleAfterMs`. That route is for developers; a feed cannot use it.
 
 **Browser check.** `npm run check:browser` builds the site, opens `dist/` in headless Chromium and
-feeds it HTML through a mocked WebSocket. It passes when no feed script runs, no feed element enters
+feeds it HTML through a mocked WebSocket. That part passes when no feed script runs, no feed element enters
 the page and the flags show the feed text as plain characters. Run it by hand before merging feed or
 panel changes; CI does not run it. It needs a Chromium build: set `CHROMIUM_PATH` to a Chromium or
 `chrome-headless-shell` binary, or install one with `npx playwright-core install chromium-headless-shell`.
+
+**Stage 7 panel check.** `npm run check:browser` then runs `scripts/stage7-browser-check.mjs` on
+the same build at 1280x720 and at 390x844 with touch. It drives the app's own frame loop on a held
+clock through Drilling, pause, Idle, Trip out, Trip in, Build stands and Live, and checks on every
+frame that the panel line names the running activity and states its factor times the sim speed,
+that it follows each change within 0.5 s of simulated time, and that the readouts match the state to
+their shown precision. It also checks the readouts are in view, not clipped, at least 12 px with
+contrast at least 4.5 to 1 (panel closed, open and scrolled), that refusals and halts reach the panel
+as plain text, and the draw calls at overview, 11:00, shadows on (440 or fewer on desktop, 560 or
+fewer on the phone). Results go to `.stage/7/browser/`.
 
 **Stage 4 graphics checks.** `scripts/stage4-check.mjs` measures the production build against the
 stage 4 contract (`docs/plans/contracts/stage-4.json`). Run it by hand; CI does not run it. Build
@@ -326,6 +349,11 @@ node scripts/stage4-check.mjs <check> --main <main build> --branch <branch build
 | `longshadow` | S4-14 | Mast shadow at 17:24 from a check camera; `--calibrate` also measures main with its shadow camera widened |
 | `shots` | S4-03, S4-04 | Before and after shots of every grading view for the art director |
 | `all` | all of the above | Each check in turn |
+
+Stage 7 moved the racking side and the setback, so the checks that compare with main's old layout
+(S4-02, S4-03, S4-05, S4-10 detail text and S4-13) are superseded: they still run and print their
+result marked `SUPERSEDED`, but do not set the exit code. S4-07 reads the label count from
+`src/labels.js`.
 
 `hose`, `labels`, `seed` and `longshadow` need only `--branch`. Every check also fails on an
 uncaught page error. Each prints PASS or FAIL per criterion with the measured value, writes JSON

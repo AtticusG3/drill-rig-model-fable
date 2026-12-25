@@ -42,11 +42,35 @@ if (!CHECK || (CHECK !== 'all' && !CHECKS.includes(CHECK)) || !args.branch || !a
 const OUT = path.resolve(args.out);
 fs.mkdirSync(OUT, { recursive: true });
 
-// Locked values from the contract.
+/**
+ * Equipment label count, read from src/labels.js (stage 7 contract S7-11): the entries in its
+ * staticLabels table plus the labels it makes by name for the hoisting assembly. Stage 4 locked 21;
+ * later stages may add or move labels, and S4-07 must then show every one of them.
+ */
+function labelCountFromSource() {
+  const src = fs.readFileSync(new URL('../src/labels.js', import.meta.url), 'utf8');
+  const table = /const staticLabels = \[([\s\S]*?)\n  \];/.exec(src);
+  if (!table) throw new Error('src/labels.js: staticLabels table not found');
+  const fixed = (table[1].match(/^\s*\[\s*["'`]/gm) || []).length;
+  const named = (src.match(/makeLabel\(\s*["'`]/g) || []).length;
+  if (!fixed) throw new Error('src/labels.js: no labels found in staticLabels');
+  return fixed + named;
+}
+
+/**
+ * Checks that compare against main's old layout. Stage 7 moved the racking side, the setback and
+ * the pipe handling on purpose, so these no longer apply (stage 7 contract S7-11). They still run
+ * and print their result, marked SUPERSEDED, and do not set the exit code. S4-03 is graded by eye from
+ * the shots, which are still taken; it is superseded the same way. Nothing else is relaxed.
+ */
+const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /];
+const SUPERSEDED_WHY = 'superseded by the stage 7 layout change (stage 7 contract S7-11)';
+
+// Locked values from the contract, except the label count (see labelCountFromSource).
 const BASE = {
   desktop: { mapSize: 4096, type: 'PCFSoftShadowMap', callsLimit: 900 },
   phone: { mapSize: 2048, type: 'PCFShadowMap', callsLimit: 600 },
-  labels: 21,
+  labels: labelCountFromSource(),
   canvasTextures: 24,
   boxesOnMain: 4160,      // smoke scene; the built page also has the Deadline beam, so 4161
 };
@@ -939,9 +963,14 @@ for (const name of list) {
   } finally {
     await cleanup();
   }
+  for (const it of rep.items) if (SUPERSEDED.some((re) => re.test(it.id))) { it.superseded = SUPERSEDED_WHY; }
   const file = rep.save();
-  failed += rep.failed.length;
-  summary.push(`${name}: ${rep.items.length - rep.failed.length}/${rep.items.length} passed${rep.failed.length ? ` (failed: ${rep.failed.map((f) => f.id).join('; ')})` : ''}  ${file}`);
+  const counted = rep.items.filter((r) => !r.superseded);
+  const fails = counted.filter((r) => !r.pass);
+  const sup = rep.items.filter((r) => r.superseded);
+  failed += fails.length;
+  summary.push(`${name}: ${counted.length - fails.length}/${counted.length} passed${fails.length ? ` (failed: ${fails.map((f) => f.id).join('; ')})` : ''}${sup.length ? `; ${sup.length} superseded (${sup.filter((r) => r.pass).length} of them passed)` : ''}  ${file}`);
+  for (const r of sup) console.log(`SUPERSEDED ${r.pass ? 'pass' : 'fail'}  ${r.id}`);
 }
 console.log('\n' + summary.join('\n'));
 process.exit(failed ? 1 : 0);
