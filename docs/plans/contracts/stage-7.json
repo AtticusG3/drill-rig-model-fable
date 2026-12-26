@@ -1,7 +1,7 @@
 {
   "stage": 7,
   "title": "Drilling accuracy, part A: procedure and racking",
-  "maxFixRounds": 3,
+  "maxFixRounds": 4,
   "scope": [
     "Builds spec 0004 sections on trip out, trip in, stand building, racking layout, pump and pressure behaviour, trip tank readings and honest time compression.",
     "Surface equipment is part B, a later stage with its own contract and budget. Trip tank and pill tank volumes are state and panel readings here; their models are part B.",
