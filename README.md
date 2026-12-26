@@ -184,6 +184,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Fill the pipe at 30% and break circulation at 60% of drilling flow | Trip in | Assumption |
 | Trip acceleration 0.3 m/s² real, multiplied by the factor squared on screen | Speeds | Assumption |
 | Lowering a made-up string to connection height stops at least 0.3 m off bottom; a lowering too short to reach the running limit takes 20 s real | Handling | Assumption |
+| A made-up string may rest on the hook 0.3 m off bottom with the slips open and the pumps off (where a hand-over from Live ends when bottom comes before connection height); Trip out lowers it no closer to bottom than that | Handling, Live | Assumption |
 | Wash down ends 0.3 m off bottom, then the bit is tagged at 0.15 m/s with 0.3 m/s² on screen | Drilling, trip in | Assumption |
 | Pick up after the tag at 0.3 m/s with 0.5 m/s² on screen | Trip in | Assumption |
 | Trip in runs a full stand only while more than one stand plus 0.5 m is left to bottom | Trip in | Assumption |
@@ -367,8 +368,10 @@ connection height and broken out again. If bottom comes first, the lowering stop
 and the string stays made up on the hook with the slips open: no slips, no break-out, and nothing to
 take over on the next request. The requested mode, Idle included, starts or is refused only after
 that hand-over. If the hand-over still leaves the string off the stump, the request is refused with
-a reason and does not start. That happens only for a string top out of reach of the top drive,
-which Live cannot leave, because the block it reports is held below the crown-saver limit.
+a reason and does not start. That happens for a string top out of reach of the top drive, which
+Live cannot leave because the block it reports is held below the crown-saver limit, and for a top
+so high that the top drive, once made up, cannot lift the bit 0.3 m off bottom under that limit
+(slips set at the limit with the bit on bottom).
 
 `rig.live.validator.configure({...})` in the browser console changes any limit, such as
 `staleAfterMs`. That route is for developers; a feed cannot use it.
@@ -550,8 +553,8 @@ the stump): the hand-over now ends made up on the hook there, so no program star
 **Checks added in stage 7 fix round 3.** *Hand-made Live feeds* (`scripts/stage7-handmade.mjs`,
 part 1 in `npm run check`, part 2 in `npm run check:switches`): Live is driven through the real
 validator and driver by feeds written in the check, to leave a seeded sweep of states: string top
-from below the stump to the highest Live can leave free in the slips (the crown-saver limit less
-the 0.8 m break-out lift and the saver sub), bit on bottom to about 43 m off, the string made up
+from below the stump to the highest Live can leave free in the slips (39.3 m: the crown-saver limit
+less the saver sub, broken out by lowering the block 0.65 m), bit on bottom to about 43 m off, the string made up
 (slips open or set), free in the slips or in the elevator (slips open or set), and the setback
 empty, part full or full. Each mode is asked for, then asked for again once it has ended or been
 refused. On every tick the bit stays in the hole and the S7-01 depth rules hold, the string is held,
@@ -560,8 +563,12 @@ hand-over, or the mode is refused, and a second request repeats none. A hand-ove
 leaves the bit at least 0.3 m off bottom: taking that margin out of the lowering fails this check
 (it passed every other check). Every refusal names a mode that starts from the same state,
 including after a trip out to a full setback, 240 or 420 s of the simulated trip feed, then Idle.
-The 0.8 m break-out lift is the check's own value (the driver reads a move of more than 0.6 m with
-the slips set as a break-out), not a layout value.
+The 0.8 m break-out lift and the 0.65 m break-out drop at the crown-saver limit are the check's own
+values (the driver reads a move of more than 0.6 m with the slips set as a break-out), not layout
+values. Fix round 4 adds two checks to the same script. A string top out of reach of the top drive,
+built directly, must be refused with the out-of-reach reason for every mode, with nothing moved
+(HM-8: removing the end-of-hand-over guard and the out-of-reach return fails it). Trip out after a
+hand-over must not lower a made-up string to less than 0.3 m off bottom (HM-9).
 
 **Checks added in stage 7 fix round 4.** *Live feed sweep* (`scripts/stage7-livefeed.mjs`, 40 seeded
 feeds in `npm run check`, 200 more with another seed in `npm run check:switches`): Live is driven

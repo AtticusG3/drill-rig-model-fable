@@ -2,7 +2,7 @@ import { LAYOUT as L } from '../layout.js';
 import { createState, deriveState, clearTripState, SAVER, STUMP_Y } from './rigState.js';
 import { Sequencer, tickRotation } from './sequencer.js';
 import {
-  idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram, handOverProgram, needsHandOver,
+  idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram, handOverProgram, needsHandOver, handOverBlocked,
   drillingRefusal, tripOutRefusal, tripInRefusal, buildStandsRefusal,
 } from './sequences.js';
 
@@ -42,7 +42,7 @@ const START_MESSAGES = {
 };
 
 /** Reason given when a hand-over from Live ends with the string still off the stump. */
-export const HANDOVER_REFUSAL = 'The string top is out of reach of the top drive, so it cannot be taken over from the live feed. '
+export const HANDOVER_REFUSAL = 'The string top is too high for the top drive to take it over from the live feed and lift the bit off bottom. '
   + 'Switch to Live telemetry and set the string in the slips lower down.';
 
 /**
@@ -124,7 +124,8 @@ export class ModeController {
         // (or refuse) the requested mode from the state the hand-over leaves
         this.mode = 'idle';
         this.pending = mode;
-        this.status(`Taking the string over from the live feed before ${modeName(mode)}: slips, elevator and top drive.`, 'info');
+        // (no hand-over steps can run on a string the top drive cannot take over: the request is refused)
+        if (!handOverBlocked(this.state)) this.status(`Taking the string over from the live feed before ${modeName(mode)}: slips, elevator and top drive.`, 'info');
         this.handingOver = true;
         this.seq.start(handOverProgram(this.state), (reason) => this.onProgramEnd(reason));
         return true;

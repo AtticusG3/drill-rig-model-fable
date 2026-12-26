@@ -16,15 +16,20 @@
 //   HM-5  every refusal names a mode that starts from that same state (Live counts when it is named)
 //   HM-6  a hand-over that ends made up because bottom came first leaves the bit at least the
 //         lowering margin (0.3 m) off bottom
+//   HM-8  a string top out of reach of the top drive (built directly; Live cannot leave one) is refused
+//         for every mode with the out-of-reach reason, and nothing moves
+//   HM-9  Trip out after a hand-over never lowers a made-up string to less than the lowering margin
+//         (0.3 m) off bottom
 //   HM-7  Trip out until the setback is full, Live on the simulated trip feed, Idle: every refusal
 //         from there names a mode that starts
 //   node scripts/stage7-handmade.mjs [--cases N] [--seed S] [--part 1|2|all]
-// Part 1 is HM-1 to HM-4 and HM-6 (hand-over and depth), part 2 is HM-5 and HM-7 (refusals).
+// Part 1 is HM-1 to HM-4, HM-6, HM-8 and HM-9 (hand-over and depth), part 2 is HM-5 and HM-7 (refusals).
 import { makeRig, snap, fmt, Report, DT, L, DepthRules } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { needsHandOver } from '../src/sim/sequences.js';
+import { HANDOVER_REFUSAL } from '../src/sim/controller.js';
 import { STEP_LABELS } from '../src/sim/stepLabels.js';
 
 const argv = process.argv;
@@ -45,10 +50,12 @@ const ELEV_GAP = 1.15;       // block this much higher than made up when the str
 const HOIST_MIN = 9.35;
 const HOIST_MAX = 39.8;
 const FLOOR = 8.45;          // the feed's block height is measured from the rig floor (rotary table)
-// highest string top Live can leave free in the slips: broken out by lifting the block clear (more
-// than 0.6 m, here 0.8 m) below the crown-saver limit; a block lowered through the top reads as racking
+// highest string top Live can leave free in the slips: slips set with the block at the crown-saver
+// limit, broken out by lowering the block 0.65 m (more than the 0.6 m the driver reads as a
+// break-out, less than the 1.0 m it reads as racking); lower down it is broken out by lifting 0.8 m
 const BREAK_LIFT = 0.8;
-const FREE_MAX = HOIST_MAX - BREAK_LIFT - SAVER;
+const BREAK_DROP = 0.65;
+const FREE_MAX = HOIST_MAX - SAVER;
 const MARGIN = 0.3;          // a lowering to connection height stops at least this far off bottom
 const OPEN = 0.3;
 const CASED = 0.6;
@@ -125,9 +132,9 @@ function buildState(c, tick) {
   feed(4, () => ({ blockHeight: q, slips: true, hookload: 250, bitDepth: +bit.toFixed(3) }));
   if (c.hold === 'hookSlips') return L0;
   // break out: the block leaves the string in the slips
-  const away = Math.min(HOIST_MAX, q + BREAK_LIFT);
-  feed(4, () => ({ blockHeight: away, slips: true, hookload: 250, bitDepth: +bit.toFixed(3) }));
-  q = away;
+  // moved at 0.5 m/s (a step in one sample is carried on by the validator's prediction and reads as racking)
+  const away = q + BREAK_LIFT <= HOIST_MAX ? q + BREAK_LIFT : q - BREAK_DROP;
+  feed(5, () => { q = toward(q, away, 0.1); return { blockHeight: q, slips: true, hookload: 250, bitDepth: +bit.toFixed(3) }; });
   if (c.hold === 'free') return L0;
   // pick the string up in the elevator: block an elevator gap above made up, slips pulled
   const qe = c.top + SAVER + ELEV_GAP;
@@ -138,7 +145,9 @@ function buildState(c, tick) {
 }
 
 /* ---------------- per-tick checks ---------------- */
-const fails = { depth: [], held: [], speed: [], handover: [], refuse: [], margin: [], hm7: [] };
+const fails = { depth: [], held: [], speed: [], handover: [], refuse: [], margin: [], hm7: [], reach: [], tripLower: [] };
+let tripOutTicks = 0;
+let maxFreeTop = -Infinity;
 const push = (k, m) => { if (fails[k].length < 40) fails[k].push(m); };
 let ticks = 0;
 let refusals = 0;
@@ -168,6 +177,11 @@ function tracker(tag) {
         if (p.empty && r.empty && dq > EMPTY_SCREEN * DT * TOL + 1e-9) push('speed', `${tag}: t ${fmt(t, 2)} "${r.label}" empty top drive moved ${fmt(dq)} m`);
         if (dbit > 1e-6) push('speed', `${tag}: t ${fmt(t, 2)} "${r.label}" string in the slips moved ${fmt(dbit)} m`);
       }
+    }
+    // HM-9: Trip out lowering a made-up string toward bottom stops at least the margin off it
+    if (p && r.mode === 'hoisting' && p.mode === 'hoisting' && r.conn && p.conn) {
+      tripOutTicks++;
+      if (r.q < p.q - 1e-9 && r.hole - r.bit < MARGIN - 1e-6) push('tripLower', `${tag}: t ${fmt(t, 2)} "${r.label}" Trip out lowered the string to ${fmt(r.hole - r.bit)} m off bottom`);
     }
     p = r;
   };
@@ -214,6 +228,7 @@ function oneCase(c, mode) {
   const L0 = buildState(c, tick);
   const { rig, statuses } = L0;
   const s = rig.state;
+  if (!s.connected && !s.stringInElevator && s.slips >= 0.999) maxFreeTop = Math.max(maxFreeTop, s.stringTopY);
   const n0 = statuses.length;
   rig.setMode(mode);
   const ranHandOver = statuses.slice(n0).some((m) => HANDOVER_TEXT.test(m));
@@ -246,7 +261,7 @@ const HOLDS = ['hook', 'hookSlips', 'free', 'elev', 'elevSlips'];
 const SETBACKS = ['empty', 'part', 'full'];
 // fixed corners first: just above the stump, a stand above it, the highest top Live can leave, below
 // the stump, with the bit near bottom; then seeded cases
-const TOPS = [STUMP + 0.05, STUMP + 0.25, STUMP + 28.5, STUMP + 29.0, FREE_MAX, HOIST_MIN - SAVER];
+const TOPS = [STUMP + 0.05, STUMP + 0.25, STUMP + 28.5, STUMP + 29.0, HOIST_MAX - BREAK_LIFT - SAVER, HOIST_MAX - SAVER - 0.3, FREE_MAX, HOIST_MIN - SAVER];
 const cases = [];
 for (const top of TOPS) for (const off of [0, 0.3, 0.8]) cases.push({ top, off, hold: 'free', setback: 'part' });
 cases.push({ top: STUMP + 29.3, off: 0.1, hold: 'free', setback: 'full' }, { top: STUMP + 29.3, off: 0.1, hold: 'free', setback: 'empty' });
@@ -260,6 +275,71 @@ while (cases.length < CASES) {
   cases.push({ top, off, hold, setback: SETBACKS[Math.floor(rand() * SETBACKS.length)] });
 }
 for (const c of cases) for (const mode of MODES) oneCase(c, mode);
+
+/* ---------------- HM-9 directed: made up on the hook above one stand over the slips, near bottom ---------------- */
+// Trip out from here picks up circulating to slip height plus one stand (q 38.15 m), a move down. With
+// the bit less than that move plus the margin off bottom it must be refused, naming a mode that starts.
+const Q_MID = STUMP + SAVER + 28.5;
+let hm9Directed = 0;
+let hm9Refused = 0;
+for (const q of [38.4, 39.0, 39.8]) {
+  for (const extra of [0.02, 0.1, 0.2, 0.29, 0.31, 0.6]) {
+    const r0 = makeRig();
+    const s0 = r0.state;
+    s0.q = q;
+    s0.stringTopY = q - SAVER;
+    const off = q - Q_MID + extra;
+    s0.stringLength = (s0.holeDepth - off) + (s0.stringTopY - FLOOR);
+    const plain = structuredClone({ ...s0, stand: null, single: null, build: null });
+    const rig = makeRig();
+    rig.live = new LiveDriver(new TelemetryValidator());
+    rig.loadState(plain);
+    const tag = `made up at q ${fmt(q, 2)}, ${fmt(off, 2)} m off bottom -> Trip out`;
+    const tick = tracker(tag);
+    hm9Directed++;
+    rig.setMode('hoisting');
+    runRequest(rig, tick, 0, 600);
+    if (rig.refusal) {
+      hm9Refused++;
+      const named = namedModes(rig.refusal).filter((m) => m !== 'hoisting');
+      if (!named.length || !named.some((m) => startsFrom(plain, m))) push('tripLower', `${tag}: refused "${rig.refusal}", and ${named.join('/') || 'no mode'} does not start`);
+    }
+  }
+}
+if (!hm9Refused) push('tripLower', 'no directed Trip out near bottom was refused');
+
+/* ---------------- HM-8: a string top out of reach, built directly ---------------- */
+let reachCases = 0;
+// out of reach, and the highest free top Live can leave with the bit on bottom (pulling slips there cannot
+// lift the bit the lowering margin off bottom)
+for (const [top, off] of [[HOIST_MAX - SAVER + 0.05, 5], [HOIST_MAX - SAVER + 0.4, 5], [HOIST_MAX - 0.1, 5], [FREE_MAX, 0], [FREE_MAX - 0.1, 0.1]]) {
+  for (const mode of MODES) {
+    const r0 = makeRig();
+    const s0 = r0.state;
+    // free in the slips with its top above the crown-saver limit less the saver sub; length kept so
+    // the bit stays where it was
+    s0.connected = false;
+    s0.saverMadeUp = false;
+    s0.slips = 1;
+    s0.stringLength += top - s0.stringTopY;
+    s0.stringTopY = top;
+    s0.q = HOIST_MAX;
+    s0.stringLength += (s0.holeDepth - off) - (s0.stringLength - (top - FLOOR));
+    const plain = structuredClone({ ...s0, stand: null, single: null, build: null });
+    const rig = makeRig();
+    rig.live = new LiveDriver(new TelemetryValidator());
+    rig.loadState(plain);
+    const before = { top: rig.state.stringTopY, bit: rig.state.bitDepth };
+    reachCases++;
+    rig.setMode(mode);
+    let started = false;
+    for (let t = 0; t < 300 && (rig.busy || rig.pending); t += DT) { rig.update(DT, t * 1000); if (!rig.pending && rig.mode === mode && rig.busy) started = true; }
+    const tag = `top ${fmt(top, 2)} -> ${mode}`;
+    if (rig.refusal !== HANDOVER_REFUSAL) push('reach', `${tag}: refusal "${rig.refusal}"${started ? ', and the mode started' : ''}`);
+    else if (started) push('reach', `${tag}: refused but the mode started`);
+    if (Math.abs(rig.state.stringTopY - before.top) > 1e-6 || Math.abs(rig.state.bitDepth - before.bit) > 1e-6) push('reach', `${tag}: string moved (top ${fmt(before.top)} -> ${fmt(rig.state.stringTopY)}, bit ${fmt(before.bit)} -> ${fmt(rig.state.bitDepth)})`);
+  }
+}
 
 /* ---------------- HM-7: trip out to a full setback, Live on the simulated trip feed, Idle ---------------- */
 for (const secs of [240, 420]) {
@@ -296,13 +376,17 @@ for (const secs of [240, 420]) {
 }
 
 const cut = (a) => (a.length ? `${a.length} failures: ${a.slice(0, 3).join(' | ')}` : '');
-const sum = `seed ${SEED}, ${cases.length} states x ${MODES.length} modes (${cases.length * MODES.length} cases), ${handOvers} hand-overs, ${refusals} refusals, ${ticks} ticks`;
+const sum = `seed ${SEED}, ${cases.length} states x ${MODES.length} modes (${cases.length * MODES.length} cases), ${handOvers} hand-overs, ${refusals} refusals, ${ticks} ticks, highest free string top left by Live ${fmt(maxFreeTop, 2)} m`;
+// the sweep must reach the highest free string top Live can leave
+if (p1 && !(maxFreeTop >= FREE_MAX - 0.01)) push('handover', `the highest free string top reached was ${fmt(maxFreeTop, 2)} m, not ${fmt(FREE_MAX, 2)} m`);
 if (p1) rep.check('HM-1', 'bit never below the hole, depth rules hold on every tick', !fails.depth.length, cut(fails.depth) || sum);
 if (p1) rep.check('HM-2', 'string held by slips, elevator or top drive on every tick', !fails.held.length, cut(fails.held) || sum);
 if (p1) rep.check('HM-3', 'outside Live the string and the empty top drive move within their limits', !fails.speed.length, cut(fails.speed) || sum);
 if (p1) rep.check('HM-4', 'after a hand-over the string needs none (or the mode is refused), and asking again repeats none', !fails.handover.length, cut(fails.handover) || sum);
 if (p2) rep.check('HM-5', 'every refusal names a mode that starts from that same state', !fails.refuse.length, cut(fails.refuse) || sum);
 if (p1) rep.check('HM-6', `a hand-over ending made up leaves the bit at least ${MARGIN} m off bottom`, !fails.margin.length, cut(fails.margin) || sum);
+if (p1) rep.check('HM-8', 'a string top out of reach of the top drive is refused for every mode with the out-of-reach reason, nothing moved', !fails.reach.length, cut(fails.reach) || `${reachCases} cases`);
+if (p1) rep.check('HM-9', `Trip out after a hand-over never lowers a made-up string to less than ${MARGIN} m off bottom`, !fails.tripLower.length && tripOutTicks > 0, cut(fails.tripLower) || `${tripOutTicks} Trip out ticks made up; ${hm9Directed} directed cases near bottom, ${hm9Refused} refused naming a mode that starts`);
 if (p2) rep.check('HM-7', 'trip out to a full setback, Live on the trip feed 240 and 420 s, Idle: every refusal names a mode that starts', !fails.hm7.length, cut(fails.hm7) || 'no refusal leads nowhere');
 const failed = rep.print();
 process.exit(failed ? 1 : 0);

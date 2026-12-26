@@ -537,6 +537,18 @@ export function needsHandOver(s) {
 }
 
 /**
+ * A string in the slips the top drive cannot take over: its top is out of reach (above LAYOUT.hoistMax
+ * less the saver sub; Live never leaves one, its block is clamped), or so high that, once made up,
+ * pulling slips cannot lift the bit LAYOUT.lowerOffBottomMin off bottom under the crown-saver limit
+ * (Live can leave one: slips set at the limit with the bit on bottom).
+ */
+export function handOverBlocked(s) {
+  if (s.stringInElevator || s.connected) return false;
+  return s.stringTopY + SAVER > L.hoistMax + 1e-9
+    || offBottom(s) + Math.min(0.3, L.hoistMax - (s.stringTopY + SAVER)) < L.lowerOffBottomMin - 1e-9;
+}
+
+/**
  * Hand-over from Live, run before the requested mode. A string in the elevator: set slips, open the
  * elevator, lower the top drive onto the box, make it up and pull slips, so it ends made up on the
  * hook where it was. A string in the slips with its top off the stump (a stand still standing above
@@ -552,9 +564,9 @@ export function* handOverProgram(s) {
     yield* makeUpToString();
     yield pullSlips();
   } else if (needsHandOver(s)) {
-    // a top the top drive cannot reach (above LAYOUT.hoistMax less the saver sub) is left as it is: the
-    // controller refuses the requested mode with a reason. Live never leaves one (its block is clamped)
+    // a top the top drive cannot take over is left as it is: the controller refuses the requested mode
     if (s.stringTopY + SAVER > L.hoistMax + 1e-9) return;
+    if (handOverBlocked(s)) return;
     yield* makeUpToString();
     yield pullSlips();
     yield* toConnectionHeight(s);
@@ -726,8 +738,8 @@ export function tripOutRefusal(s) {
   if (s.connected && s.slips < 1 && s.q > Q_SLIPS + 0.3 + 1e-9 && nextEmptySlot(s) < 0) return `Setback full: there is no slot for the stand above the slips. ${wayOn(s)}`;
   if (!s.tripPrepared && tripNeedsMidStand(s) && nextEmptySlot(s) < 0) return `Setback full: there is no slot for the stand picked up off bottom. ${wayOn(s)}`;
   // the mid-stand pick-up goes to slip height plus one stand; from higher up that is a move down, which
-  // must not reach bottom (a hoist position only Live can leave)
-  if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) <= s.q - Q_MID_STAND + 0.01) {
+  // must stop at least LAYOUT.lowerOffBottomMin off bottom (a hoist position only Live can leave)
+  if (s.connected && s.slips < 1 && s.q > Q_MID_STAND + 1e-9 && offBottom(s) < s.q - Q_MID_STAND + L.lowerOffBottomMin - 1e-9) {
     return `The bit is ${offBottom(s).toFixed(2)} m off bottom with the top drive above one stand over the slips. Drill the stand down with Drilling first.`;
   }
   return null;
