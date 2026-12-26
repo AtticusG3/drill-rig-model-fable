@@ -62,11 +62,17 @@ html, body {
 #ui.collapsed .panel-body { display: none; }
 
 .panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--panel-border);
+  background: #141a20;
+}
+.head-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--panel-border);
   background: linear-gradient(180deg, #1b2229, #141a20);
 }
 .panel-header h1 {
@@ -108,6 +114,8 @@ html, body {
 }
 .row label { flex: 1; color: var(--text); }
 .row .value { font-family: var(--mono); color: var(--accent); min-width: 58px; text-align: right; }
+/* always-visible explanation under a control (phones have no hover) */
+.row-hint { margin: -2px 0 8px; font-size: 12px; line-height: 1.35; color: #a3aebb; }
 
 input[type="range"] {
   flex: 1.4;
@@ -254,23 +262,65 @@ input.text {
 .tele-flags .flag.warn { border-left-color: var(--accent); color: #e6d39a; }
 .tele-flags .flag.error { border-left-color: var(--warn); color: #ffb08f; }
 
+/* ---------- Panel line and readouts: always in view, also collapsed ---------- */
+/* opaque background so the text contrast does not depend on the scene behind the panel */
+.now { padding: 6px 12px 8px; background: #141a20; cursor: default; }
+.now-line {
+  font-size: 13px;
+  line-height: 1.3;
+  color: #f4f6f8;
+  font-weight: 600;
+}
+.now-line.paused { color: #ffd34d; }
+.readouts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 8px;
+  margin: 6px 0 0;
+}
+.readout { min-width: 0; }
+.readout dt { font-size: 12px; color: #a3aebb; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.readout dd { margin: 0; font-family: var(--mono); font-size: 12px; color: #f4f6f8; line-height: 1.3; white-space: nowrap; }
+.notice {
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--warn);
+  background: #1c1512;
+  color: #ffc2a8;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.notice[hidden] { display: none; }
+
 /* ---------- Collapsed header shows the current operation ---------- */
 .panel-header { cursor: pointer; user-select: none; -webkit-user-select: none; }
 .panel-header .op {
   display: none;
   flex: 1;
   min-width: 0;
-  max-width: 260px;
+  max-width: none;
   margin: 0 10px;
-  font-family: var(--mono);
+  font-family: var(--font);
   font-size: 11px;
+  line-height: 1.3;
+  padding: 4px 0;
   color: #cfe6ff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* wraps instead of cutting off: a status is read in full, never ended with an ellipsis */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-#ui.collapsed .panel-header .op { display: block; }
+#ui.collapsed .panel-header .op { display: block; margin-left: 0; }
+/* closed: the status takes the title's place so it can be read in full; the title stays for screen readers */
+#ui.collapsed .panel-header h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 #ui.collapsed .panel-header { border-bottom: none; }
+#ui.collapsed { width: 300px; }
 #hint { transition: opacity 0.8s; pointer-events: none; }
 #hint.faded { opacity: 0; }
 
@@ -283,7 +333,8 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) {
   /* finger-sized controls; 16 px text in fields stops iOS zooming the page on focus */
   #ui { font-size: 14px; }
-  .panel-header { padding: 0 8px 0 14px; min-height: 48px; }
+  .head-top { padding: 0 8px 0 14px; min-height: 48px; }
+  .now { padding: 4px 14px 8px; }
   .panel-header h1 { font-size: 13px; }
   .panel-header button { width: 40px; height: 40px; font-size: 20px; border: none; }
   .panel-header .op { font-size: 12px; }
@@ -319,14 +370,13 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
     padding-bottom: env(safe-area-inset-bottom);
   }
   #ui.collapsed { width: auto; }
-  .panel-header {
-    position: sticky;
-    top: 0;
-    z-index: 2;
+  .panel-header { border-radius: 14px 14px 0 0; }
+  .head-top {
     border-radius: 14px 14px 0 0;
     padding-left: max(14px, env(safe-area-inset-left));
     padding-right: max(8px, env(safe-area-inset-right));
   }
+  .now { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
   .panel-header .op { max-width: none; }
   .section { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
   #hint {

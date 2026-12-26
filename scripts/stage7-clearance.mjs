@@ -1,0 +1,417 @@
+// S7-08 clearance (slow, a few minutes). Runs the contract's run list headless and measures, every tick
+// at 30 ticks a second, the surface-to-surface clearance between handled pipe, links, elevator and top
+// drive and every obstacle the criterion names. Pipe is modelled at tool-joint diameter over its whole
+// length; overlapping boxes count as 0. Geometry comes from src/layout.js and the sizes the rig view
+// draws (noted inline). The only exemptions are contract inputs.clearance.
+//   node scripts/stage7-clearance.mjs [--json out.json]
+import fs from 'node:fs';
+import * as THREE from 'three';
+import { makeRig, run, fmt, DT, L, RS } from './lib/stage7-harness.mjs';
+import { TelemetryValidator } from '../src/telemetry/validator.js';
+import { LiveDriver } from '../src/telemetry/liveDriver.js';
+import { RigFeed } from './lib/rig-feed.mjs';
+import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings } from '../src/structure.js';
+import { hoseSag } from '../src/hoseSag.js';
+
+const LIMIT = 0.03;
+// Clear centre lane between the tool-joint surfaces of racked stands either side of well centre (m,
+// contract S7-08). The handled stand, elevator and derrickman work along x = 0 from well centre to
+// the derrickman's position, so the lane is measured from x = 0 on each side.
+const LANE = 1.3;
+const t0 = Date.now();
+const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const SQ2 = Math.SQRT2;
+const { getElevatorPoint, tubularBottom, troughFrame, slotPos, STAND, MOUSE_Z } = RS;
+const SLOTS = L.setbackXs.length * L.setbackZs.length;
+
+/* ---------------- distance helpers ---------------- */
+const _d1 = V(), _d2 = V(), _r = V();
+function segSeg(p1, q1, p2, q2) {
+  _d1.subVectors(q1, p1); _d2.subVectors(q2, p2); _r.subVectors(p1, p2);
+  const a = _d1.dot(_d1), e = _d2.dot(_d2), f = _d2.dot(_r);
+  let s, t;
+  if (a <= 1e-12 && e <= 1e-12) return p1.distanceTo(p2);
+  if (a <= 1e-12) { s = 0; t = Math.min(1, Math.max(0, f / e)); } else {
+    const c = _d1.dot(_r);
+    if (e <= 1e-12) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else {
+      const b = _d1.dot(_d2), den = a * e - b * b;
+      s = den > 1e-12 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
+    }
+  }
+  const cx = p1.x + _d1.x * s - (p2.x + _d2.x * t), cy = p1.y + _d1.y * s - (p2.y + _d2.y * t), cz = p1.z + _d1.z * s - (p2.z + _d2.z * t);
+  return Math.sqrt(cx * cx + cy * cy + cz * cz);
+}
+function ptBox(p, b) {
+  const dx = Math.max(b.min[0] - p.x, 0, p.x - b.max[0]);
+  const dy = Math.max(b.min[1] - p.y, 0, p.y - b.max[1]);
+  const dz = Math.max(b.min[2] - p.z, 0, p.z - b.max[2]);
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+const _p = V();
+function segBox(a, b, box) {
+  let lo = 0, hi = 1;
+  for (let it = 0; it < 40; it++) {
+    const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+    if (ptBox(_p.lerpVectors(a, b, m1), box) < ptBox(_p.lerpVectors(a, b, m2), box)) hi = m2; else lo = m1;
+  }
+  return ptBox(_p.lerpVectors(a, b, (lo + hi) / 2), box);
+}
+function boxBox(a, b) {
+  const dx = Math.max(a.min[0] - b.max[0], 0, b.min[0] - a.max[0]);
+  const dy = Math.max(a.min[1] - b.max[1], 0, b.min[1] - a.max[1]);
+  const dz = Math.max(a.min[2] - b.max[2], 0, b.min[2] - a.max[2]);
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+/** Distance from point p to a hollow vertical tube (axis x, z; bore r0; outside r1; y from y0 to y1). */
+function ptTube(p, T) {
+  const r = Math.hypot(p.x - T.x, p.z - T.z);
+  const dr = Math.max(0, T.r0 - r, r - T.r1);
+  const dy = Math.max(0, T.y0 - p.y, p.y - T.y1);
+  return Math.hypot(dr, dy);
+}
+function segTube(a, b, T) {
+  let best = Infinity;
+  for (let i = 0; i <= 80; i++) best = Math.min(best, ptTube(_p.lerpVectors(a, b, i / 80), T));
+  return best;
+}
+const seg = (a, b, r) => ({ t: 'seg', a, b, r });
+const box = (min, max) => ({ t: 'box', min, max });
+const tube = (x, z, r0, r1, y0, y1) => ({ t: 'tube', x, z, r0, r1, y0, y1, min: [x - r1, y0, z - r1], max: [x + r1, y1, z + r1] });
+function dist(A, B) {
+  if (A.t === 'seg' && B.t === 'seg') return segSeg(A.a, A.b, B.a, B.b) - A.r - B.r;
+  if (A.t === 'seg' && B.t === 'box') return segBox(A.a, A.b, B) - A.r;
+  if (A.t === 'box' && B.t === 'seg') return segBox(B.a, B.b, A) - B.r;
+  if (A.t === 'seg' && B.t === 'tube') return segTube(A.a, A.b, B) - A.r;
+  if (A.t === 'box' && B.t === 'tube') return boxBox(A, B);
+  return boxBox(A, B);
+}
+
+/* ---------------- fixed obstacles (mast.js, mudSystem.js, substructure.js) ---------------- */
+const bayH = (L.mastTopY - L.mastBaseY) / L.mastBays;
+const halfXAt = (i) => L.mastBaseHalfX + (L.mastTopHalfX - L.mastBaseHalfX) * (i / L.mastBays);
+const vSide = Math.sign(L.catwalkZ0);       // V-door face sign, from the catwalk
+const ring = (i) => {
+  const y = L.mastBaseY + i * bayH, hx = halfXAt(i), hz = L.mastHalfZ;
+  return [V(-hx, y, -hz), V(hx, y, -hz), V(hx, y, hz), V(-hx, y, hz)];
+};
+const FACE_V = vSide > 0 ? 2 : 0;           // ring face index on the V-door side
+function mastMembers() {
+  const legs = [], bracing = [], rails = [];
+  const legR = 0.22 / 2 * SQ2;               // legs: 'box' beams 0.22
+  for (let i = 0; i < L.mastBays; i++) {
+    const b = ring(i), t = ring(i + 1);
+    for (let k = 0; k < 4; k++) legs.push(seg(b[k], t[k], legR));
+    const open = t[0].y <= L.mastFrontOpenTopY + 1e-6;
+    const faces = [true, i >= 1, true, i >= 1];
+    faces[FACE_V] = !open;
+    const crown = i === L.mastBays - 1;
+    const hr = crown ? 0.11 : 0.085, dr = crown ? 0.08 : 0.065;
+    for (let f = 0; f < 4; f++) {
+      const ringMember = !(f === FACE_V && open && t[0].y < L.mastFrontOpenTopY - 1e-6);
+      if (ringMember) bracing.push(seg(t[f], t[(f + 1) % 4], hr));
+      if (faces[f]) {
+        const j = (f + 1) % 4;
+        bracing.push(seg(b[f], t[j], dr), seg(b[j], t[f], dr));
+        const my = b[0].y + bayH / 2, hx = (halfXAt(i) + halfXAt(i + 1)) / 2, hz = L.mastHalfZ;
+        const m = [V(-hx, my, -hz), V(hx, my, -hz), V(hx, my, hz), V(-hx, my, hz)];
+        bracing.push(seg(m[f], m[j], 0.05));
+      }
+    }
+  }
+  const r0 = ring(0);
+  for (let i = 0; i < 4; i++) bracing.push(seg(r0[i], r0[(i + 1) % 4], 0.12));
+  for (const n of r0) legs.push(box([n.x - 0.375, n.y, n.z - 0.375], [n.x + 0.375, n.y + 0.6, n.z + 0.375]));
+  for (const sx of [-1, 1]) {
+    rails.push(seg(V(sx * L.guideRailX, L.mastBaseY + 1, L.guideRailZ), V(sx * L.guideRailX, L.crownUndersideY - 0.3, L.guideRailZ), 0.08 / 2 * SQ2));
+    for (let i = 1; i < L.mastBays; i++) {
+      const y = ring(i)[0].y;
+      rails.push(seg(V(sx * L.guideRailX, y, L.guideRailZ - vSide * 0.08), V(sx * L.guideRailX, y, -vSide * L.mastHalfZ), 0.05 / 2 * SQ2));   // brackets to the face opposite the V-door
+    }
+  }
+  return { legs, bracing, rails };
+}
+function boardParts() {
+  const B = fingerboardGeometry();
+  const fingers = [...B.fingers, ...B.latches].map(([a, b]) => box(a, b));   // box-section fingers and their latches
+  const board = B.beams.map(([a, b, r]) => seg(V(...a), V(...b), r));
+  for (const bx of B.boxes) board.push(box(bx[0], bx[1]));
+  return { fingers, board };
+}
+function standpipeParts() {
+  const x = L.standpipeX, z = L.standpipeZ, parts = [];
+  parts.push(seg(V(x, L.floorY, z), V(x, L.standpipeTopY, z), 0.12));
+  for (const [a, b, r] of gooseneckElbow()) parts.push(seg(V(...a), V(...b), r));   // steel gooseneck elbow (src/structure.js)
+  parts.push(box([x - 0.3, L.floorY, z - 0.25], [x + 0.58, L.floorY + 1.4, z + 0.25]));   // manifold and valve wheels
+  for (const c of standpipeClamps()) parts.push(seg(V(...c[0]), V(...c[1]), 0.05 / 2 * SQ2));
+  return parts;
+}
+const MAST = mastMembers();
+const BOARD = boardParts();
+const STANDPIPE = standpipeParts();
+const [mhx, mhy, mhz] = L.mousehole;
+// substructure.js: scabbard r 0.2 and collar r 0.24 up to mouseholeCollarTop; bore r 0.15 (the drawn
+// liner below the floor). A pipe run down the bore is inside the hole, so the tube is hollow.
+const SCABBARD = tube(mhx, mhz, 0.15, 0.24, mhy - 1.0, mhy + L.mouseholeCollarTop);
+const DERRICKMAN = [seg(V(...L.derrickmanPos).setY(L.monkeyBoardY + 0.3), V(...L.derrickmanPos).setY(L.monkeyBoardY + 1.8), 0.3)];
+const TJ = L.toolJointOD / 2;
+
+/* ---------------- moving parts for a state ---------------- */
+const swingAngle = Math.atan2(MOUSE_Z, L.roughneckWorkX);
+const mouseReach = Math.hypot(MOUSE_Z, L.roughneckWorkX);
+const E = V();
+const hoseCurve = new THREE.CubicBezierCurve3(V(), V(), V(), V());
+const HOSE_A = V(L.standpipeX + L.standpipeGooseneck[0], L.standpipeTopY + L.standpipeGooseneck[1], L.standpipeZ + L.standpipeGooseneck[2]);
+function hoseSegs(q) {
+  const b = V(L.hoseInlet[0], q + L.hoseInlet[1], L.hoseInlet[2]);
+  const a = HOSE_A;
+  const { v1, v2 } = hoseSag(a, b, L.rotaryHoseLength, L.rotaryHoseMinSag);   // the view's sag rule (src/hoseSag.js)
+  hoseCurve.v0.copy(a); hoseCurve.v3.copy(b);
+  hoseCurve.v1.set(...v1);
+  hoseCurve.v2.set(...v2);
+  const pts = hoseCurve.getPoints(48);
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) out.push(seg(pts[i], pts[i + 1], 0.1));
+  // end fittings: fixed at the gooseneck, and at the top drive moving with the hoist (src/structure.js)
+  for (const p of HOSE_FIXED_FIT) out.push(p);
+  for (const p of inletFittingSegs(q)) out.push(p);
+  return out;
+}
+const fitSegs = (f, dy = 0) => [...f.steel, ...f.cable].map(([a, b, r]) => seg(V(a[0], a[1] + dy, a[2]), V(b[0], b[1] + dy, b[2]), r));
+const HOSE_FIXED_FIT = fitSegs(hoseFixedEndFittings());
+const INLET_FIT = hoseInletFittings();
+/** Top drive end fittings of the rotary hose at hoist position q (local to the quill datum, so they move with q). */
+const inletFittingSegs = (q) => fitSegs(INLET_FIT, q);
+function roughneckParts(s) {
+  const carX = L.roughneckParkX + (L.roughneckWorkX - L.roughneckParkX) * s.roughneck;
+  const th = swingAngle * (s.roughneckSwing || 0);
+  const reach = L.roughneckReach + (mouseReach - L.roughneckReach) * (s.roughneckSwing || 0);
+  const w = (lx) => V(carX + lx * Math.cos(th), 0, -lx * Math.sin(th));
+  const c0 = w(0.7), c1 = w(-0.45), h = w(-reach + 0.12), a0 = w(0);
+  return [
+    seg(V(c0.x, L.floorY + 0.5, c0.z), V(c1.x, L.floorY + 0.5, c1.z), 0.5),
+    seg(V(a0.x, L.floorY + 1.15, a0.z), V(h.x, L.floorY + 1.15, h.z), 0.2),
+    seg(V(h.x, L.rotaryTopY + 0.25, h.z), V(h.x, L.rotaryTopY + 1.15, h.z), 0.38),
+  ];
+}
+function troughParts(s) {
+  const f = troughFrame(s.catwalk);
+  const a = f.T.clone().addScaledVector(f.n, 0.2);
+  return [seg(a, a.clone().addScaledVector(f.u, L.troughLength), 0.5)];
+}
+function topDriveParts(q) {
+  const gz = L.guideRailZ;
+  return [
+    box([-0.9, q - 0.5, -1.2], [0.9, q + L.blockTopLocal, 1.05]),
+    box([-L.guideRailX - 0.21, q + 1.55, Math.min(gz - 0.06, gz + 0.39)], [L.guideRailX + 0.21, q + 4.35, Math.max(gz - 0.06, gz + 0.39)]),
+    ...inletFittingSegs(q),             // the hose end fittings that ride on the top drive
+  ];
+}
+function linkParts(s) {
+  getElevatorPoint(s, E);
+  return [-1, 1].map((sx) => seg(V(sx * 0.75, s.q + L.linkPivotLocal, 0), V(sx * 0.42, E.y, E.z), 0.045));
+}
+function elevatorParts(s) {
+  // topDrive.js: ring 0.2 + 0.075 tube, link ears at x +-0.34, body to z +0.3
+  getElevatorPoint(s, E);
+  return [box([E.x - 0.44, E.y - 0.14, E.z - 0.3], [E.x + 0.44, E.y + 0.1, E.z + 0.32])];
+}
+const _b = V();
+const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
+
+/* ---------------- measurement ---------------- */
+const MOVERS = ['handled pipe', 'links', 'elevator', 'top drive'];
+const OBST = ['racked stands', 'fingerboard', 'racking board', 'mast legs', 'mast bracing', 'guide rails', 'standpipe', 'rotary hose', 'catwalk trough', 'iron roughneck', 'derrickman', 'mousehole scabbard and collar', 'joint in the mousehole'];
+function makeRec(name) { return { name, pairs: {}, ticks: 0, fails: [], lane: Infinity, laneTicks: 0, laneFails: [] }; }
+function note(rec, mover, obst, d, label, q) {
+  const k = `${mover} | ${obst}`;
+  const p = rec.pairs[k];
+  if (!p || d < p.d) rec.pairs[k] = { d, label, q };
+  if (d < LIMIT && rec.fails.length < 20) rec.fails.push(`${fmt(d)} m ${k} at q ${fmt(q, 2)} "${label}"`);
+}
+function measure(rec, s, label) {
+  rec.ticks++;
+  const racked = [];
+  for (let i = 0; i < SLOTS; i++) {
+    if (!s.setback[i] || (s.stand && s.stand.slot === i)) continue;
+    const p = slotPos(i);
+    racked.push(seg(V(p.x, L.setbackY, p.z), V(p.x, L.setbackY + STAND, p.z), TJ));
+  }
+  // clear lane, measured on the racked stands this tick: twice the smallest surface distance of a
+  // racked stand from x = 0 (a stand across x = 0 leaves no lane), for stands between well centre and
+  // the derrickman's position in z
+  const laneZ = [Math.min(0, L.derrickmanPos[2]), Math.max(0, L.derrickmanPos[2])];
+  let half = Infinity;
+  for (const r of racked) {
+    const z0 = Math.min(r.a.z, r.b.z) - r.r, z1 = Math.max(r.a.z, r.b.z) + r.r;
+    if (z1 < laneZ[0] || z0 > laneZ[1]) continue;
+    const x0 = Math.min(r.a.x, r.b.x), x1 = Math.max(r.a.x, r.b.x);
+    const gap = x0 <= 0 && x1 >= 0 ? 0 : Math.min(Math.abs(x0), Math.abs(x1));
+    half = Math.min(half, Math.max(0, gap - r.r));
+  }
+  if (half < Infinity) {
+    rec.laneTicks++;
+    const lane = 2 * half;
+    if (lane < rec.lane) rec.lane = lane;
+    if (lane < LANE - 1e-9 && rec.laneFails.length < 20) rec.laneFails.push(`clear lane ${fmt(lane)} m < ${LANE} m between racked stands at q ${fmt(s.q, 2)} "${label}"`);
+  }
+  const inMouse = s.build && s.build.attach === 'mousehole' ? s.build : null;
+  const mouseJoint = inMouse ? [seg(V(mhx, mhy + L.mouseholeCollarTop, mhz), inMouse.top.clone(), TJ)] : [];
+  const hose = hoseSegs(s.q);
+  const gripping = s.roughneck > 0.001;
+  const obst = {
+    'racked stands': racked, fingerboard: BOARD.fingers, 'racking board': BOARD.board, 'mast legs': MAST.legs, 'mast bracing': MAST.bracing,
+    'guide rails': MAST.rails, standpipe: STANDPIPE, 'rotary hose': hose, 'catwalk trough': troughParts(s),
+    'iron roughneck': roughneckParts(s), derrickman: DERRICKMAN, 'mousehole scabbard and collar': [SCABBARD], 'joint in the mousehole': mouseJoint,
+  };
+  getElevatorPoint(s, E);
+  const elevOverMouse = Math.hypot(E.x - mhx, E.z - mhz) < 0.05;
+  const movers = { links: linkParts(s), elevator: elevatorParts(s), 'top drive': topDriveParts(s.q) };
+  const pipes = [];
+  for (const key of ['stand', 'single', 'build']) {
+    const t = s[key];
+    if (!t || t === inMouse) continue;
+    pipes.push({ key, t, part: pipeOf(t) });
+  }
+  for (const [mn, parts, pkey] of [...pipes.map((p) => ['handled pipe', [p.part], p.key]), ...Object.entries(movers).map(([k, v]) => [k, v, null])]) {
+    for (const on of OBST) {
+      const oparts = obst[on];
+      if (!oparts.length) continue;
+      // inputs.clearance exemptions, and only these
+      if (mn === 'handled pipe' && on === 'iron roughneck' && gripping) continue;           // pipe in the roughneck jaws while it grips
+      if (mn === 'handled pipe' && on === 'catwalk trough' && pkey === 'single') continue;   // a joint with the catwalk trough and skate
+      if (mn === 'top drive' && on === 'guide rails') continue;                              // guide dolly on the rails
+      if (mn === 'top drive' && on === 'rotary hose') continue;                              // the hose on its own end fitting
+      if (mn === 'elevator' && on === 'joint in the mousehole' && elevOverMouse) continue;   // elevator closed round that joint
+      let best = Infinity;
+      for (const m of parts) {
+        for (const o of oparts) {
+          if (mn === 'handled pipe' && on === 'joint in the mousehole') {
+            const pin = m.b;
+            if (Math.hypot(pin.x - mhx, pin.z - mhz) < 0.05) continue;                        // pin stabbed into that box
+          }
+          best = Math.min(best, dist(m, o));
+        }
+      }
+      if (best < Infinity) note(rec, mn, on, best, label, s.q);
+    }
+  }
+  // the gooseneck elbow and the rotary hose end fittings (fix round 1): every mover against them, and
+  // the top drive end fittings (they ride on the hoist) against the mast, stands and fingerboard. They
+  // are already inside 'standpipe', 'rotary hose' and 'top drive' above; this line reports them alone.
+  const fit = inletFittingSegs(s.q);
+  const fixedNew = [...GOOSENECK, ...HOSE_FIXED_FIT];
+  for (const [mn, parts] of [...pipes.map((p) => ['handled pipe', [p.part]]), ['links', movers.links], ['elevator', movers.elevator]]) {
+    for (const [on, oparts] of [['gooseneck and fixed hose fittings', fixedNew], ['top drive hose fittings', fit]]) {
+      let best = Infinity;
+      for (const m of parts) for (const o of oparts) best = Math.min(best, dist(m, o));
+      noteNew(`${mn} | ${on}`, best, label, s.q);
+    }
+  }
+  for (const on of ['mast legs', 'mast bracing', 'racked stands', 'fingerboard', 'racking board', 'guide rails']) {
+    let best = Infinity;
+    for (const m of fit) for (const o of obst[on]) best = Math.min(best, dist(m, o));
+    if (best < Infinity) noteNew(`top drive hose fittings | ${on}`, best, label, s.q);
+  }
+}
+const GOOSENECK = gooseneckElbow().map(([a, b, r]) => seg(V(...a), V(...b), r));
+const NEW_PARTS = {};
+function noteNew(k, d, label, q) {
+  if (!NEW_PARTS[k] || d < NEW_PARTS[k].d) NEW_PARTS[k] = { d, label, q };
+}
+/* ---------------- runs (contract S7-08 run list) ---------------- */
+const recs = [];
+function measured(name, rig, opts) {
+  const rec = makeRec(name);
+  run(rig, { ...opts, onTick: (r, g) => measure(rec, g.state, r.label) });
+  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
+  recs.push(rec);
+  return rec;
+}
+// 1. drilling until the setback is empty
+{
+  const rig = makeRig();
+  rig.setMode('drilling');
+  measured('Drilling until the setback is empty', rig, { maxTime: 6000 });
+  // 2. trip out until full, from that state: the setback refills with what was drilled
+  const tripRig = makeRig();
+  tripRig.setMode('hoisting');
+  measured('Trip out from reset until the setback is full', tripRig, { maxTime: 4000 });
+  // 6. the S7-04 trip in back to bottom
+  tripRig.setMode('tripIn');
+  measured('Trip in back to bottom (S7-04)', tripRig, { maxTime: 4000 });
+}
+// 3. build stands until full from the start state (trip out stopped after 8 racked)
+{
+  const rig = makeRig();
+  const r0 = rig.state.standsRacked;
+  rig.setMode('hoisting');
+  run(rig, { maxTime: 4000, until: (r, g) => { if (r.racked - r0 >= 8 && !g.seq.stopRequested) g.seq.requestStop(); return false; } });
+  rig.setMode('pipe');
+  measured('Build stands until the setback is full', rig, { maxTime: 3000 });
+}
+// 4. the 12 panel-route switches of the layout study's probe: drilling to trip out or build stands
+{
+  const rec = makeRec('Panel-route switches out of Drilling (12)');
+  for (const next of ['hoisting', 'pipe']) {
+    for (const tSwitch of [20, 45, 75, 120, 160, 210]) {
+      const rig = makeRig();
+      rig.setMode('drilling');
+      run(rig, { maxTime: tSwitch, stopWhenIdle: false, onTick: (r, g) => measure(rec, g.state, r.label) });
+      rig.setMode(next);
+      const c0 = rig.state.standsRacked + rig.state.standsBuilt;
+      run(rig, { maxTime: 1200, until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2, onTick: (r, g) => measure(rec, g.state, `${next} after ${tSwitch} s: ${r.label}`) });
+    }
+  }
+  recs.push(rec);
+}
+// 5. Live drilling and tripping from the simulated feed
+for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['trip', (f) => f.state.standsRacked >= 4]]) {
+  const rec = makeRec(`Live ${program} from the simulated feed`);
+  const feed = new RigFeed({ program, seed: 7 });
+  const v = new TelemetryValidator();
+  const rig = makeRig();
+  rig.live = new LiveDriver(v);
+  rig.setMode('live');
+  let now = 0, next = 0;
+  for (let i = 0; i < 1500 * 30; i++) {
+    feed.step(DT); now += DT * 1000;
+    if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
+    rig.update(DT, now);
+    measure(rec, rig.state, rig.state.label);
+    if (stop(feed)) break;
+  }
+  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
+  recs.push(rec);
+}
+
+/* ---------------- report ---------------- */
+let failed = 0;
+const lines = [];
+const needPairs = ['handled pipe | racked stands', 'handled pipe | fingerboard', 'links | rotary hose', 'elevator | mousehole scabbard and collar', 'links | mast bracing'];
+for (const rec of recs) {
+  const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
+  const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
+  if (rec.laneTicks === 0) missing.push('clear lane (no racked stand measured)');
+  const ok = rec.ticks > 100 && rec.fails.length === 0 && rec.laneFails.length === 0 && missing.length === 0;
+  if (!ok) failed++;
+  lines.push(`${ok ? 'PASS' : 'FAIL'}  S7-08 ${rec.name}: ${rec.ticks} ticks, closest ${entries.length ? `${fmt(entries[0][1].d)} m ${entries[0][0]} ("${entries[0][1].label}")` : 'nothing measured'}`);
+  lines.push(`      clear lane between racked stands: narrowest ${fmt(rec.lane)} m over ${rec.laneTicks} ticks (at least ${LANE} m)`);
+  if (rec.state) lines.push(`      setback ${rec.state.setback.filter(Boolean).length}/${SLOTS}, racked ${rec.state.standsRacked}, built ${rec.state.standsBuilt}, connections ${rec.state.connections}`);
+  for (const f of rec.fails.slice(0, 6)) lines.push(`      below ${LIMIT}: ${f}`);
+  for (const f of rec.laneFails.slice(0, 3)) lines.push(`      ${f}`);
+  if (missing.length) lines.push(`      pairs never measured: ${missing.join(', ')}`);
+  for (const [k, v] of entries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+}
+console.log(lines.join('\n'));
+// gooseneck elbow and hose end fittings, over every run
+const newEntries = Object.entries(NEW_PARTS).sort((a, b) => a[1].d - b[1].d);
+const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT;
+if (!newOk) failed++;
+console.log(`${newOk ? 'PASS' : 'FAIL'}  S7-08 gooseneck elbow and rotary hose end fittings, all runs: closest ${newEntries.length ? `${fmt(newEntries[0][1].d)} m ${newEntries[0][0]} at q ${fmt(newEntries[0][1].q, 2)} ("${newEntries[0][1].label}")` : 'nothing measured'}`);
+for (const [k, v] of newEntries.slice(0, 8)) console.log(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+console.log(`\n${recs.length + 1 - failed}/${recs.length + 1} clearance results passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
+process.exit(failed ? 1 : 0);

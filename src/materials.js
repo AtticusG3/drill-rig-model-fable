@@ -157,6 +157,9 @@ export const MATERIALS = {
   subSteel: mat(0x50565d, 0.65, 0.25),
   subSteelLight: mat(0x6a7178, 0.6, 0.25),
   galvanised: mat(0x9aa3a9, 0.45, 0.8),
+  fingerSteel: mat(0x555b61, 0.5, 0.55),     // fingerboard fingers: dark galvanised box section
+  boardPlateSteel: mat(0x5e656c, 0.6, 0.3),  // racking board plates bolted to the white mast legs: dark painted steel
+  conduitGrey: mat(0x8c9399, 0.5, 0.6),      // service conduits on the mast cable tray: grey painted steel
   deckPlate: mat(0xb8bec4, 0.7, 0.4, { map: makePlateTexture(10) }),
   grating: mat(0xc0c6cc, 0.8, 0.4, { map: makeGratingTexture(12) }),
 
@@ -188,6 +191,10 @@ export const MATERIALS = {
   drillCollar: mat(0xb4bbc1, 0.3, 0.9),
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
+  rotaryHose: mat(0x57534e, 0.85, 0.0),        // plain matt charcoal rubber, neutral to slightly warm (no texture: stage 7 adds none); clearly lighter than the black service loop and darker than the steel standpipe in sun and shade
+  standpipeSteel: mat(0x7d868d, 0.5, 0.55),    // standpipe, discharge line and gooseneck: weathered bare steel
+  forgedSteel: mat(0xa7adb2, 0.35, 0.85),      // hose couplings and hammer unions
+  cableJacket: mat(0x121212, 0.95, 0.0),       // electrical service loop: matt black, darker and flatter than the rotary hose
   wireRope: mat(0x4a4a4a, 0.5, 0.8),
   mudBrown: mat(0x6a4a2a, 0.9, 0.0),
   mudParticle: mat(0xc98a3a, 0.6, 0.0, { emissive: 0x8a5a1a, emissiveIntensity: 0.8 }),

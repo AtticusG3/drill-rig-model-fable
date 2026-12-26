@@ -2,7 +2,7 @@
 
 # Spec 0002: photoreal picture
 
-> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-23 · **Owner:** @kevyn
+> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
 
 **Status: approved.** The owner approved this spec and the start of stage 4 on 2026-12-23. Stages 5 and 6 each need their own go-ahead.
 
@@ -22,6 +22,8 @@ A photo of a working land rig in inland Australia, as the [build prompt](../../b
 - **Season:** dry and dusty. Wet mud only around the rotary and the mud tanks.
 - **Night:** black country around a bright rig.
 - **Lens:** a clean image. Glow on the lamps, no grain or flare.
+
+**Added on 2026-12-24.** The agents have creative freedom over scenery, wildlife, roads, sky, sun and moon, foliage, crew, litter, mud and fluids, exhaust, lighting and composition, as long as the drilling works as a real operation does. The pass criteria and budgets below still apply.
 
 ## What changes
 
@@ -83,7 +85,7 @@ All nine presets at 11:00, plus `overview` and `floor` at 17:24 (sun about 8° u
 
 ## Out of scope
 
-New rig equipment. WebGPU, volumetric clouds, real-time global illumination. Changes to the simulation. Deploying the live site.
+WebGPU, volumetric clouds, real-time global illumination. Deploying the live site. New rig equipment and simulation changes belong to stage 7, in [spec 0004](0004-drilling-accuracy.md).
 
 ## Only a real PC and phone can confirm
 
@@ -106,10 +108,14 @@ From the overview at day or low sun, it can pass as a photo at thumbnail size. C
 
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md): stage order and gates.
 - [Spec 0001: feed hardening](0001-feed-hardening.md): the distant shadow work moved into stage 4.
+- [Spec 0003: site life and safety](0003-site-life-and-safety.md): crew, incidents and easter eggs.
+- [Spec 0004: drilling accuracy](0004-drilling-accuracy.md): procedures and equipment, built before stage 5.
 
 ## Linked from
 
 <!-- backlinks:start -->
 - [Docs home](../README.md)
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
+- [Spec 0003: site life and safety](0003-site-life-and-safety.md)
+- [Spec 0004: drilling accuracy](0004-drilling-accuracy.md)
 <!-- backlinks:end -->

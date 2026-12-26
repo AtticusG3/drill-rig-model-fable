@@ -17,11 +17,12 @@ export const LINK_DROP = L.linkLength - L.linkPivotLocal;   // elevator seat bel
 export const Q_TRIP_LATCH = STUMP_Y - L.elevatorSeat + LINK_DROP;
 export const DRILL_TILT = L.drillDownTiltDeg * DEG;
 export const PICK_TILT = L.pickupTiltDeg * DEG;
-export const BACK_TILT = L.backTiltDeg * DEG;
+export const RACK_TILT = L.rackTiltDeg * DEG;               // + toward the V-door, where the fingerboard is
 export const SLOT_COUNT = L.setbackXs.length * L.setbackZs.length;
 export const MOUSE_Z = L.mousehole[2];
 export const MOUSE_TILT = Math.asin(MOUSE_Z / L.linkLength);   // link tilt that puts the elevator over the mousehole
 export const MOUSE_TOP_Y = STUMP_Y;                            // box of the joint landed in the mousehole: same working height as the stump
+export const Q_MID_STAND = Q_SLIPS + STAND;                     // string picked up from part way down a stand: lower connection at slip height
 
 export const smooth = (k) => k * k * (3 - 2 * k);
 export const lerp = (a, b, k) => a + (b - a) * k;
@@ -71,12 +72,32 @@ export const PICK_ORDER = (() => {
 })();
 export const RACK_ORDER = [...PICK_ORDER].reverse();
 
-/** A slot is reachable when every slot in front of it (same column, rows nearer the well) is empty. */
+/**
+ * A slot is reachable when nothing stands between it and the centre lane: every slot nearer the
+ * lane in the same finger row and on the same side is empty (stands enter a row from the finger
+ * tips), and every slot on the same side in rows nearer the well is empty (a stand swung from a
+ * far row leans across the nearer rows on its way to the elevator).
+ */
 export function slotReachable(s, i) {
   const nx = L.setbackXs.length;
   const col = i % nx;
-  for (let row = 0; row < Math.floor(i / nx); row++) if (s.setback[row * nx + col]) return false;
+  const row = Math.floor(i / nx);
+  const x = L.setbackXs[col];
+  for (let r = 0; r <= row; r++) {
+    for (let c = 0; c < nx; c++) {
+      const xc = L.setbackXs[c];
+      if (Math.sign(xc) !== Math.sign(x)) continue;
+      const between = r < row || Math.abs(xc) < Math.abs(x);
+      if (between && s.setback[r * nx + c]) return false;
+    }
+  }
   return true;
+}
+
+/** Plan point where the derrickman brings a stand top out of its finger row into the centre lane. */
+export function fingerExit(i) {
+  const p = slotPos(i);
+  return { x: Math.sign(p.x) * L.fingerExitX, z: p.z };
 }
 export function nextFullSlot(s) {
   return PICK_ORDER.find((i) => s.setback[i] && slotReachable(s, i)) ?? -1;
@@ -175,11 +196,13 @@ export function poseBottomFixed(t, B, hx, hz) {
 /* ------------------------------------------------------------------ */
 export function createState() {
   const setback = new Array(SLOT_COUNT).fill(true);
-  // the two outer front-row slots start empty so a trip out can rack stands immediately
-  const nx = L.setbackXs.length;
-  for (let i = 0; i < nx; i++) if (Math.abs(L.setbackXs[i]) === Math.max(...L.setbackXs.map(Math.abs))) setback[i] = false;
+  setback.fill(false);
+  for (const i of L.setbackResetRacked) setback[i] = true;
+  const q = L.qReset;
+  const stringTopY = q - SAVER;
+  const bitDepth = L.holeDepthReset - L.bitOffBottomReset;
   return {
-    q: 20.0,                 // hoist position: quill-bottom elevation
+    q,                       // hoist position: quill-bottom elevation
     linkTilt: 0,             // rad, + toward V-door
     elevator: 0,             // 0 open .. 1 latched
     quillAngle: 0,
@@ -188,10 +211,38 @@ export function createState() {
     manualRotation: false,
     connected: true,         // string made up to the saver sub
     slips: 0,                // 0 pulled .. 1 set
-    stringTopY: 20.0 - SAVER,
+    stringTopY,
     stringSpin: 0,
     stringInElevator: false, // tripping: string hangs in the elevator
-    pumpsOn: false,
+    pumpsOn: false,          // derived: flow above 0
+    saverMadeUp: true,       // something (the string, or a stand broken out below) is made up to the saver sub
+    // depths (m): bitDepth is derived from stringLength and the string top, holeDepth only grows while drilling
+    holeDepth: L.holeDepthReset,
+    stringLength: bitDepth + (stringTopY - L.rotaryTopY),
+    bitDepth,
+    lastBitDepth: bitDepth,
+    // hydraulics: flow (L/min) is set by the steps, standpipe pressure (kPa) follows it
+    flow: 0,
+    spp: 0,
+    sppHeld: 0,              // pressure held in the standpipe after the pumps stop, until bled off
+    returnsTo: 'active',     // where returns go: 'active' system or the 'tripTank'
+    tripTankLinedUp: false,
+    tripTankVolume: L.tripTankReset,
+    pillTankVolume: L.pillTankReset,
+    steelDisplacement: L.drillDisplacementDry,   // m3 per metre of string moved while the trip tank keeps the hole full
+    slugInPipe: 0,           // slug volume pumped and not yet settled (m3)
+    external: false,         // true while a live feed drives the state
+    // per-trip fields: clearTripState() clears all of them whenever something other than the trip
+    // itself changes the string, connection or fluid state; a new trip out (tripPrepared false) also
+    // clears its own counters, and trip in clears shoeCirculated at its end
+    tripPrepared: false,     // trip out preparation done (circulated, flow checked, slugged, trip tank lined up)
+    shoeCirculated: false,   // trip in: pipe filled and circulation broken at the shoe
+    tripRacked: 0,           // stands racked by the current trip out, counting the one picked up from part way down
+    fiveChecked: false,      // flow check after the 5th stand racked done on this trip
+    shoeChecked: false,      // flow check at the casing shoe done on this trip
+    activity: 'idle',
+    timeFactor: 1,               // factor of the running step before the sim speed setting (set by the sequencer)
+    timeBasis: 'real',           // 'real' (Idle, Live, Stopped), 'speed' (moving step) or 'time' (timed step)
     stand: null,
     single: null,
     build: null,             // joint or double standing in the mousehole while a stand is built
@@ -207,8 +258,24 @@ export function createState() {
     connections: 0,
     standsRacked: 0,
     standsBuilt: 0,
+    standsRun: 0,            // stands run into the hole on Trip in
     drilled: 0,
   };
+}
+
+/**
+ * The trip is no longer prepared: clear every per-trip field. Called from one place for each route
+ * that changes the string, connection or fluid state other than the trip itself: Live starting,
+ * Drilling, Trip in (for the trip out fields), Build stands from a made-up string, and manual hoisting
+ * of a made-up string or manual rotation in Idle. A plain stop and resume of the same trip, with
+ * nothing in between, keeps them.
+ */
+export function clearTripState(s, { keepShoe = false } = {}) {
+  s.tripPrepared = false;
+  s.tripRacked = 0;
+  s.fiveChecked = false;
+  s.shoeChecked = false;
+  if (!keepShoe) s.shoeCirculated = false;
 }
 
 const _E = new THREE.Vector3();
@@ -218,19 +285,63 @@ const _E = new THREE.Vector3();
  */
 export function deriveState(s) {
   s.q = Math.min(L.hoistMax, Math.max(L.hoistMin, s.q));
-  if (s.linkTilt < 0 && s.q < 30) s.linkTilt = 0;
+  deriveTubulars(s);
+  deriveWell(s);
+  return s;
+}
+
+/**
+ * Move the string top while the string length changes by the same amount, so the bit stays where it
+ * is: pipe added to or removed from the top of a string held in the slips.
+ */
+export function setStringTop(s, y) {
+  s.stringLength += y - s.stringTopY;
+  s.stringTopY = y;
+}
+
+/** Bit depth from the string, standpipe pressure from flow, trip tank from steel moved. */
+export function deriveWell(s) {
+  s.bitDepth = s.stringLength - (s.stringTopY - L.rotaryTopY);
+  s.pumpsOn = s.flow > 0;
+  if (!s.external) {
+    // a live feed sets flow and pressure itself
+    if (s.flow > 0) s.sppHeld = L.sppTrapped;
+    s.spp = s.flow > 0 ? Math.max(sppForFlow(s.flow), s.sppHeld) : s.sppHeld;
+  }
+  s.returnsTo = s.tripTankLinedUp && s.flow === 0 ? 'tripTank' : 'active';
+  const moved = s.bitDepth - s.lastBitDepth;
+  // the trip tank keeps the hole full: it falls as steel leaves and rises as steel goes in
+  if (s.returnsTo === 'tripTank' && moved !== 0) s.tripTankVolume += s.steelDisplacement * moved;
+  s.lastBitDepth = s.bitDepth;
+  // Idle, Live and Stopped are shown in real time; the sequencer sets the factor of every other step
+  if (L.activities[s.activity]?.basis === 'real') {
+    s.timeFactor = 1;
+    s.timeBasis = 'real';
+  }
+  return s;
+}
+
+/** Standpipe pressure (kPa) at flow (L/min): friction pressure rising with flow to a power. */
+export function sppForFlow(flow) {
+  return L.sppAtDrillingFlow * Math.pow(Math.max(0, flow) / L.drillingFlow, L.sppFlowExponent);
+}
+
+/** Link tilt, string top and handled tubulars from the hoist position. */
+function deriveTubulars(s) {
+  // links tilt away from the V-door only when the fingerboard is on that side, and only high in the mast
+  if (s.linkTilt < 0 && !(RACK_TILT < 0 && s.q >= 30)) s.linkTilt = 0;
   if (s.linkTilt >= 0) s.linkTilt = Math.max(s.linkTilt, linkTiltMin(s.q));
   elevatorPoint(s.q, s.linkTilt, _E);
   if (s.connected) s.stringTopY = s.q - SAVER;
   else if (s.stringInElevator) s.stringTopY = _E.y + L.elevatorSeat;
   for (const t of [s.stand, s.single, s.build]) {
     if (t && t.attach === 'elevator') t.top.copy(_E).addScaledVector(t.axis, -L.elevatorSeat);
+    if (t && t.attach === 'quill') t.top.set(0, s.q - SAVER, 0);       // stand still made up to the saver sub
     if (t && t.attach === 'trough') {
       troughPoint(s.catwalk, t.s, t.top);
       t.axis.copy(troughFrame(s.catwalk, _tf).u).negate();
     }
   }
-  return s;
 }
 
 export function getElevatorPoint(s, out = new THREE.Vector3()) {

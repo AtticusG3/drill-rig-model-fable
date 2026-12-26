@@ -258,8 +258,9 @@ function pageInit(opts) {
   };
 }
 
-/** Open a fresh context and page, load the app, wait for the first frame and start-up checks. */
-export async function openPage(browser, base, { phone = false, seed = null } = {}) {
+/** Open a fresh context and page, load the app, wait for the first frame and start-up checks.
+ * `init` (optional) is one more script run before any page script, after the library above. */
+export async function openPage(browser, base, { phone = false, seed = null, init = null, initArg = null } = {}) {
   const ctx = await browser.newContext(phone ? PHONE : DESKTOP);
   const page = await ctx.newPage();
   page.setDefaultTimeout(LOAD_MS);
@@ -273,6 +274,7 @@ export async function openPage(browser, base, { phone = false, seed = null } = {
     try { slot.args = await Promise.all(m.args().map((h) => h.jsonValue().catch(() => null))); } catch { /* keep the text */ }
   });
   await page.addInitScript(pageInit, { seed });
+  if (init) await page.addInitScript(init, initArg);
   await page.goto(base, { waitUntil: 'load', timeout: LOAD_MS });
   await page.waitForFunction(() => window.rig && window.rigApp && window.rig.animator && window.__s4, null, { timeout: LOAD_MS, polling: 500 });
   return { ctx, page, errors, consoleLines, close: () => ctx.close().catch(() => {}) };

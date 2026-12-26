@@ -15,13 +15,18 @@ function makeLabel(text) {
  */
 export function createLabels(scene, hoist) {
   const L = LAYOUT;
+  // Setback label on the racked stands of the -X setback mat, 3 m above the mat, so its
+  // pointer lands on the stands (not the mast leg) and clears the floor-level labels.
+  const setbackSideXs = L.setbackXs.filter((x) => x < 0);
+  const setbackLabelX = setbackSideXs.reduce((s, x) => s + x, 0) / setbackSideXs.length;
+  const setbackLabelZ = L.setbackZs.reduce((s, z) => s + z, 0) / L.setbackZs.length;
   const group = new THREE.Group();
   group.name = 'Labels';
 
   const staticLabels = [
     ['Crown Block', [0, L.mastTopY + 3.4, 0]],
-    ['Racking Board', [-1.6, L.monkeyBoardY + 1.4, -L.mastHalfZ - 1.0]],
-    ['Setback', [-1.9, L.floorY + 2.0, -2.2]],
+    ['Racking Board', [-1.6, L.monkeyBoardY + 1.4, (L.boardWalkZ[0] + L.boardWalkZ[1]) / 2]],
+    ['Setback', [setbackLabelX, L.setbackY + 3.0, setbackLabelZ]],
     ['Iron Roughneck', [L.roughneckParkX, L.floorY + 2.0, 0]],
     ['Mast', [-L.mastBaseHalfX - 0.6, 30, 0]],
     ['Drill Floor', [6.0, L.floorY + 1.6, 5.0]],

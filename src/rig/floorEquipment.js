@@ -82,7 +82,13 @@ export function buildFloorEquipment() {
     stands.push(t);
   }
   // setback drip pan / timbers where stands stand on the floor
-  group.add(box(2.8, 0.05, 0.9, MATERIALS.rigMat, 0, L.floorY + 0.025, -2.18));
+  const xs = L.setbackXs.map(Math.abs);
+  const zs = L.setbackZs;
+  const padX0 = Math.min(...xs) - 0.2;
+  const padX1 = Math.max(...xs) + 0.2;
+  const padZ0 = Math.min(...zs) - 0.25;
+  const padZ1 = Math.max(...zs) + 0.25;
+  for (const sx of [-1, 1]) group.add(box(padX1 - padX0, 0.05, padZ1 - padZ0, MATERIALS.rigMat, sx * (padX0 + padX1) / 2, L.floorY + 0.025, (padZ0 + padZ1) / 2));
   group.add(setback);
 
   // Slips segments, roughneck carriage and head, and each stand merge inside themselves; the

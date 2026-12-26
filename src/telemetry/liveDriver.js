@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
 import {
-  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, LINK_DROP, elevatorPoint, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth,
+  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth, setStringTop,
 } from '../sim/rigState.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -59,26 +59,30 @@ export class LiveDriver {
     s.label = this.activity;
   }
 
-  /** Hand the rig back to the built-in procedures in a state they can start from. */
+  /**
+   * Hand the rig back to the built-in procedures. A string hanging in the elevator stays there, with
+   * the block, string top and bit where the feed left them: the controller runs the hand-over steps
+   * (slips, open the elevator, make up the top drive, pull slips) before the requested mode.
+   */
   detach(s) {
     this.returnStand(s);
+    this.attached = false;
     if (s.stringInElevator) {
-      // tripping on elevators: hand over as "made up" at the same string position
-      s.stringInElevator = false;
-      s.connected = true;
-      s.q = s.stringTopY + SAVER;
+      s.elevator = 1;
+      s.rpm = 0;
+      return;
     }
     s.elevator = 0;
     if (s.connected) {
       s.slips = 0;                 // string on the hook, wherever the block is
     } else {
       s.slips = 1;
-      s.stringTopY = STUMP_Y;
-      s.q = Math.max(s.q, STUMP_Y + SAVER + 0.3);
+      // the string stays in the slips where the feed left it, bit and string top unchanged; when its
+      // top is not at the stump the controller runs the hand-over steps to put it there
+      s.q = Math.max(s.q, s.stringTopY + SAVER);
       s.rpm = 0;
       s.pumpsOn = false;
     }
-    this.attached = false;
   }
 
   returnStand(s) {
@@ -88,12 +92,19 @@ export class LiveDriver {
     this.stand = null;
   }
 
-  /** Block height at which the elevator can latch a stand still standing in setback slot `slot`. */
-  latchQ(slot) {
+  /** Pin of the stand in setback slot `slot` and its lean with the top pulled to the elevator at racking tilt. */
+  leanTo(slot) {
     const p = slotPos(slot);
-    const d = Math.hypot(p.x, p.z);
-    const topY = L.setbackY + Math.sqrt(STAND * STAND - d * d);
-    return topY - L.elevatorSeat - L.linkPivotLocal + L.linkLength;
+    const ez = L.linkLength * Math.sin(RACK_TILT);           // elevator plan position at racking tilt (x = 0)
+    const dx = p.x;
+    const dz = p.z - ez;
+    const h = Math.sqrt(STAND * STAND - dx * dx - dz * dz);
+    return { topY: L.setbackY + h, lean: new THREE.Vector3(dx, -h, dz).divideScalar(STAND) };
+  }
+
+  /** Block height at which the elevator, tilted toward the fingerboard, can latch the stand in slot `slot`. */
+  latchQ(slot) {
+    return qForElevatorY(this.leanTo(slot).topY - L.elevatorSeat, RACK_TILT);
   }
 
   update(s, dt, now) {
@@ -114,7 +125,7 @@ export class LiveDriver {
       if (snap.slips && snap.q !== null && snap.q > STUMP_Y + SAVER + 1.0) {
         s.connected = false;
         s.stringInElevator = false;
-        s.stringTopY = STUMP_Y;
+        setStringTop(s, STUMP_Y);       // only what is above the floor changes: the bit stays where it is
         s.slips = 1;
         s.rpm = 0;
         this.inSlips = true;
@@ -135,7 +146,8 @@ export class LiveDriver {
     if (this.inSlips) { if (s.rpm < 0.5) s.slips = approach(s.slips, 1, 1.2, dt); } else s.slips = approach(s.slips, 0, 1.2, dt);
 
     /* ---- hoist ---- */
-    let goal = snap.q === null || lost ? s.q : snap.q;
+    // a stale or lost link holds the block where it is; it moves on smoothly once samples come back
+    let goal = snap.q === null || snap.link !== 'live' ? s.q : snap.q;
     const onHook = s.connected || s.stringInElevator;
     if (this.inSlips && onHook) {
       // string is held by the slips: the block cannot take it anywhere. Moving away means the top drive
@@ -145,12 +157,13 @@ export class LiveDriver {
         s.connected = false;
         s.stringInElevator = false;
         s.stringTopY = top;
-      } else {
+      } else if (snap.link === 'live') {
         goal = this.setQ;
       }
     }
     if (s.stringInElevator && !this.inSlips && (snap.rpm > 5 || snap.pumpsOn)) {
       // rotation or circulation is only possible made up to the top drive
+      setStringTop(s, s.q - SAVER);    // the string is now held at the saver sub: the bit does not move
       s.stringInElevator = false;
       s.connected = true;
       this.raise('pipe.madeup', 'Rotation / circulation seen while tripping on elevators — string shown made up to the top drive', 'info', now);
@@ -169,8 +182,27 @@ export class LiveDriver {
     if (s.rpm < 0.3 && rpmGoal === 0) s.rpm = 0;
     if (snap.pumpsOn && !s.connected) this.raise('pumps.open', 'Pumps reported on while the top drive is broken out — circulation not shown', 'info', now);
     s.pumpsOn = !lost && snap.pumpsOn && s.connected;
-    const tiltGoal = s.connected && !this.stand ? (s.q < 14 ? DRILL_TILT : 0) : 0;
-    s.linkTilt = approach(s.linkTilt, tiltGoal, 0.7, dt);
+    // flow and standpipe pressure from the feed while the model can circulate. With only pressure
+    // reported the pumps are known to be on, so drilling flow is shown (an assumption).
+    const ch = snap.channels || {};
+    const flowIn = ch.flow && Number.isFinite(ch.flow.value) ? Math.max(0, ch.flow.value) : null;
+    const sppIn = ch.spp && Number.isFinite(ch.spp.value) ? Math.max(0, ch.spp.value) : null;
+    s.flow = s.pumpsOn ? (flowIn > 0 ? flowIn : L.drillingFlow) : 0;
+    s.spp = s.pumpsOn && sppIn !== null ? sppIn : 0;
+    s.sppHeld = 0;
+    let tiltGoal = 0;
+    if (s.connected && !this.stand) tiltGoal = s.q < 14 ? DRILL_TILT : 0;
+    else if (this.stand && !this.stand.plumbed) tiltGoal = RACK_TILT * (1 - smooth(this.stand.plumb));   // links bring the stand top from the fingerboard to well centre
+    else if (!this.stand && !s.connected && !s.stringInElevator && s.stringTopY <= STUMP_Y + 2) {
+      // empty elevator going up to fetch a stand: links tilt toward the fingerboard over the last few metres
+      const slot = nextFullSlot(s);
+      if (slot >= 0 && s.q > this.latchQ(slot) - L.liveRackTiltBelowLatch) tiltGoal = RACK_TILT;
+    }
+    // a string hanging in the elevator moves only with the block: its links take the least tilt that
+    // keeps the elevator off the floor at once, rather than easing (an eased tilt would lift and drop the
+    // elevator, and the string, while the block moved near the floor)
+    if (s.stringInElevator && !this.stand && tiltGoal === 0) s.linkTilt = 0;
+    else s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, this.stand ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
 
@@ -203,6 +235,10 @@ export class LiveDriver {
       s.stringInElevator = true;
       s.elevator = 1;
       s.linkTilt = 0;
+      // the elevator takes the string where it stands: the model's elevator seat may be up to the latch
+      // tolerance away from the box, so the string top follows the seat and the bit does not move
+      const E = elevatorPoint(s.q, Math.max(0, linkTiltMin(s.q)));
+      setStringTop(s, E.y + L.elevatorSeat);
       return;
     }
     if (this.stand) {
@@ -220,7 +256,7 @@ export class LiveDriver {
       this.raise('pipe.added', `String is ${delta.toFixed(1)} m longer after the connection — ${taken} stand(s) taken from the setback`, 'info', now);
     }
     s.connected = true;
-    s.stringTopY = newTop;
+    setStringTop(s, newTop);       // pipe added above the slips lengthens the string; the bit does not move
   }
 
   /** Top drive is free of the string: pipe-handling inference and the limits it imposes on the block. Returns the allowed hoist goal. */
@@ -238,7 +274,7 @@ export class LiveDriver {
         racked++;
         s.standsRacked++;
       }
-      s.stringTopY = Math.max(STUMP_Y, stump - n * STAND);
+      setStringTop(s, Math.max(STUMP_Y, stump - n * STAND));     // racked pipe shortens the string; the bit does not move
       if (racked < n) this.raise('setback.full', 'A stand was racked back but the model setback is full — not shown', 'info', now);
       return goal;
     }
@@ -250,13 +286,11 @@ export class LiveDriver {
         const slot = nextFullSlot(s);
         if (slot >= 0 && s.q >= this.latchQ(slot) - 0.05 && this.speed >= -0.05) {
           s.setback[slot] = false;
-          const p = slotPos(slot);
-          const d = Math.hypot(p.x, p.z);
           const t = makeTubularState(STAND, new THREE.Vector3(), DOWN);
           t.slot = slot;
           t.attach = 'elevator';
           t.latched = true;
-          this.stand = { slot, plumb: 0, plumbed: false, stabbed: false, lean: new THREE.Vector3(p.x, -Math.sqrt(STAND * STAND - d * d), p.z).divideScalar(STAND), latchQ: this.latchQ(slot) };
+          this.stand = { slot, plumb: 0, plumbed: false, stabbed: false, lean: this.leanTo(slot).lean, latchQ: this.latchQ(slot) };
           t.axis.copy(this.stand.lean);
           s.stand = t;
         }

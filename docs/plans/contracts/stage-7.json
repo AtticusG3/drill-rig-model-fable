@@ -1,0 +1,168 @@
+{
+  "stage": 7,
+  "title": "Drilling accuracy, part A: procedure and racking",
+  "maxFixRounds": 4,
+  "scope": [
+    "Builds spec 0004 sections on trip out, trip in, stand building, racking layout, pump and pressure behaviour, trip tank readings and honest time compression.",
+    "Surface equipment is part B, a later stage with its own contract and budget. Trip tank and pill tank volumes are state and panel readings here; their models are part B.",
+    "Main means the application code at 8d3c2b3dff5a10c446613bfec1425476bbc4973d.",
+    "Out of scope: kick, shut-in and well control drills, back-reaming as an operation, crew, new textures, and the live feed faults parked for stage 2.",
+    "The procedure has not been signed off for training by a qualified person. The README and the PR say so."
+  ],
+  "inputs": {
+    "depths": "Reset: hole 1000 m, casing shoe 800 m, bit 0.5 m off bottom at q 20, 16 setback slots with stands racked in slots 8, 9, 10, 13, 14 and 15 and the other 10 empty. A stand is 28.5 m. These are assumptions for a generic well.",
+    "setbackLimit": "Trip out stops when the setback is full and says the model shows part of a trip. Stands are not counted off screen.",
+    "layout": "Slots at x +/-0.75, 1.15, 1.55, 1.95 and z 2.90, 3.30. Link tilt for racking +50 degrees. V-door mast face open from 8 m to 40 m. Standpipe at (-2.30, -0.60). Hoist limit stays 39.8 m.",
+    "steel": "5 in 19.5 lb/ft pipe. Expected trip tank change per stand is 0.105 m3 dry and 0.375 m3 closed end. Tests hold these numbers themselves and do not import them from the simulator. Trip out is dry, after the slug. Trip in has a float in the string, so it is closed end.",
+    "tripOutOrder": "Stop rotation and pick up off bottom; circulate clean; ramp pumps down and bleed off; flow check; pump and displace the slug; ramp down and bleed off; line up the trip tank; set slips and break out; wait for the slug to settle; pull the first stand.",
+    "midStand": "If q is above slip height by more than 0.3 m, the string is picked up to slip height plus one stand (q 38.15), the lower connection is set in the slips and broken out, and that stand is racked first.",
+    "tripInOrder": "Line up the trip tank; run stands; fill the pipe at the shoe; break circulation at the shoe; make up the top drive on the last stand; ramp pumps up; wash down; tag bottom; pick up; circulate; then drilling may start.",
+    "speeds": "Assumed real limits: 0.30 m/s in open hole, 0.60 m/s in casing, 1.0 m/s empty elevator. On screen each is multiplied by the factor shown for that activity. Limits and factors live in one table in src/layout.js.",
+    "clearance": "Measured surface to surface every tick at 30 ticks a second, with pipe at tool-joint diameter over its full length. Exemptions, and only these: the elevator with the tubular it is latched on or closed round (axis within 0.05 m); a pin with the box it is stabbed into (within 0.05 m of that axis); pipe with the iron roughneck jaws while it grips; a joint with the catwalk trough and skate; the guide dolly with the guide rails; the hoses with their own end fittings.",
+    "tanks": "Trip tank 8 m3 capacity, 4.0 m3 at reset. Pill tank 3.0 m3. Slug 3.0 m3 at 1.44 sg in 1.20 sg mud, so the settling rise is 0.600 m3. Pipe fill and break circulation returns go to the active system.",
+    "factors": "Pulling 4, running 4, empty elevator 3.",
+    "drawCalls": "Main measured 379 desktop and 495 phone at overview, 11:00, shadows on.",
+    "heldBackSha256": "b0895387c71968b7243c1fa0cfe11873a86b8b6fcca3888fb4c4be4fb62d9807",
+    "startStates": "Idle, Drilling, Trip out and Live start from reset. Build stands starts after a trip out stopped at the safe point with 8 stands racked by that trip. Trip in starts after a trip out that filled the setback.",
+    "switches": "Seeds 1 to 50 per pair, dt 1/30. Switch times are 5 to 900 s after the first mode starts, drawn again when the program has already halted and until the Drilling quota is met. Live uses RigFeed seed 7 at 5 Hz."
+  },
+  "criteria": [
+    {
+      "id": "S7-01",
+      "grader": "qa-tester",
+      "text": "On every tick of every built-in program (Idle, Drilling, Trip out, Trip in, Build stands) and of Live driven by the simulated feed, bitDepth, holeDepth and stringLength are finite numbers, and bitDepth equals stringLength minus (string top height minus rotary table height) within 0.001 m, so bitDepth cannot be clamped. bitDepth never exceeds holeDepth by more than 0.001 m. holeDepth never decreases and increases only in a drilling step with flow above 0 and rotation above 0. While the string is connected and bitDepth is within 0.01 m of holeDepth, q does not fall except in a drilling step with flow above 0. A tag step may lower the bit onto bottom but ends with bitDepth within 0.01 m of holeDepth and does not change holeDepth. The panel route is used for every switch: request a stop, run to the next safe point, start the new mode. For each of the 30 ordered pairs of different modes there are 50 seeded switch moments, starting from inputs.startStates and drawn as inputs.switches says. Each lands while the first mode's program is running a step, except that Idle has no steps and Live switches land while the feed is running. For each first mode that has a program, the switches cover at least 10 different step labels, or every label if it has fewer. For each pair that starts in Drilling, at least 20 of the 50 land with the bit on bottom and q more than 0.3 m above `Q_SLIPS`. After each switch the second mode runs to its first stand handled, its halt or its refusal, or 600 s of simulated time."
+    },
+    {
+      "id": "S7-02",
+      "grader": "qa-tester",
+      "text": "Trip out follows inputs.tripOutOrder in two runs: from reset (mid-stand case, inputs.midStand) and from a drilled-down stand (Drilling until its first drilling step ends with q within 0.3 m of `Q_SLIPS`, then Trip out). \"Follows\" means the sequence of activity values, with repeats collapsed, contains the listed steps in order before the first stand is pulled on elevators, with no step between them except pick-up, slips and roughneck travel anywhere; in the mid-stand run only, breaking out the lower connection between setting the slips and breaking out the top drive, and racking that first stand between the slug settling and the first pull; and in both runs, lowering the empty elevator and latching it between the slug settling and the first pull. Each step is proved by state on every tick of it and lasts at least its on-screen duration in the layout table, and every duration in that table is above 0. Circulating: flow at least 80% of drilling flow, bitDepth at least 0.3 m off bottom, real time in the table at least the bottoms-up time the test computes for inputs.depths (hole 8.5 in, pipe 5 in, 2300 L/min). Flow check: flow 0, q changes by no more than 0.001 m, real time in the table at least 10 min. Slug: top drive connected, flow above 0, pill tank falls by the slug volume within 5%. Trip tank lined up before break-out. In the mid-stand run the pick-up to q 38.15 happens with flow at least 80% of drilling flow, the slips are set under the lower connection at slip height, and that stand is the first one racked. In the drilled-down run the pick-up ends at `Q_SLIPS` within 0.01 m."
+    },
+    {
+      "id": "S7-03",
+      "grader": "qa-tester",
+      "text": "Read at the same point of each cycle (slips set, before break-out), for every stand pulled on elevators after the trip tank is lined up, the trip tank falls by 0.105 m³ (dry, slugged pipe) within 5%, and for every stand run in on Trip in it rises by 0.375 m³ (closed end, float in the string) within 5%. Cumulative change over each run is within 2% of the count times the value. The trip out from reset gives at least 9 readings and the trip in back to bottom at least 9. After break-out and before the first pull the tank rises by the slug settling volume, 0.600 m³ within 5%. During the pipe fill and break circulation, returns go to the active system and the trip tank changes by no more than 0.005 m³. Any refill or dump is its own step with q still. Expected values are held in the test."
+    },
+    {
+      "id": "S7-04",
+      "grader": "qa-tester",
+      "text": "Trip in is a panel mode and follows inputs.tripInOrder, each step proved by state: fill the pipe (top drive connected, flow above 0, bit inside casing); break circulation (flow ramps to at least 50% of drilling flow with the bit inside casing within one stand of the shoe); wash down (flow at least 80% of drilling flow, q falling, holeDepth unchanged); tag (bitDepth reaches holeDepth within 0.05 m, then q stops falling); pick up 0.3 to 0.6 m; circulate (flow at least 80%, at least its table duration). During Trip in holeDepth does not change and bitDepth rises 28.5 m within 0.01 m per stand run. From reset, Trip out until the setback is full halts with a message saying the model shows only part of the trip, with bitDepth 724.85 m within 0.01 m. Trip in then returns the bit to bottom within 0.05 m, holeDepth equals its value before the trip within 0.001 m, and the racked count equals its value before the trip. Drilling started with bitDepth more than 0.05 m off bottom either washes down and tags first (no more than one stand off) or is refused with a reason that names Trip in (more than one stand off), and in both cases holeDepth does not change before the tag."
+    },
+    {
+      "id": "S7-05",
+      "grader": "qa-tester",
+      "text": "From reset and from a mid-stand switch out of Drilling, Build stands with the bit below the shoe is refused before anything moves, with a reason naming the casing, and the rig state is deep-equal to the state before the request. From reset, Trip out stopped at the safe point after the 8th stand is racked (bitDepth 781.85 m, inside casing), then Build stands: it builds and racks one stand into slot 3 or 4, the string stays in the slips the whole time, the trip tank stays lined up, and the trip tank changes by no more than 0.005 m³."
+    },
+    {
+      "id": "S7-06",
+      "grader": "qa-tester",
+      "text": "With the sim speed at 1, the string speed while pulling or running never exceeds the open-hole limit times its displayed factor while bitDepth is below the shoe, nor the cased limit times its factor above it, and the empty elevator never exceeds its limit times its factor, each within 2%. The displayed factors for pulling, running and the empty elevator are each between 2 and 6. In the trip out from reset and the trip in back to bottom, each of the three limits is reached within 10%. Flow checks with flow 0 and q still for at least their table duration happen after the 5th stand racked (counting the first stand racked from part way down) and at the first slips set with bitDepth above the shoe."
+    },
+    {
+      "id": "S7-07",
+      "grader": "qa-tester",
+      "text": "In every built-in program, flow never changes faster than drilling flow divided by the on-screen ramp time from the layout table, and that ramp time is at least 3 s on screen and at least 30 s real. During every ramp, standpipe pressure is strictly increasing with flow between 10% and 100% of drilling flow, and at drilling flow it is between 5,000 and 30,000 kPa. At the start of every top drive break-out, flow is 0 and pressure is 50 kPa or less, and the step before it is a bleed-off step in which flow is 0 and pressure falls to 50 kPa or less."
+    },
+    {
+      "id": "S7-08",
+      "grader": "qa-tester",
+      "text": "All setback slots have z on the V-door side of well centre, and no slot centre lies within 0.734 m of x = 0, so the clear lane between tool-joint surfaces either side is at least 1.3 m. Measured surface to surface every tick at 30 ticks a second, with pipe at tool-joint diameter over its full length and overlapping boxes counted as 0, handled pipe, links, elevator and top drive keep at least 0.03 m from racked stands, fingerboard, racking board, mast legs and bracing, guide rails, standpipe, rotary hose, catwalk trough, iron roughneck when not gripping, derrickman figure, the mousehole scabbard and collar, and any joint standing in the mousehole. The hose is built from `standpipeX`, `standpipeZ`, `hoseInlet` and the view's sag rule. Runs: drilling until the setback is empty, trip out until full, build stands until full from its state in inputs.startStates, the 12 panel-route switches of the layout study's probe, the S7-04 trip in, and Live drilling and tripping from the simulated feed. The only exemptions are the named list in inputs.clearance."
+    },
+    {
+      "id": "S7-10",
+      "grader": "qa-tester",
+      "text": "In every mode the panel line is present and non-empty on every rendered frame. It names the running activity and states its factor times the sim speed setting, and it changes within 0.5 s of simulated time after the activity changes. For each activity, the stated factor equals the measured one within 5%: real duration from the table divided by the step's measured on-screen duration for timed steps, or measured peak speed against the real limit for moving steps. Idle and Live say real time. At 1280x720 and at 390x844 with touch, bit depth, hole depth, flow, standpipe pressure and trip tank volume are each in the viewport without scrolling the panel, not clipped, at least 12 px text with contrast at least 4.5 to 1, and match the state to the shown precision."
+    },
+    {
+      "id": "S7-11",
+      "grader": "code-reviewer",
+      "text": "No check in `npm run check`, `npm run smoke` or the start-up checks is removed or made weaker. A check that encodes the old procedure is rewritten only to be at least as strict, and each rewrite is listed with its reason. The stage 4 comparison checks against main (S4-02, S4-03, S4-05, S4-10 detail text, S4-13) are superseded by this stage's layout change and listed as such; S4-01, S4-06, S4-07 (with the label count read from `src/labels.js`), S4-08, S4-09, S4-11 and S4-14 still pass. Every step label is in a label table in the repo with the state condition the checks test at the end of that step, and the checks fail on a label not in the table. New dimensions, positions, limits, speeds and time factors live in `src/layout.js`, and no new code tests the sign of a setback z or assumes the racking side. Each assumed value is marked as an assumption or given a source in the code and the README, and the README and PR say the procedure has not been signed off for training. src/sim stays free of meshes and browser APIs, and two resets give deep-equal state."
+    },
+    {
+      "id": "S7-12",
+      "grader": "qa-tester",
+      "text": "check, smoke, build and check:browser exit 0. Live driven by the simulated feed, which takes bit depth, hole depth, flow and standpipe pressure from the simulator, passes the drilling, tripping and faulty-feed mirror checks with the model's bitDepth never more than 0.001 m below holeDepth. With the stage 4 counting method at overview, 11:00, shadows on: 440 draw calls or fewer at 1280x720 and 560 or fewer at 390x844 with touch."
+    },
+    {
+      "id": "S7-13",
+      "grader": "art-director",
+      "text": "At the overview, floor and pipe presets and one close view of the fingerboard, the mast, racking board, stands, standpipe and hose look connected and supported, with nothing floating, cut through or left behind from the old layout, judged during racking and while drilling."
+    }
+  ],
+  "mutations": [
+    {
+      "id": "M1",
+      "change": "Restore the step that runs the string down to connection height from part way down a stand",
+      "caughtBy": "S7-01"
+    },
+    {
+      "id": "M2",
+      "change": "Restore the M1 step and clamp bitDepth to holeDepth",
+      "caughtBy": "S7-01"
+    },
+    {
+      "id": "M3",
+      "change": "Keep the flow check label but leave the pumps on",
+      "caughtBy": "S7-02"
+    },
+    {
+      "id": "M4",
+      "change": "Pump the slug before the flow check",
+      "caughtBy": "S7-02"
+    },
+    {
+      "id": "M5",
+      "change": "Halve the simulator's dry displacement",
+      "caughtBy": "S7-03"
+    },
+    {
+      "id": "M6",
+      "change": "Allow Drilling straight after a trip out",
+      "caughtBy": "S7-04"
+    },
+    {
+      "id": "M7",
+      "change": "Build stands always refuses",
+      "caughtBy": "S7-05"
+    },
+    {
+      "id": "M8",
+      "change": "Pull at the old 3 m/s in open hole",
+      "caughtBy": "S7-06"
+    },
+    {
+      "id": "M9",
+      "change": "Standpipe pressure is always 0",
+      "caughtBy": "S7-07"
+    },
+    {
+      "id": "M10",
+      "change": "Put one setback slot in the centre lane",
+      "caughtBy": "S7-08"
+    },
+    {
+      "id": "M11",
+      "change": "Put the standpipe and hose back where main has them",
+      "caughtBy": "S7-08"
+    },
+    {
+      "id": "M13",
+      "change": "Show the drilling activity and factor during every pull on elevators",
+      "caughtBy": "S7-10"
+    },
+    {
+      "id": "M15",
+      "change": "Trip in uses the dry displacement",
+      "caughtBy": "S7-03"
+    },
+    {
+      "id": "M16",
+      "change": "Remove the bleed-off step before the saver sub break-out",
+      "caughtBy": "S7-07"
+    },
+    {
+      "id": "M17",
+      "change": "Let the elevator swing through the joint in the mousehole again",
+      "caughtBy": "S7-08"
+    }
+  ]
+}

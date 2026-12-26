@@ -30,6 +30,8 @@ import {
   PRESETS, LOW_SUN, log,
 } from './lib/stage4-browser.mjs';
 import { findMergedLeftovers } from './lib/merge-leftovers.mjs';
+import { ownedBoxes } from './lib/box-owners.mjs';
+import { matchBoxes, movedOnPurposeRules, movedOnPurpose, movedEquipmentFails } from './lib/moved-equipment.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 const CHECK = args._[0];
@@ -42,14 +44,48 @@ if (!CHECK || (CHECK !== 'all' && !CHECKS.includes(CHECK)) || !args.branch || !a
 const OUT = path.resolve(args.out);
 fs.mkdirSync(OUT, { recursive: true });
 
-// Locked values from the contract.
+/**
+ * Equipment label count, read from src/labels.js (stage 7 contract S7-11): the entries in its
+ * staticLabels table plus the labels it makes by name for the hoisting assembly. Stage 4 locked 21;
+ * later stages may add or move labels, and S4-07 must then show every one of them.
+ */
+function labelCountFromSource() {
+  const src = fs.readFileSync(new URL('../src/labels.js', import.meta.url), 'utf8');
+  const table = /const staticLabels = \[([\s\S]*?)\n  \];/.exec(src);
+  if (!table) throw new Error('src/labels.js: staticLabels table not found');
+  const fixed = (table[1].match(/^\s*\[\s*["'`]/gm) || []).length;
+  const named = (src.match(/makeLabel\(\s*["'`]/g) || []).length;
+  if (!fixed) throw new Error('src/labels.js: no labels found in staticLabels');
+  return fixed + named;
+}
+
+/**
+ * Checks that compare against main's old layout. Stage 7 moved the racking side, the setback and
+ * the pipe handling on purpose, so these no longer apply (stage 7 contract S7-11). They still run
+ * and print their result, marked SUPERSEDED, and do not set the exit code. S4-03 is graded by eye from
+ * the shots, which are still taken; it is superseded the same way. Nothing else is relaxed.
+ */
+const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /, /^S4-10 collectBoxes .* same boxes as main/];
+const SUPERSEDED_WHY = 'superseded by the stage 7 layout change (stage 7 contract S7-11)';
+// The S4-10 collectBoxes comparison with main is not named in S7-11. On 25 December 2026 the owner
+// agreed in general to retire the stage 4 comparisons against main and list them in the PR; the owner
+// did not name this one. The person running the build retired it under that general agreement during
+// the stage. Neither the owner nor the stage 7 contract named it, and it is listed in the PR for the
+// owner to confirm.
+// It still runs and prints. In its place, S4-10 "every box that differs from main belongs to equipment
+// stage 7 moved on purpose" (MOVED_ON_PURPOSE below) counts towards the exit code.
+const SUPERSEDED_BY_OWNER = { '/^S4-10 collectBoxes .* same boxes as main/': 'retired under the owner\'s general agreement of 25 December 2026 to retire the comparisons against main; not named by the owner or in the stage 7 contract S7-11; listed in the PR for the owner to confirm' };
+
+// Locked values from the contract, except the label count (see labelCountFromSource).
 const BASE = {
   desktop: { mapSize: 4096, type: 'PCFSoftShadowMap', callsLimit: 900 },
   phone: { mapSize: 2048, type: 'PCFShadowMap', callsLimit: 600 },
-  labels: 21,
+  labels: labelCountFromSource(),
   canvasTextures: 24,
   boxesOnMain: 4160,      // smoke scene; the built page also has the Deadline beam, so 4161
 };
+const { LAYOUT } = await import('../src/layout.js');
+const JOINT_LENGTH = LAYOUT.pipeJointLength;
 
 let browser = null;
 const servers = [];
@@ -405,7 +441,17 @@ async function checkMotion(rep) {
 /* ================================================================== */
 /*  S4-06: hose run                                                   */
 /* ================================================================== */
-function hoseRun() {
+// Start state. inputs.S4-06 starts from the common state (reset) and asks Idle for 9.35 m. Stage 7
+// added the rule that the bit never goes below the hole: from reset the bit is 0.5 m off bottom, so
+// ModeController.manualFloor() rightly stops the block at 19.52 m. To keep the full contract travel
+// (9.35 to 39.8 m and back to 20 m) without changing that rule, the run differs from inputs.S4-06
+// only in its start: after Idle is ready, ModeController.loadState puts the rig in the same state with
+// the string two joints shorter (19 m), still made up to the top drive. The bit is then 19.5 m off
+// bottom and the block can reach 9.35 m. Every simulator tick of the run, from that loaded state to
+// the end, is checked against the simulator's own rules (tickRules in src/sim/checks.js) in Node.
+const HOSE_SHORTER_BY_JOINTS = 2;
+
+function hoseRun({ shorterByJoints, jointLength }) {
   const S = window.__s4, a = window.rigApp, rig = window.rig, r = a.renderer, an = rig.animator, scene = rig.scene;
   S.common();
   S.setView('overview', 11, true);
@@ -431,11 +477,27 @@ function hoseRun() {
   an.setMode('idle');
   let guard = 0;
   while (an.busy && guard++ < 20000) an.update(0.1);
+  const idleReady = !an.busy && an.mode === 'idle';
+  // the start state (see HOSE_SHORTER_BY_JOINTS): same rig, string shorter, still made up
+  const plain = (st) => JSON.parse(JSON.stringify(st));
+  const start = plain(an.state);
+  const resetState = { connected: start.connected, bitDepth: start.bitDepth, holeDepth: start.holeDepth, q: start.q, floor: an.manualFloor() };
+  start.stringLength -= shorterByJoints * jointLength;
+  start.bitDepth -= shorterByJoints * jointLength;
+  start.lastBitDepth = start.bitDepth;
+  an.loadState(start);
+  an.applyView(0);
+  const states = [plain(an.state)];
+  an.onTick = () => states.push(plain(an.state));
+  const startState = { connected: an.state.connected, stringLength: an.state.stringLength, bitDepth: an.state.bitDepth, holeDepth: an.state.holeDepth, q: an.state.q, floor: an.manualFloor(), mode: an.mode, busy: an.busy };
   const A = new V(), B = new V(), c0 = new V(), c1 = new V();
   let lastQ = rig.hoist.group.position.y, step = 0, qMin = Infinity, qMax = -Infinity;
+  // Fix round 1: the bit is below the casing shoe here (about 980 m), so the owner-approved manual
+  // hoist limit moves the block at the open-hole trip speed (0.30 m/s). Each leg gets enough 0.1 s
+  // steps to finish at that speed (the longest, 39.8 to 9.35 m, needs 1015); every step is checked.
   for (const target of [39.8, 9.35, 20]) {
     an.setHoistTarget(target);
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 1100; i++) {
       an.update(0.1);
       step++;
       const q = rig.hoist.group.position.y;
@@ -458,22 +520,45 @@ function hoseRun() {
       }
     }
   }
+  an.onTick = null;
   r.render(scene, a.camera);
   const mem1 = { geometries: r.info.memory.geometries, textures: r.info.memory.textures };
   for (const s of Object.values(st)) { delete s.geom; delete s.pos; }
-  return { hoses: st, mem0, mem1, blockTravel: [qMin, qMax, lastQ], steps: step, idleReady: !an.busy };
+  return { hoses: st, mem0, mem1, blockTravel: [qMin, qMax, lastQ], steps: step, idleReady: idleReady && !an.busy, resetState, startState, states };
+}
+
+/** Runs the simulator's own per-tick rules over every state the hose run recorded. */
+async function hoseInvariants(states) {
+  const { tickRules, ruleContext } = await import('../src/sim/checks.js');
+  const ctx = ruleContext();
+  const bad = [];
+  let first = null;
+  states.forEach((st, i) => {
+    for (const msg of tickRules(st, null, ctx)) { if (first === null) first = i; if (bad.length < 6 && !bad.includes(msg)) bad.push(msg); }
+  });
+  return { ticks: states.length, violations: bad, firstAt: first };
 }
 
 async function checkHose(rep) {
   const srv = await serve(args.branch); servers.push(srv);
   const pg = await openPage(browser, srv.base); pg.label = 'branch hose';
-  const res = await pg.page.evaluate(hoseRun);
+  const res = await pg.page.evaluate(hoseRun, { shorterByJoints: HOSE_SHORTER_BY_JOINTS, jointLength: JOINT_LENGTH });
   // merged originals left behind (M18): hidden meshes are never uploaded or drawn, so the memory
   // counts above cannot see them; look for them in the scene instead
   const left = await pg.page.evaluate(`(${findMergedLeftovers.toString()})(window.rig.scene)`);
   await pg.close();
+  const inv = await hoseInvariants(res.states);
+  const startInv = await hoseInvariants(res.states.slice(0, 1));
+  delete res.states;
   rep.data = res;
+  rep.data.invariants = inv;
   rep.data.mergedLeftovers = left;
+  const ss = res.startState;
+  rep.crit('S4-06 start state: string made up, bit off bottom, simulator rules hold', ss.connected && ss.bitDepth < ss.holeDepth && ss.mode === 'idle' && !ss.busy && startInv.violations.length === 0,
+    `reset: bit ${res.resetState.bitDepth.toFixed(3)} m, hole ${res.resetState.holeDepth.toFixed(3)} m, manual floor ${res.resetState.floor.toFixed(3)} m; loaded with the string ${HOSE_SHORTER_BY_JOINTS} joints shorter: connected ${ss.connected}, bit ${ss.bitDepth.toFixed(3)} m, hole ${ss.holeDepth.toFixed(3)} m, block ${ss.q.toFixed(3)} m, manual floor ${ss.floor.toFixed(3)} m`,
+    startInv.violations.join(' | '));
+  rep.crit('S4-06 simulator rules (src/sim/checks.js tickRules) hold on every tick of the run', inv.ticks > 1 && inv.violations.length === 0,
+    `${inv.ticks} ticks checked, ${inv.violations.length} kinds of violation${inv.firstAt !== null ? `, first at tick ${inv.firstAt}` : ''}`, inv.violations.join(' | '));
   const [lo, hi, end] = res.blockTravel;
   rep.crit('S4-06 run reached the contract travel (9.35 to 39.8 m and back to 20 m)', res.idleReady && Math.abs(lo - 9.35) < 0.01 && Math.abs(hi - 39.8) < 0.01 && Math.abs(end - 20) < 0.01, `block ${lo.toFixed(3)} to ${hi.toFixed(3)} m, ended at ${end.toFixed(3)} m`);
   for (const [k, s] of Object.entries(res.hoses)) {
@@ -621,6 +706,23 @@ function boxesRun() {
   return { boxes: flat, arrays: arrays.map((c) => c.length), testSideCountNow: own };
 }
 
+/*
+ * Start-up checks that stage 7 rewrote to the new procedure and renamed (stage 7 contract S7-11:
+ * rewritten only to be at least as strict, each listed with its reason; see the README). Main's name
+ * on the left must appear on the branch under the name on the right. Every other check on main must
+ * appear on the branch under the same name.
+ */
+const STARTUP_REWRITES = {
+  // trip out now starts with circulate, flow check, slug and trip tank, and picks the first stand up
+  // from part way down; all of the old conditions are kept
+  'Trip-out procedure (latch, pull stand, slips, break out, rack back)':
+    'Trip-out procedure (circulate, flow check, slug, trip tank, mid-stand stand racked, then latch, pull, slips, break out, rack back)',
+  // from reset the bit is in open hole, so stand building runs from the 8-racked state inside casing
+  // (and a new check proves it is refused from reset); all of the old conditions are kept
+  'Stand building: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free':
+    'Stand building inside casing: rack -> catwalk -> elevator -> mousehole (3 joints) -> fingerboard, continuous & collision-free',
+};
+
 function parseStartup(lines) {
   const out = [];
   for (const l of lines) {
@@ -632,33 +734,6 @@ function parseStartup(lines) {
   return out;
 }
 
-function matchBoxes(A, B, tol = 0.01) {
-  const cell = (x) => Math.floor(x / 0.05);
-  const grid = new Map();
-  const nb = B.length / 6, used = new Uint8Array(nb);
-  for (let i = 0; i < nb; i++) {
-    const k = `${cell(B[i * 6])},${cell(B[i * 6 + 2])}`;
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(i);
-  }
-  let unmatched = 0, worst = 0;
-  const examples = [];
-  for (let i = 0; i < A.length / 6; i++) {
-    const cx = cell(A[i * 6]), cz = cell(A[i * 6 + 2]);
-    let hit = -1;
-    for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dz = -1; dz <= 1 && hit < 0; dz++) {
-      for (const j of grid.get(`${cx + dx},${cz + dz}`) || []) {
-        if (used[j]) continue;
-        let d = 0;
-        for (let c = 0; c < 6; c++) d = Math.max(d, Math.abs(A[i * 6 + c] - B[j * 6 + c]));
-        if (d <= tol) { hit = j; worst = Math.max(worst, d); break; }
-      }
-    }
-    if (hit < 0) { unmatched++; if (examples.length < 3) examples.push(A.slice(i * 6, i * 6 + 6).map((v) => +v.toFixed(3)).join(',')); } else used[hit] = 1;
-  }
-  return { unmatched, extra: nb - used.reduce((s, v) => s + v, 0), worst, examples };
-}
-
 async function checkStartup(rep) {
   const res = {}, pages = [];
   for (const [who, dir] of [['main', args.main], ['branch', args.branch]]) {
@@ -668,13 +743,26 @@ async function checkStartup(rep) {
     const loadLine = await pg.page.evaluate(() => [...document.querySelectorAll('#ui .status-line')].map((e) => e.textContent).find((t) => /start-up checks/.test(t)));
     const startup = parseStartup(pg.consoleLines);
     const boxes = await pg.page.evaluate(boxesRun);
-    res[who] = { loadLine, startup, boxes };
+    const owned = await pg.page.evaluate(`(${ownedBoxes.toString()})()`);
+    res[who] = { loadLine, startup, boxes, owned };
     await pg.close();
   }
-  rep.data = { main: { ...res.main, boxes: { ...res.main.boxes, boxes: undefined, count: res.main.boxes.boxes.length / 6 } }, branch: { ...res.branch, boxes: { ...res.branch.boxes, boxes: undefined, count: res.branch.boxes.boxes.length / 6 } } };
+  rep.data = { main: { ...res.main, owned: undefined, boxes: { ...res.main.boxes, boxes: undefined, count: res.main.boxes.boxes.length / 6 } }, branch: { ...res.branch, owned: undefined, boxes: { ...res.branch.boxes, boxes: undefined, count: res.branch.boxes.boxes.length / 6 } } };
   const m = res.main.startup, b = res.branch.startup;
-  rep.crit('S4-10 start-up checks all pass in the built page', b.length > 0 && b.every((r) => r.pass) && b.length === m.length,
-    `${b.filter((r) => r.pass).length} of ${b.length} pass (main ${m.filter((r) => r.pass).length} of ${m.length}); "${res.branch.loadLine}"`, b.filter((r) => !r.pass).map((r) => r.text).join(' | '));
+  // Every check on the branch passes, and every check on main, matched by name (the text before the
+  // detail), is still on the branch. Checks added since main are allowed and printed by name.
+  const nameOf = (r) => r.text.split(' — ')[0];
+  const bNames = new Set(b.map(nameOf)), mNames = new Set(m.map(nameOf));
+  const missing = [...mNames].filter((n) => !bNames.has(STARTUP_REWRITES[n] ?? n));
+  const rewrittenTo = new Set([...mNames].map((n) => STARTUP_REWRITES[n]).filter(Boolean));
+  const added = [...bNames].filter((n) => !mNames.has(n) && !rewrittenTo.has(n));
+  const rewrites = [...mNames].filter((n) => STARTUP_REWRITES[n]).map((n) => ({ main: n, branch: STARTUP_REWRITES[n], onBranch: bNames.has(STARTUP_REWRITES[n]) }));
+  rep.data.startupNames = { missingFromBranch: missing, addedSinceMain: added, rewrites };
+  for (const w of rewrites) console.log(`INFO  start-up check rewritten under S7-11: "${w.main}" is now "${w.branch}" (${w.onBranch ? 'present' : 'MISSING'})`);
+  for (const n of added) console.log(`INFO  start-up check added since main: ${n}`);
+  rep.crit('S4-10 start-up checks all pass in the built page, and every check on main is still there', b.length > 0 && m.length > 0 && b.every((r) => r.pass) && missing.length === 0 && bNames.size === b.length,
+    `${b.filter((r) => r.pass).length} of ${b.length} pass (main ${m.filter((r) => r.pass).length} of ${m.length}); ${missing.length} of main's missing, ${rewrites.length} rewritten under S7-11, ${added.length} added since main; "${res.branch.loadLine}"`,
+    [...b.filter((r) => !r.pass).map((r) => `FAIL ${r.text}`), ...missing.map((n) => `missing: ${n}`), ...(bNames.size !== b.length ? ['two branch checks share a name'] : [])].join(' | '));
   const diffs = [];
   for (let i = 0; i < Math.max(m.length, b.length); i++) if (!m[i] || !b[i] || m[i].text !== b[i].text) diffs.push(`main: ${m[i]?.text ?? '-'}  branch: ${b[i]?.text ?? '-'}`);
   rep.crit('S4-10 detail text of every start-up check identical to main', diffs.length === 0 && m.length > 0, `${diffs.length} differ of ${m.length}`, diffs.slice(0, 3).join(' | '));
@@ -685,6 +773,41 @@ async function checkStartup(rep) {
   rep.crit('S4-10 collectBoxes over the obstacle roots gives the same boxes as main within 0.01 m', nm > 0 && nbx === nm && mm.unmatched === 0 && mm.extra === 0,
     `main ${nm} boxes (the contract's ${BASE.boxesOnMain} is the smoke scene, which has no Deadline beam), branch ${nbx}; ${mm.unmatched} of main's not matched, ${mm.extra} extra; worst match ${mm.worst.toFixed(4)} m; arrays seen main ${res.main.boxes.arrays.join('/')}, branch ${res.branch.boxes.arrays.join('/')}`,
     mm.examples.length ? `unmatched e.g. ${mm.examples.join(' ; ')}` : '');
+  // Replacement for the comparison above (superseded): every box that differs from main must belong
+  // to equipment stage 7 moved on purpose. The owner list must line up box for box with the array
+  // the start-up checks used, so the owners describe exactly the boxes compared.
+  const aligned = (who) => {
+    const A = res[who].boxes.boxes, O = res[who].owned;
+    if (O.boxes.length !== A.length || O.owners.length !== A.length / 6) return false;
+    for (let i = 0; i < A.length; i++) if (Math.abs(A[i] - O.boxes[i]) > 1e-9) return false;
+    return true;
+  };
+  const rules = movedOnPurposeRules();
+  const tally = {}, stray = [];
+  const sort = (side, idx, flat, owners) => {
+    for (const i of idx) {
+      const bx = flat.slice(i * 6, i * 6 + 6), owner = owners[i];
+      const rule = movedOnPurpose(rules, side, bx, owner);
+      const key = `${side === 'main' ? 'unmatched' : 'extra'} | ${rule ?? 'NOT MOVED ON PURPOSE'} | ${owner}`;
+      tally[key] = (tally[key] || 0) + 1;
+      if (!rule && stray.length < 8) stray.push(`${side === 'main' ? 'main' : 'branch'} ${owner} ${bx.map((v) => v.toFixed(2)).join(',')}`);
+    }
+  };
+  const alignedBoth = aligned('main') && aligned('branch');
+  if (alignedBoth) {
+    sort('main', mm.unmatchedIdx, res.main.boxes.boxes, res.main.owned.owners);
+    sort('branch', mm.extraIdx, res.branch.boxes.boxes, res.branch.owned.owners);
+  }
+  rep.data.movedBoxes = tally;
+  for (const [k, n] of Object.entries(tally).sort()) console.log(`INFO  ${String(n).padStart(4)}  ${k}`);
+  const strayCount = Object.entries(tally).filter(([k]) => k.includes('NOT MOVED ON PURPOSE')).reduce((t, [, n]) => t + n, 0);
+  rep.crit('S4-10 every box that differs from main belongs to equipment stage 7 moved on purpose', nm > 0 && nbx > 0 && alignedBoth && strayCount === 0,
+    `${mm.unmatched} unmatched and ${mm.extra} extra boxes; ${strayCount} outside the moved equipment; owners line up with the start-up check boxes on both builds ${alignedBoth}`,
+    stray.join(' | '));
+  // fix round 1: inside each rule, the branch's boxes match what src/layout.js predicts (count and positions)
+  const layoutFails = alignedBoth ? movedEquipmentFails(rules, res.branch.owned) : ['owners do not line up'];
+  rep.crit('S4-10 the moved equipment on the branch has the count and positions src/layout.js predicts, rule by rule', nbx > 0 && layoutFails.length === 0,
+    `${rules.filter((r) => r.expect && r.branch).length} rules compared with src/layout.js; ${layoutFails.length} differ`, layoutFails.join(' | '));
   reportErrors(rep, 'startup', pages);
 }
 
@@ -939,9 +1062,17 @@ for (const name of list) {
   } finally {
     await cleanup();
   }
+  for (const it of rep.items) {
+    const re = SUPERSEDED.find((x) => x.test(it.id));
+    if (re) it.superseded = SUPERSEDED_BY_OWNER[String(re)] ?? SUPERSEDED_WHY;
+  }
   const file = rep.save();
-  failed += rep.failed.length;
-  summary.push(`${name}: ${rep.items.length - rep.failed.length}/${rep.items.length} passed${rep.failed.length ? ` (failed: ${rep.failed.map((f) => f.id).join('; ')})` : ''}  ${file}`);
+  const counted = rep.items.filter((r) => !r.superseded);
+  const fails = counted.filter((r) => !r.pass);
+  const sup = rep.items.filter((r) => r.superseded);
+  failed += fails.length;
+  summary.push(`${name}: ${counted.length - fails.length}/${counted.length} passed${fails.length ? ` (failed: ${fails.map((f) => f.id).join('; ')})` : ''}${sup.length ? `; ${sup.length} superseded (${sup.filter((r) => r.pass).length} of them passed)` : ''}  ${file}`);
+  for (const r of sup) console.log(`SUPERSEDED ${r.pass ? 'pass' : 'fail'}  ${r.id}`);
 }
 console.log('\n' + summary.join('\n'));
 process.exit(failed ? 1 : 0);

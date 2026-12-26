@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
+import { UNIT_BOX, BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, beamBetween, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
+import { fingerboardGeometry } from '../structure.js';
 
 /**
  * Lattice drilling mast: four tapering corner legs, horizontal rings at every
- * bay, X-bracing on each face (front bays left open for the V-door, lower side
- * bays open for floor access), crown block, top-drive guide rails, racking
- * board, cable tray and crown platform.
+ * bay, X-bracing on each face (the V-door face open up to mastFrontOpenTopY so
+ * racked stands swing through it, lower side bays open for floor access), crown
+ * block, top-drive guide rails, racking board and fingerboard on the V-door side,
+ * cable tray and crown platform.
  *
  * Returns { group, bracing, crownSheaveY, fastSheave, deadSheave, topY, guideRails }
  */
@@ -29,27 +31,38 @@ export function buildMast() {
   const halfXAt = (i) => THREE.MathUtils.lerp(L.mastBaseHalfX, L.mastTopHalfX, i / L.mastBays);
   const rings = [];
   for (let i = 0; i <= L.mastBays; i++) rings.push(ringNodes(0, L.mastBaseY + i * bayH, 0, halfXAt(i), L.mastHalfZ));
+  // ring faces run node f to f + 1 (ringNodes): face 0 is at -mastHalfZ, face 2 at +mastHalfZ. The open
+  // face is the one the fingerboard hangs from, and the knee braces leave out the V-door (catwalk) face.
+  const openFace = L.fingerboardFaceZ >= 0 ? 2 : 0;
+  const vDoorFace = L.catwalkZ0 >= 0 ? 2 : 0;
 
   for (let i = 0; i < L.mastBays; i++) {
     const bottom = rings[i];
     const top = rings[i + 1];
-    // Faces: 0 = -Z rear, 1 = +X, 2 = +Z front (V-door), 3 = -X
-    const faces = [true, i >= 1, i >= 3, i >= 1];
+    // Faces: 0 = -Z, 1 = +X, 2 = +Z, 3 = -X; the open face is on the fingerboard side (openFace)
+    // The V-door face is open (no bracing, no ring member) up to mastFrontOpenTopY so racked
+    // stands can be swung between well centre and the fingerboard in front of the mast.
+    const frontOpen = top[0].y <= L.mastFrontOpenTopY + 1e-6;
+    const faces = [true, i >= 1, true, i >= 1];
+    faces[openFace] = !frontOpen;
     const crownBay = i === L.mastBays - 1;
+    const horizR = crownBay ? 0.11 : 0.085;
     addTrussBay(batches, bottom, top, {
       legR: 0.22,
-      horizR: crownBay ? 0.11 : 0.085,
+      horizR,
       diagR: crownBay ? 0.08 : 0.065,
       faces,
-      topRing: true,
+      topRing: false,
     });
+    for (let f = 0; f < 4; f++) {
+      if (f === openFace && frontOpen && top[0].y < L.mastFrontOpenTopY - 1e-6) continue;   // keep the ring at the top of the opening
+      horiz.add(top[f], top[(f + 1) % 4], horizR);
+    }
     // mid-bay horizontal on braced faces (lattice panel points)
     const midY = bottom[0].y + bayH / 2;
     const hx = (halfXAt(i) + halfXAt(i + 1)) / 2;
     const mid = ringNodes(0, midY, 0, hx, L.mastHalfZ);
     for (let f = 0; f < 4; f++) if (faces[f]) horiz.add(mid[f], mid[(f + 1) % 4], 0.05);
-    // V-door opening: light tie beams only on the open front bays
-    if (!faces[2]) horiz.add(bottom[2], bottom[3], 0.085);
   }
   // base ring at floor level
   for (let i = 0; i < 4; i++) horiz.add(rings[0][i], rings[0][(i + 1) % 4], 0.12);
@@ -60,7 +73,7 @@ export function buildMast() {
   }
   const kneeR = 0.07;
   for (let f = 0; f < 4; f++) {
-    if (f === 2) continue; // V-door side
+    if (f === vDoorFace) continue; // V-door side
     const a = rings[0][f];
     const b = rings[0][(f + 1) % 4];
     const up = v3(0, 2.2, 0);
@@ -98,7 +111,8 @@ export function buildMast() {
   const trayA = v3(-halfXAt(0) - 0.45, L.mastBaseY + 1.0, -2.0);
   const trayB = v3(-halfXAt(9) - 0.45, L.mastBaseY + 9 * bayH, -2.0);
   group.add(beamBetween(trayA, trayB, 0.16, MATERIALS.galvanised, 'box'));
-  const lines = new BeamBatch(MATERIALS.rubber, 'cyl');
+  // three painted steel conduits clipped to the tray: grey, so they read as separate lines and are never taken for the rotary hose
+  const lines = new BeamBatch(MATERIALS.conduitGrey, 'cyl');
   for (let k = 0; k < 3; k++) {
     const off = v3(-0.1 - k * 0.09, 0, 0.22);
     lines.add(trayA.clone().add(off), trayB.clone().add(off), 0.03);
@@ -189,28 +203,51 @@ export function buildMast() {
   group.add(beacon);
   group.add(beamBetween(v3(px - 0.2, platY, pz - 0.2), v3(px - 0.2, platY + 2.4, pz - 0.2), 0.04, MATERIALS.galvanised));
 
-  /* ---- Racking board (monkey board) at the rear face ---- */
+  /* ---- Racking board and fingerboard, cantilevered off the face the stands rack against ---- */
+  // the same numbers the clearance check measures (src/structure.js)
+  const board = fingerboardGeometry();
   const mbY = L.monkeyBoardY;
-  const mbHalfX = halfXAt((mbY - L.mastBaseY) / bayH);
   const mb = new THREE.Group();
   mb.name = 'RackingBoard';
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(mbHalfX * 2, 0.08, 1.5), MATERIALS.grating);
-  deck.position.set(0, mbY, -L.mastHalfZ - 0.75);
-  deck.castShadow = deck.receiveShadow = true;
-  mb.add(deck);
-  mb.add(makeRailing([v3(-mbHalfX, mbY, -L.mastHalfZ), v3(-mbHalfX, mbY, -L.mastHalfZ - 1.5), v3(mbHalfX, mbY, -L.mastHalfZ - 1.5), v3(mbHalfX, mbY, -L.mastHalfZ)], { postSpacing: 1.2 }));
-  // support brackets back to the rear ring below
-  const supportY = L.mastBaseY + Math.floor((mbY - L.mastBaseY) / bayH) * bayH;
-  for (const sx of [-1, 1]) {
-    mb.add(beamBetween(v3(sx * (mbHalfX - 0.2), mbY - 0.05, -L.mastHalfZ - 1.4), v3(sx * (mbHalfX - 0.2), supportY, -L.mastHalfZ), 0.05, MATERIALS.mastSteelDark));
-  }
-  // fingerboard: fingers reaching inward over the setback area
-  const fingers = new BeamBatch(MATERIALS.safetyYellow, 'cyl');
-  for (const fx of [-1.3, -0.9, -0.5, -0.1, 0.1, 0.5, 0.9, 1.3]) {
-    fingers.add(v3(fx, mbY + 0.25, -L.mastHalfZ), v3(fx, mbY + 0.25, -1.75), 0.03);
-  }
-  fingers.add(v3(-1.5, mbY + 0.25, -L.mastHalfZ), v3(1.5, mbY + 0.25, -L.mastHalfZ), 0.05);
-  mb.add(fingers.build({ castShadow: false }));
+  // Every part below is an axis-aligned box from src/structure.js, drawn as one instanced box per material.
+  const boxBatch = (list, mat) => {
+    const m = new THREE.InstancedMesh(UNIT_BOX, mat, list.length);
+    const p = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion(), mx = new THREE.Matrix4();
+    list.forEach(([a, b], i) => {
+      p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      sc.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      m.setMatrixAt(i, mx.compose(p, q, sc));
+    });
+    m.castShadow = m.receiveShadow = true;
+    m.computeBoundingSphere();
+    return m;
+  };
+  // fingers: dark galvanised box sections with a short safety yellow tip at the lane, latches beside each stand
+  const steelPart = board.fingers.map(([a, b], i) => {
+    const t = board.fingerTips[i];
+    return a[0] < 0 ? [a, [t[0][0], b[1], b[2]]] : [[t[1][0], a[1], a[2]], b];
+  });
+  mb.add(boxBatch(steelPart, MATERIALS.fingerSteel));
+  mb.add(boxBatch(board.fingerTips, MATERIALS.safetyYellow));
+  mb.add(boxBatch(board.latches, MATERIALS.safetyYellowDark));
+  mb.add(boxBatch(board.backbones, MATERIALS.fingerSteel));
+  // girders off the leg end plates, gussets, brace plates and the walkway frame
+  // the plates bolted to the white legs (end plates, gussets, brace foot plates) are darker steel so they read as plates
+  const onLeg = new Set(board.legPlates);
+  mb.add(boxBatch(board.frame.filter((f) => !onLeg.has(f)), MATERIALS.mastSteelDark));
+  mb.add(boxBatch(board.legPlates, MATERIALS.boardPlateSteel));
+  // walkway: open grating of real bearing and cross bars inside the edge frame, so it reads see-through
+  const [g0, g1] = board.grating;
+  const [bw, bd] = L.gratingBar;
+  const bars = [];
+  for (let x = g0[0]; x <= g1[0] + 1e-6; x += L.gratingPitch) bars.push([[x - bw / 2, g0[1], g0[2]], [x + bw / 2, g1[1], g1[2]]]);
+  for (let z = g0[2]; z <= g1[2] + 1e-6; z += L.gratingCrossPitch) bars.push([[g0[0], g1[1] - 0.012, z - 0.004], [g1[0], g1[1], z + 0.004]]);
+  mb.add(boxBatch(bars, MATERIALS.galvanised));
+  const dk = board.deck;
+  const [walk0, walk1] = L.boardWalkZ;
+  mb.add(makeRailing([v3(-dk.x, dk.top, walk0), v3(-dk.x, dk.top, walk1), v3(dk.x, dk.top, walk1), v3(dk.x, dk.top, walk0)], { postSpacing: 1.2, height: 1.1 - (dk.top - mbY) }));
+  // knee braces from the leg node below up to plates under the girders
+  for (const [a, b, r] of board.braces) mb.add(beamBetween(v3(...a), v3(...b), r, MATERIALS.mastSteelDark));
   group.add(mb);
 
   /* ---- Ladder up the -X face (inside the legs) ---- */
