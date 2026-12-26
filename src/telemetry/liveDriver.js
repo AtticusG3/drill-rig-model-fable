@@ -198,7 +198,11 @@ export class LiveDriver {
       const slot = nextFullSlot(s);
       if (slot >= 0 && s.q > this.latchQ(slot) - L.liveRackTiltBelowLatch) tiltGoal = RACK_TILT;
     }
-    s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
+    // a string hanging in the elevator moves only with the block: its links take the least tilt that
+    // keeps the elevator off the floor at once, rather than easing (an eased tilt would lift and drop the
+    // elevator, and the string, while the block moved near the floor)
+    if (s.stringInElevator && !this.stand && tiltGoal === 0) s.linkTilt = 0;
+    else s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, this.stand ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
 
