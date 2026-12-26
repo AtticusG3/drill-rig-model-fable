@@ -330,9 +330,11 @@ export class ModeController {
 
   /**
    * Live mode: the driver moves the rig from the validated feed. Bit depth, hole depth, flow and
-   * standpipe pressure come from the feed, held to the model's rules: the hole only deepens while
-   * the model shows drilling, the bit never goes below the hole, and the string is not lowered with
-   * the bit on bottom outside drilling.
+   * standpipe pressure come from the feed, held to the model's rules on every tick, whatever the link
+   * state and whichever channels are sent: the hole only deepens while the model shows drilling with
+   * flow and rotation, the bit never goes below the hole (a block height that would push it through
+   * bottom stops the block at bottom and is flagged), and the string is not lowered with the bit on
+   * bottom outside drilling. With no hole depth channel the hole follows the bit while drilling.
    */
   updateLive(dt, nowMs) {
     const s = this.state;
@@ -344,34 +346,69 @@ export class ModeController {
     const ch = snap && snap.channels;
     const live = snap && snap.link === 'live';
     const val = (k) => (ch && ch[k] && Number.isFinite(ch[k].value) ? ch[k].value : null);
-    const drilling = live && snap.onBottom && snap.pumpsOn && s.connected && s.rpm > 0.5;
-    s.activity = drilling ? 'liveDrilling' : 'live';
     if (live) {
       const flow = val('flow');
       const spp = val('spp');
       s.flow = s.connected && flow !== null ? Math.max(0, flow) : 0;
       s.spp = s.flow > 0 && spp !== null ? Math.max(0, spp) : 0;
       s.sppHeld = 0;
-      const hole = val('holeDepth');
-      if (drilling && s.flow > 0 && s.rpm > 0 && hole !== null && hole > s.holeDepth) s.holeDepth = hole;
-      const bit = val('bitDepth');
-      const setBit = () => {
-        if (bit === null) return;
-        s.stringLength = Math.min(bit, s.holeDepth) + (s.stringTopY - L.rotaryTopY);
-        deriveState(s);
-      };
-      setBit();
-      // the string is not lowered with the bit on bottom outside drilling: hold the block where it was
-      if (!drilling && s.connected && s.holeDepth - s.bitDepth <= 0.01 && s.q < prevQ) {
-        s.q = prevQ;
-        deriveState(s);
-        setBit();
-      }
     } else if (snap && snap.link === 'lost') {
       s.flow = 0;
       s.spp = 0;
     }
+    const drilling = live && snap.onBottom && snap.pumpsOn && s.connected && s.flow > 0 && s.rpm > 0.5;
+    s.activity = drilling ? 'liveDrilling' : 'live';
+    // a depth channel counts only while its samples are fresh: one that has stopped is treated as
+    // missing rather than held, so the bit then moves with the block
+    const depth = (k) => (live && ch[k].quality !== 'stale' ? val(k) : null);
+    const hole = depth('holeDepth');
+    // the bit moves only with a string the block carries clear of the slips: a reported bit depth
+    // cannot move a string held in the slips
+    const free = (s.connected || s.stringInElevator) && s.slips < 0.999;
+    const bit = free ? depth('bitDepth') : null;
+    const deepen = (d) => { if (drilling && d !== null && d > s.holeDepth) s.holeDepth = d; };
+    // the hole deepens to the reported hole depth, or with none reported follows the reported bit
+    deepen(hole !== null ? hole : bit);
+    const setBit = () => {
+      if (bit === null) return;
+      s.stringLength = Math.min(bit, s.holeDepth) + (s.stringTopY - L.rotaryTopY);
+      deriveState(s);
+    };
+    setBit();
+    // the string is not lowered with the bit on bottom outside drilling: hold the block where it was
+    if (!drilling && s.connected && s.holeDepth - s.bitDepth <= 0.01 && s.q < prevQ) {
+      s.q = prevQ;
+      deriveState(s);
+      setBit();
+    }
+    // with no depth channels the bit moves with the block: while drilling the hole follows it
+    if (hole === null) deepen(s.bitDepth);
+    this.holdBitInHole();
     deriveState(s);
+    // a feed block below where the model holds a string with the bit on bottom is flagged
+    if (live && snap.q !== null && !drilling && (s.connected || s.stringInElevator) && s.slips < 0.01 && s.holeDepth - s.bitDepth <= 0.001 && snap.q < s.q - 0.01) {
+      this.live.raise('block.bottom', `Block height would put the bit ${(s.q - snap.q).toFixed(2)} m below the hole depth ${s.holeDepth.toFixed(2)} m — block held with the bit on bottom`, 'warn', nowMs);
+    }
+  }
+
+  /**
+   * The bit never goes below the hole. A string on the hook that the block would push through bottom
+   * is stopped at bottom by raising the block (so bitDepth stays stringLength less the stick-up). Only
+   * a string the block cannot raise far enough is shortened.
+   */
+  holdBitInHole() {
+    const s = this.state;
+    if (s.bitDepth <= s.holeDepth) return;
+    if (s.connected || s.stringInElevator) {
+      for (let i = 0; i < 4 && s.bitDepth > s.holeDepth && s.q < L.hoistMax; i++) {
+        s.q = Math.min(L.hoistMax, s.q + (s.bitDepth - s.holeDepth));
+        deriveState(s);
+      }
+    }
+    if (s.bitDepth > s.holeDepth) {
+      s.stringLength -= s.bitDepth - s.holeDepth;
+      deriveState(s);
+    }
   }
 }
 

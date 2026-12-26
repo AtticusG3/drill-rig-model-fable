@@ -338,20 +338,25 @@ with the channel, the value and what was done about it.
 | Jump faster than the equipment can move (block +18 m in one sample) | Held back; accepted as a real step only if 3 consecutive samples agree |
 | Real value beyond what the model can show (block above the crown-saver limit, reverse rotation) | Clamped to the limit, shown amber, original value in the tooltip |
 | Out-of-order or duplicate timestamp | Dropped; a clock that jumps back more than a minute is treated as a feed restart |
-| No valid data for 3 s / 10 s | STALE: model holds. LOST: position held, rotation and pumps shown stopped. Reconnects automatically |
+| No valid data for 3 s / 10 s | STALE: model holds the block and the bit where they are. LOST: position held, rotation and pumps shown stopped. Reconnects automatically and moves on from where it held, at the block speed limit |
 | One channel stops updating | That channel is flagged stale and held; the rest keep running |
 | No slips signal | Slips inferred from hookload against the empty-hook weight |
 | Slips read SET while the hook carries the string and the string turns | Slips sensor overridden (treated as OUT) |
 | RPM reported with the slips set | Rotation is not applied to the string |
 | Block height that would drive the top drive into pipe standing in the slips | Top drive held above the pipe |
 | Bit depth deeper than hole depth; flow with no pressure | Flagged; hole depth used |
+| Block height that would put the bit below the hole (any link state, any mix of depth channels) | Block stopped with the bit on bottom and flagged; the bit never goes below the hole |
+| Bit depth or hole depth not sent, or stopped (no sample for 6 s) | The bit moves with the block; the hole deepens only while the model shows drilling with flow and rotation above 0, to the reported hole depth or, with none, following the bit |
 
 **What the model infers.** Telemetry has no channel for pipe handling, so the model works it out
 from the mechanics: with the slips set the string cannot move, so a block that moves away means
 the top drive is broken out; a top drive hoisted to the racking board over a floor-height stump
 is fetching a stand, which is shown in the elevator, swung in and stabbed; a block that comes
 down past a tall stump means that stand was racked back; a string picked up with the block about
-1.2 m higher than a made-up connection, with no rotation or pumps, is tripping on elevators. The
+1.2 m higher than a made-up connection, with no rotation or pumps, is tripping on elevators. A
+change in what stands above the floor (a stand added or racked back, the elevator latching up to
+0.35 m from the box, joining a feed with the slips set) changes the string length, never the bit
+depth. The
 operation line shows the detected rig state (drilling, sliding, connection, tripping,
 circulating). Leaving Live mode hands the rig back to the built-in procedures where the feed left
 it: nothing jumps, and the operation line goes back to manual control at once, whether the next mode
@@ -557,6 +562,23 @@ leaves the bit at least 0.3 m off bottom: taking that margin out of the lowering
 including after a trip out to a full setback, 240 or 420 s of the simulated trip feed, then Idle.
 The 0.8 m break-out lift is the check's own value (the driver reads a move of more than 0.6 m with
 the slips set as a break-out), not a layout value.
+
+**Checks added in stage 7 fix round 4.** *Live feed sweep* (`scripts/stage7-livefeed.mjs`, 40 seeded
+feeds in `npm run check`, 200 more with another seed in `npm run check:switches`): Live is driven
+through the real validator and driver by seeded feeds that send, leave out, start or stop bit depth
+and hole depth in every pairing; report the slips, leave them to hookload or send neither; join at
+any block height with the slips set, open or unknown; lower onto bottom at 0.1 to 5 m/s, sometimes
+with the feed stopping as the bit reaches bottom; drill, make connections (a stand from the setback,
+or pipe added with no stand seen), rack stands back and trip on elevators; go stale or lost at
+random moments, mid-move included; and send bit depth noisy, jumping or deeper than the hole and
+hole depth rising, falling or jumping. Feeds start from reset, after drilling, part way through a
+trip, with a full setback or with an empty one. Live is then left and each mode is asked for twice.
+On every tick the S7-01 depth rules hold and the bit is never more than 0.001 m below the hole, the
+string is held, the bit does not move while the string is in the slips, and a stale or lost link
+holds the block and bit; outside Live the S7-06 limits hold, and each request starts or is refused
+naming a mode that starts. The check prints how many feeds reached each situation. It failed before
+the fix: joining with the slips set and no bit depth put the bit 9.85 m below the hole, a racked
+stand or added pipe moved the bit 28.5 m, and the block kept moving after the link went stale.
 
 None of the checks changed in the move of loose values into `src/layout.js` (tag and pick-up speeds,
 Live link tilt, the riser position, the sequencer tick) or in deriving the open mast face from the
