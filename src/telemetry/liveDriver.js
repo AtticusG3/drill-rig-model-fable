@@ -157,7 +157,7 @@ export class LiveDriver {
         s.connected = false;
         s.stringInElevator = false;
         s.stringTopY = top;
-      } else {
+      } else if (snap.link === 'live') {
         goal = this.setQ;
       }
     }
