@@ -347,10 +347,11 @@ with the channel, the value and what was done about it.
 | Block height that would drive the top drive into pipe standing in the slips | Top drive held above the pipe |
 | Bit depth deeper than hole depth; flow with no pressure | Flagged; hole depth used |
 | Block height that would put the bit below the hole (any link state, any mix of depth channels) | Block stopped with the bit on bottom and flagged; the bit never goes below the hole |
-| Bit depth or hole depth not sent, or stopped (no sample for 6 s) | The bit moves with the block; the hole deepens only while the model shows drilling with flow and rotation above 0, to the reported hole depth or, with none, following the bit as far as the feed itself shows drilling (see below) |
+| Bit depth or hole depth not sent, or stopped (no sample for 6 s) | The bit moves with the block; the hole deepens only while the model shows drilling with flow and rotation above 0, to the reported hole depth or, with none, an estimate from the feed's block and bit that can fall short (see below) |
 
 **Hole depth and string length when the feed sends no depths.** A reported hole depth sets the hole
-as before. With no fresh hole depth, the hole deepens over each spell of drilling by no more than
+as before. With no fresh hole depth, the hole depth is an estimate and can fall short of what the
+feed drilled (see Known limitations). It deepens over each spell of drilling by no more than
 the feed itself shows being drilled: how far the feed's block has come down since the spell began
 or, if the block height is not fresh, how far the reported bit has advanced. With both, the smaller
 counts, so one noisy or jumping bit sample cannot deepen the hole for good. (The validator passes a
@@ -358,11 +359,12 @@ bit depth sample that differs from the last by up to 6 m/s times the sample inte
 about 2.2 m at 5 samples a second; a larger jump passes only after three agreeing samples. Either
 way the hole goes no further than the block shows, while the block height is fresh.) The model's
 block catching up with the feed's is not drilling: if the model's block is above the feed's with
-the bit on bottom and no depth reported, as after joining a feed with the slips open, or after a
-block was held at bottom, the bit stays on bottom while the block comes down to the feed's height,
+the bit on bottom and no depth reported, as after joining a feed with the slips open, after a
+block was held at bottom, or after a low weight on bit reading breaks a spell of drilling, the bit stays on bottom while the block comes down to the feed's height,
 and the string length above the floor is shortened to match. The feed never said how much string
 is in the hole, so its block height is taken as the better evidence; the panel shows an info flag
-that the string length was re-zeroed to the feed's block height.
+that the string length was re-zeroed to the feed's block height. The length in that flag is the
+change in the last tick, not the total.
 
 **What the model infers.** Telemetry has no channel for pipe handling, so the model works it out
 from the mechanics: with the slips set the string cannot move, so a block that moves away means
@@ -626,9 +628,13 @@ portrait) and fails if any pad or mast point in view falls outside the sun's sha
 - Thread make-up advance (≈0.1 m) is not modelled; the derrickman and floor crew are implied by the motion, not modelled as figures.
 - The drill string below ground is a fixed 95 m visual. The simulator tracks bit depth and hole depth, but there is no hookload or torque.
 - Over-crown drilling-line wraps are straight links rather than arcs.
-- Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 379 with shadows on and 211 with shadows off at 1280x720 (4096 PCF soft shadow map); 495 with shadows on and 209 with shadows off at 390x844 with touch (2048 PCF shadow map).
+- Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 361 with shadows on and 201 with shadows off at 1280x720 (4096 PCF soft shadow map); 477 with shadows on and 199 with shadows off at 390x844 with touch (2048 PCF shadow map).
 - The directional-drilling side is surface kit only (DD and MWD cabins); there is no well path, survey or toolface display.
 - Live telemetry animates the hoist, rotation, slips, pumps and stand handling at well centre. The catwalk, mousehole and iron roughneck are not driven by the feed, and trip-in on elevators is shown as made up to the top drive until the block geometry says otherwise.
+- **Live hole depth falls short when the feed sends no hole depth.** With no depths sent, or only bit depth, one weight on bit reading of 15 kN or less can end a spell of drilling, and the hole loses the ground the model's block had still to cover. In tests, normal sensor noise left it 0.3 to 0.4 m short over 10 m, and one low reading in five left it 16 to 27 m short over 67 m. If block height stops while bit depth keeps coming, the hole can stop deepening: in the worst test it gained 0.14 m while the feed drilled 9.8 m. Send `holeDepth` to avoid this.
+- With no fresh block height or hole depth, one wrong bit depth reading can deepen the hole by up to about 2.2 m for good.
+- In Live with no depths sent, the block can be held with the bit up to 0.17 m off bottom and no flag shown.
+- In Live near the floor, the links tilt to clear it and the elevator can be drawn up to 0.78 m away from the string it is holding. Raising the block from there can straighten the links in one frame. Starting the pumps with the string in the elevator can move the string top 1.15 m in one frame.
 - A fault that persists (for example a block-height sensor reading feet as metres) is accepted after three agreeing samples, then clamped if it leaves the model's travel.
 - Stand building assumes a deep, cased mousehole that takes a double; rigs with a single-joint mousehole build doubles only.
 - Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time.
