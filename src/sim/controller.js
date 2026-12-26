@@ -156,6 +156,7 @@ export class ModeController {
         return false;
       }
       this.mode = 'live';
+      this.liveSpell = null;     // no drilling spell carries over from an earlier Live session
       // the feed drives the string, connection and fluids: no prepared trip carries over (one shared place)
       clearTripState(this.state);
       this.state.external = true;
@@ -335,7 +336,9 @@ export class ModeController {
    * state and whichever channels are sent: the hole only deepens while the model shows drilling with
    * flow and rotation, the bit never goes below the hole (a block height that would push it through
    * bottom stops the block at bottom and is flagged), and the string is not lowered with the bit on
-   * bottom outside drilling. With no hole depth channel the hole follows the bit while drilling.
+   * bottom outside drilling. With no fresh hole depth the hole follows the bit while drilling, but over
+   * a drilling spell by no more than the feed's own advance (its block coming down, or the reported
+   * bit); a model block catching up with the feed's re-zeroes the string length instead (flagged).
    */
   updateLive(dt, nowMs) {
     const s = this.state;
@@ -367,7 +370,24 @@ export class ModeController {
     // cannot move a string held in the slips
     const free = (s.connected || s.stringInElevator) && s.slips < 0.999;
     const bit = free ? depth('bitDepth') : null;
-    const deepen = (d) => { if (drilling && d !== null && d > s.holeDepth) s.holeDepth = d; };
+    // with no fresh hole depth the hole deepens over a drilling spell by no more than the feed itself
+    // shows being drilled: the feed block's own travel down since the spell began or, with no fresh
+    // block height, the reported bit's advance. Catching the model's block up to the feed's is not
+    // drilling, and a bad bit sample cannot deepen the hole past what the block shows.
+    const fq = live && snap.blockFresh && snap.q !== null ? snap.q : null;
+    if (drilling && hole === null) {
+      if (!this.liveSpell) this.liveSpell = { hole0: s.holeDepth, ref: fq, adv: 0, bit0: bit, bitAdv: 0 };
+      const sp = this.liveSpell;
+      if (sp.ref === null) sp.ref = fq;
+      if (fq !== null && sp.ref !== null) sp.adv = Math.max(sp.adv, sp.ref - fq);
+      if (sp.bit0 === null) sp.bit0 = bit;
+      if (bit !== null && sp.bit0 !== null) sp.bitAdv = Math.max(sp.bitAdv, bit - sp.bit0);
+    } else this.liveSpell = null;
+    const sp = this.liveSpell;
+    // both known: the smaller, so one bad bit sample (or a block re-zero) cannot deepen the hole alone
+    const adv = !sp ? Infinity : sp.ref !== null && sp.bit0 !== null ? Math.min(sp.adv, sp.bitAdv) : sp.ref !== null ? sp.adv : sp.bit0 !== null ? sp.bitAdv : 0;
+    const holeCap = sp ? sp.hole0 + adv : Infinity;
+    const deepen = (d) => { if (drilling && d !== null && d > s.holeDepth) s.holeDepth = Math.max(s.holeDepth, Math.min(d, holeCap)); };
     // the hole deepens to the reported hole depth, or with none reported follows the reported bit
     deepen(hole !== null ? hole : bit);
     const setBit = () => {
@@ -382,8 +402,18 @@ export class ModeController {
       deriveState(s);
       setBit();
     }
-    // with no depth channels the bit moves with the block: while drilling the hole follows it
+    // with no depth channels the bit moves with the block: while drilling the hole follows it, as far
+    // as the feed's own advance allows
     if (hole === null) deepen(s.bitDepth);
+    if (drilling && hole === null && bit === null && s.bitDepth > s.holeDepth && fq !== null && s.q < prevQ && s.q >= fq - 1e-6) {
+      // the model's block is catching up with the feed's while the bit is on bottom: the feed never said
+      // how much string is in the hole, and its block height is the better evidence, so the bit stays
+      // at bottom and the string above the floor is shortened (re-zeroed to the feed's block)
+      const excess = s.bitDepth - s.holeDepth;
+      s.stringLength -= excess;
+      deriveState(s);
+      this.live.raise('string.rezero', `String length re-zeroed to the feed's block height: ${excess.toFixed(2)} m less string in the hole while the block caught up, bit kept at ${s.holeDepth.toFixed(2)} m`, 'info', nowMs);
+    }
     this.holdBitInHole();
     deriveState(s);
     // a feed block below where the model holds a string with the bit on bottom is flagged

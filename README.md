@@ -347,7 +347,22 @@ with the channel, the value and what was done about it.
 | Block height that would drive the top drive into pipe standing in the slips | Top drive held above the pipe |
 | Bit depth deeper than hole depth; flow with no pressure | Flagged; hole depth used |
 | Block height that would put the bit below the hole (any link state, any mix of depth channels) | Block stopped with the bit on bottom and flagged; the bit never goes below the hole |
-| Bit depth or hole depth not sent, or stopped (no sample for 6 s) | The bit moves with the block; the hole deepens only while the model shows drilling with flow and rotation above 0, to the reported hole depth or, with none, following the bit |
+| Bit depth or hole depth not sent, or stopped (no sample for 6 s) | The bit moves with the block; the hole deepens only while the model shows drilling with flow and rotation above 0, to the reported hole depth or, with none, following the bit as far as the feed itself shows drilling (see below) |
+
+**Hole depth and string length when the feed sends no depths.** A reported hole depth sets the hole
+as before. With no fresh hole depth, the hole deepens over each spell of drilling by no more than
+the feed itself shows being drilled: how far the feed's block has come down since the spell began
+or, if the block height is not fresh, how far the reported bit has advanced. With both, the smaller
+counts, so one noisy or jumping bit sample cannot deepen the hole for good. (The validator passes a
+bit depth sample that differs from the last by up to 6 m/s times the sample interval plus 1 m, so
+about 2.2 m at 5 samples a second; a larger jump passes only after three agreeing samples. Either
+way the hole goes no further than the block shows, while the block height is fresh.) The model's
+block catching up with the feed's is not drilling: if the model's block is above the feed's with
+the bit on bottom and no depth reported, as after joining a feed with the slips open, or after a
+block was held at bottom, the bit stays on bottom while the block comes down to the feed's height,
+and the string length above the floor is shortened to match. The feed never said how much string
+is in the hole, so its block height is taken as the better evidence; the panel shows an info flag
+that the string length was re-zeroed to the feed's block height.
 
 **What the model infers.** Telemetry has no channel for pipe handling, so the model works it out
 from the mechanics: with the slips set the string cannot move, so a block that moves away means

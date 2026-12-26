@@ -19,8 +19,16 @@
 //         faster than the driver's block limit
 //   LF-7  in Live, a string on the hook with no fresh bit depth sample keeps its length (a block that
 //         would push the bit through bottom is stopped, not the string shortened), and a feed block
-//         held off because the bit is on bottom is flagged; while drilling with no depth channels the
-//         block follows the feed (the hole follows the bit)
+//         held off because the bit is on bottom is flagged. The one exception is a flagged re-zero while
+//         drilling with no bit depth: the block moves toward the feed's block, not past it, and the
+//         string length changes by exactly what keeps the bit at the hole. While drilling with no depth
+//         channels and the block more than CLOSE above the feed's, the block closes on it on every tick
+//         at the block speed limit or by at least a fifth of the gap, and once within CLOSE stays there
+//   LF-8  in Live, with no fresh hole depth, the hole grows over each drilling spell by no more than
+//         the feed's own advance over that spell (how far its block has come down since the spell
+//         began) plus HOLE_TOL
+//   LF-9  coverage: the fixed cases reach drilling with no depth channels from every kind of join and
+//         lowerings onto bottom at 2 to 5 m/s
 // Outside Live:
 //   LF-5  the string on the hook moves within the S7-06 limit times the shown factor, an empty top
 //         drive within the empty elevator limit, and a string in the slips does not move
@@ -35,6 +43,7 @@ const argv = process.argv;
 const arg = (k, d) => (argv.includes(k) ? Number(argv[argv.indexOf(k) + 1]) : d);
 const SEED = arg('--seed', 20261226);
 const CASES = arg('--cases', 40);
+const ONLY = arg('--only', -1);   // run one case by number, to repeat a failure (coverage then not checked)
 const rep = new Report('Live feed bit-in-hole sweep');
 
 /* ---------------- expected values, held in the test ---------------- */
@@ -51,6 +60,8 @@ const CASED = 0.6;
 const EMPTY_SCREEN = 1.0 * 3;
 const BLOCK_V = 5;           // m/s, the driver's block speed limit in Live
 const TOL = 1.02;
+const HOLE_TOL = 0.05;       // m, LF-8 tolerance on hole growth against the feed's advance
+const CLOSE = 0.3;           // m, LF-7 gap between the model's block and the feed's that counts as closed
 const MODES = ['idle', 'drilling', 'hoisting', 'tripIn', 'pipe'];
 const NAMES = { 'Trip in': 'tripIn', 'Trip out': 'hoisting', Drilling: 'drilling', 'Build stands': 'pipe', Idle: 'idle', 'Live telemetry': 'live' };
 const namedModes = (text) => Object.entries(NAMES).filter(([n]) => new RegExp(`\\b${n}\\b`, 'i').test(text)).map(([, id]) => id);
@@ -80,9 +91,10 @@ function fullSetback() {
 }
 
 /* ---------------- failures and coverage ---------------- */
-const fails = { depth: [], held: [], slips: [], link: [], speed: [], modes: [], bottom: [] };
+const fails = { depth: [], held: [], slips: [], link: [], speed: [], modes: [], bottom: [], growth: [], coverage: [] };
 const push = (k, m) => { if (fails[k].length < 40) fails[k].push(m); };
 const reached = {};
+const growthBy = {};         // LF-8: worst excess of hole growth over the feed's advance, by case
 const reach = (c, k) => c.reached.add(k);
 let ticks = 0;
 let requests = 0;
@@ -96,7 +108,8 @@ function tracker(c) {
   let p = null;
   let pLink = null;
   let t = 0;
-  let drillFor = 0;
+  let spell = null;         // LF-8: a drilling spell with no fresh hole depth
+  let closed = false;       // LF-7: the block has closed on the feed's in this drilling spell
   return (rig) => {
     t += DT;
     ticks++;
@@ -123,7 +136,7 @@ function tracker(c) {
       if (r.mode === 'live' && p.mode === 'live' && !bitFed && dbit > dq + 1e-6) {
         push('slips', `${c.tag}: t ${fmt(t, 2)} "${r.label}" bit moved ${fmt(dbit, 4)} m with the block moving ${fmt(dq, 4)} m and no bit depth sample (top ${fmt(p.top)} -> ${fmt(r.top)})`);
       }
-      if (r.mode === 'live' && p.mode === 'live' && ls && ls.link === 'live' && !bitFed && p.conn === r.conn && p.inElev === r.inElev && (r.conn || r.inElev) && Math.abs(r.top - p.top - (r.q - p.q)) < 1e-6 && Math.abs(r.len - p.len) > 1e-6) {
+      if (r.mode === 'live' && p.mode === 'live' && ls && ls.link === 'live' && !bitFed && p.conn === r.conn && p.inElev === r.inElev && (r.conn || r.inElev) && Math.abs(r.top - p.top - (r.q - p.q)) < 1e-6 && Math.abs(r.len - p.len) > 1e-6 && !rezeroOk(rig, r, p)) {
         push('bottom', `${c.tag}: t ${fmt(t, 2)} "${r.label}" string length changed ${fmt(r.len - p.len, 4)} m on the hook with no bit depth sample`);
       }
       if (pInSlips && dbit > allowed + 1e-6) {
@@ -162,18 +175,52 @@ function tracker(c) {
         if (!rig.live.activeFlags(simNow()).some((f) => f.code === 'block.bottom')) push('bottom', `${c.tag}: t ${fmt(t, 2)} "${r.label}" feed block ${fmt(sq)} below the model's ${fmt(r.q)} with the bit on bottom, not flagged`);
       }
       const chs = rig.live.snap && rig.live.snap.channels;
-      drillFor = r.act === 'liveDrilling' ? drillFor + DT : 0;
-      // after 2 s of drilling (the block may first catch up from where bottom held it)
-      if (sq !== null && drillFor > 2 && chs && chs.bitDepth.value === null && chs.holeDepth.value === null) {
+      // drilling with no depth channels: on every tick the block closes on the feed's at the block speed
+      // limit (or by a fifth of the gap, the driver's approach), and once within CLOSE stays within it
+      if (r.act !== 'liveDrilling' || !p || p.act !== 'liveDrilling') closed = false;
+      if (sq !== null && r.act === 'liveDrilling' && chs && chs.bitDepth.value === null && chs.holeDepth.value === null) {
         reach(c, 'drilling with no depth channels');
-        if (r.q - sq > 0.3) push('bottom', `${c.tag}: t ${fmt(t, 2)} drilling with no depth channels: block held ${fmt(r.q - sq)} m above the feed`);
+        if (p && p.mode === 'live' && p.act === 'liveDrilling') {
+          const gap = p.q - sq;
+          const need = Math.min(BLOCK_V * DT, 0.2 * gap) * 0.98;
+          if (gap > CLOSE && p.q - r.q < need) push('bottom', `${c.tag}: t ${fmt(t, 2)} drilling with no depth channels: block ${fmt(gap)} m above the feed came down only ${fmt(p.q - r.q, 4)} m (needs ${fmt(need, 4)})`);
+          if (closed && r.q - sq > CLOSE) push('bottom', `${c.tag}: t ${fmt(t, 2)} drilling with no depth channels: block ${fmt(r.q - sq)} m above the feed after closing on it`);
+        }
+        if (r.q - sq <= CLOSE) closed = true;
       }
+      // LF-8: hole growth over a drilling spell with no fresh hole depth against the feed's own advance
+      const holeFresh = chs && rig.live.snap.link === 'live' && chs.holeDepth.value !== null && chs.holeDepth.quality !== 'stale';
+      if (p && r.act === 'liveDrilling' && !holeFresh) {
+        if (!spell) spell = { hole0: p.hole, ref: sq, adv: 0, t0: t };
+        if (spell.ref === null && sq !== null) spell.ref = sq;
+        if (sq !== null && spell.ref !== null) spell.adv = Math.max(spell.adv, spell.ref - sq);
+        if (r.hole - spell.hole0 > spell.adv + HOLE_TOL + 1e-9) {
+          if (!spell.reported) push('growth', `${c.tag}: t ${fmt(t, 2)} hole grew ${fmt(r.hole - spell.hole0)} m since ${fmt(spell.t0, 2)} s with the feed's block down ${fmt(spell.adv)} m (hole depth not sent)`);
+          spell.reported = true;     // one report per spell; the worst excess is kept for the summary
+          growthBy[c.i] = Math.max(growthBy[c.i] || 0, r.hole - spell.hole0 - spell.adv);
+        }
+        reach(c, 'drilled with no hole depth');
+      } else spell = null;
       const ls = rig.live.snap;
       if (p && r.act === 'liveDrilling' && r.hole > p.hole + 1e-9 && ls && ls.channels.holeDepth.value === null) reach(c, 'hole followed the bit with no hole depth sent');
     }
     p = r;
     pLink = link;
   };
+}
+
+/**
+ * LF-7 exception: a flagged re-zero while drilling with no fresh bit depth. On that tick the block
+ * moves toward the feed's block and not past it, and the bit ends at the hole, so the string length
+ * changes only by what holds the bit there.
+ */
+function rezeroOk(rig, r, p) {
+  const f = rig.live.flags.get('string.rezero');
+  const ls = rig.live.snap;
+  const sq = ls && ls.blockFresh ? ls.q : null;
+  if (!f || f.last !== simNow() || r.act !== 'liveDrilling' || sq === null) return false;
+  const toward = Math.abs(r.q - sq) < Math.abs(p.q - sq) - 1e-9 && Math.sign(r.q - sq) * Math.sign(p.q - sq) >= 0;
+  return toward && Math.abs(r.bit - r.hole) <= 1e-6 && r.bit >= p.bit - 1e-6 && Math.sign(r.len - p.len) === Math.sign(r.q - p.q);
 }
 
 /* ---------------- the hand-made feed ---------------- */
@@ -189,8 +236,24 @@ const FIXED = [
   ...[0.1, 0.5, 1.5, 3, 5].map((v) => ({ start: 'reset', bitMode: 'on', holeMode: 'on', bitFault: 'none', holeFault: 'none', slipsMode: 'reported', joinSlips: 'open', joinQ: 20, lowerV: v, overshoot: 0, phases: ['lowerQuiet', 'lowerQuiet'] })),
   { start: 'reset', bitMode: 'off', holeMode: 'off', bitFault: 'none', holeFault: 'none', slipsMode: 'reported', joinSlips: 'open', joinQ: 20, lowerV: 1, overshoot: 1, phases: ['elevatorOff', 'elevatorPumps', 'drill', 'lower', 'elevatorOff'] },
   { start: 'afterDrilling', bitMode: 'on', holeMode: 'on', bitFault: 'none', holeFault: 'none', slipsMode: 'reported', joinSlips: 'open', joinQ: 30, phases: ['rack', 'elevator', 'lower'] },
+  // drilling with no depth channels, the feed's block well below, equal to or well above the model's at joining
+  ...[[9.62, 'open'], [11, 'open'], [12.5, 'set'], [9.62, 'unknown'], ['model', 'open'], ['model', 'set'], ['model', 'open'], [30, 'open'], [36, 'open'], [27, 'unknown'], [33, 'set'], [24, 'open']].map(([q, j], k) => ({
+    start: k % 3 === 2 ? 'afterDrilling' : 'reset', bitMode: 'off', holeMode: 'off', bitFault: 'none', holeFault: 'none', slipsMode: k % 4 === 3 ? 'hookload' : 'reported', joinSlips: j, joinQ: q, lowerV: 1, overshoot: 0.5, phases: ['drill', 'lower', 'drill'],
+  })),
+  // lowering onto bottom at 2 to 5 m/s with the bit reported (without it S7-01 stops the block short of
+  // bottom: a string is not lowered onto bottom outside drilling), hole depth sent, missing or late
+  ...[[2, 'on', 'off'], [2.7, 'on', 'off'], [3.5, 'on', 'late'], [4.2, 'on', 'stops'], [5, 'on', 'off']].map(([v, b, h]) => ({
+    start: 'reset', bitMode: b, holeMode: h, bitFault: 'none', holeFault: 'none', slipsMode: 'reported', joinSlips: 'open', joinQ: 20, lowerV: v, overshoot: 1.5, phases: ['lower', 'drill', 'lower'],
+  })),
+  // a bad bit depth sample while drilling with no hole depth: noise, a jump, deeper than the hole
+  ...['noise', 'jump', 'deeper'].map((f) => ({
+    start: 'reset', bitMode: 'on', holeMode: 'off', bitFault: f, holeFault: 'none', slipsMode: 'reported', joinSlips: 'open', joinQ: 'model', lowerV: 1, overshoot: 0, jumpAt: 4, phases: ['drill', 'drill'],
+  })),
 ];
 const FIXED_N = FIXED.length;
+// the random cases keep the channel pairing they had with the first 9 fixed cases, so a case number
+// names the same feed as in earlier reports
+const PAIR_BASE = 9;
 const CHAN = ['on', 'off', 'late', 'stops', 'gap'];
 
 function planCase(i) {
@@ -216,9 +279,9 @@ function planCase(i) {
   const n = 3 + Math.floor(r() * 4);
   for (let k = 0; k < n; k++) c.phases.push(pick(r, all));
   // every pairing of the two depth channels' modes (on, off, late, stops, on then off and back)
-  if (i >= FIXED_N) { const k = (i - FIXED_N) % 25; c.bitMode = CHAN[k % 5]; c.holeMode = CHAN[Math.floor(k / 5)]; }
+  if (i >= FIXED_N) { const k = (i - PAIR_BASE) % 25; c.bitMode = CHAN[k % 5]; c.holeMode = CHAN[Math.floor(k / 5)]; }
   Object.assign(c, FIXED[i] || {});
-  c.tag = `case ${i} (${c.start}, bit ${c.bitMode}/${c.bitFault}, hole ${c.holeMode}/${c.holeFault}, slips ${c.slipsMode}, join ${c.joinSlips} at ${fmt(c.joinQ, 1)}, ${c.phases.join(' ')})`;
+  c.tag = `case ${i} (${c.start}, bit ${c.bitMode}/${c.bitFault}, hole ${c.holeMode}/${c.holeFault}, slips ${c.slipsMode}, join ${c.joinSlips} at ${c.joinQ === 'model' ? 'model' : fmt(c.joinQ, 1)}, ${c.phases.join(' ')})`;
   return c;
 }
 
@@ -251,7 +314,8 @@ function runCase(c, mode) {
   const s = rig.state;
   step();          // one tick before the first message, so the join itself is compared with the state before it
   // the feed's own picture, starting from the model's
-  const F = { q: c.joinQ, bit: s.bitDepth, hole: s.holeDepth, slips: c.joinSlips === 'set', rpm: 0, flow: 0, wob: 0 };
+  const F = { q: c.joinQ === 'model' ? s.q : c.joinQ, bit: s.bitDepth, hole: s.holeDepth, slips: c.joinSlips === 'set', rpm: 0, flow: 0, wob: 0 };
+  c.joinRel = F.q > s.q + 2 ? 'well above' : F.q < s.q - 2 ? 'well below' : Math.abs(F.q - s.q) < 0.3 ? 'equal to' : 'near';
   if (c.joinSlips === 'set') { reach(c, 'joined with slips set'); } else if (c.joinSlips === 'open') reach(c, 'joined with slips open'); else reach(c, 'joined with slips unknown');
   const T0 = simT;
   const lateAt = 5 + r() * 60;
@@ -259,7 +323,7 @@ function runCase(c, mode) {
   let next = simT * 1000;
   let quietUntil = -1;
   let first = true;
-  let jumpAt = 10 + r() * 50;
+  let jumpAt = c.jumpAt !== undefined ? c.jumpAt + r() : 10 + r() * 50;
   const chanOn = (m, t) => m === 'on' || (m === 'late' && t > lateAt) || (m === 'stops' && t < stopAt) || (m === 'gap' && (t < stopAt || t > stopAt + 20));
   const msg = () => {
     const t = simT - T0;
@@ -413,6 +477,7 @@ function runCase(c, mode) {
     if (rig.busy) { rig.setMode('idle'); for (let t = 0; t < 600 && rig.busy; t += DT) step(); }
   }
   reach(c, 'left Live and requested a mode twice');
+  if (c.reached.has('drilling with no depth channels')) reach(c, `drilling with no depth channels, feed block ${c.joinRel} the model's at joining`);
 }
 
 function startsFrom(plain, m) {
@@ -426,6 +491,7 @@ function startsFrom(plain, m) {
 
 /* ---------------- the sweep ---------------- */
 for (let i = 0; i < CASES; i++) {
+  if (ONLY >= 0 && i !== ONLY) continue;
   const c = planCase(i);
   const seen = new Set();
   for (const mode of MODES) { runCase(c, mode); for (const k of c.reached) seen.add(k); }
@@ -434,6 +500,19 @@ for (let i = 0; i < CASES; i++) {
   for (const k of keys) reached[k] = (reached[k] || 0) + 1;
 }
 
+// coverage the fixed cases must reach (checked whenever the sweep runs them all)
+if (CASES >= FIXED_N && ONLY < 0) {
+  const need = {
+    'drilling with no depth channels': 10,
+    "drilling with no depth channels, feed block well above the model's at joining": 2,
+    "drilling with no depth channels, feed block well below the model's at joining": 2,
+    "drilling with no depth channels, feed block equal to the model's at joining": 2,
+    'on bottom at 2-5 m/s': 5,
+    'drilled with no hole depth': 15,
+  };
+  for (const [k, n] of Object.entries(need)) if (!((reached[k] || 0) >= n)) push('coverage', `${k}: ${reached[k] || 0} cases, needs ${n}`);
+}
+const worst = Object.keys(growthBy).length ? Object.entries(growthBy).map(([i, g]) => `case ${i} +${fmt(g)} m`).join(', ') : 'none';
 const cut = (a) => (a.length ? `${a.length} failures: ${a.slice(0, 3).join(' | ')}` : '');
 const sum = `seed ${SEED}, ${CASES} feeds x ${MODES.length} modes, ${requests} requests, ${refusals} refusals, ${ticks} ticks`;
 rep.check('LF-1', 'S7-01 depth rules and the bit never below the hole on every tick, Live included', !fails.depth.length, cut(fails.depth) || sum);
@@ -441,6 +520,8 @@ rep.check('LF-2', 'string held by slips, elevator or top drive on every tick', !
 rep.check('LF-3', 'the bit does not move while the string is in the slips (stand added, racked or latched)', !fails.slips.length, cut(fails.slips) || sum);
 rep.check('LF-4', 'a stale or lost link holds block and bit, and the block does not jump when samples return', !fails.link.length, cut(fails.link) || sum);
 rep.check('LF-7', 'string length kept on the hook without a bit sample, a block held off bottom flagged, drilling with no depth channels follows the feed', !fails.bottom.length, cut(fails.bottom) || sum);
+rep.check('LF-8', 'with no fresh hole depth the hole grows over a drilling spell by no more than the feed\'s own advance', !fails.growth.length, fails.growth.length ? `cases over: ${worst}; ${cut(fails.growth)}` : sum);
+rep.check('LF-9', 'coverage: drilling with no depth channels from every join, lowerings at 2 to 5 m/s', !fails.coverage.length, cut(fails.coverage) || sum);
 rep.check('LF-5', 'outside Live the string and the empty top drive move within their limits', !fails.speed.length, cut(fails.speed) || sum);
 rep.check('LF-6', 'every request after Live starts, or is refused naming a mode that starts', !fails.modes.length, cut(fails.modes) || sum);
 console.log(`\n      coverage (cases out of ${CASES} that reached each situation):`);
