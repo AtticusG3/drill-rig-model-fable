@@ -1,0 +1,132 @@
+[Docs home](../README.md) › Plans › Plan 0002: stage 7 part B
+
+# Plan 0002: stage 7 part B, floor tools and surface equipment
+
+> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+
+**Status: draft, waiting for the owner.** Nothing is built until the owner approves this plan and its budget.
+
+Part B is split into two stages, each with its own contract, PR and pass gate. B1 fixes what the owner saw on the live site. B2 builds the surface equipment in section 7c of [spec 0004](../specs/0004-drilling-accuracy.md).
+
+## B1: floor tools
+
+### Faults
+
+| Fault | Cause |
+|---|---|
+| The stand passes through the open elevator | The elevator opens away from the racking board, so the stand crosses its closed side by up to 0.16 m, both picking up and racking back |
+| The slips don't look like slips | They are three separate blocks that slide in and out |
+| The iron roughneck looks like a bunch of blocks | It is built from plain boxes, and its arm changes length by stretching one box |
+| No hydraulics can be seen working | No cylinder, rod or hose moves on the slips or the roughneck |
+
+Part A's clearance check missed the first fault because it never compared the handled pipe with the elevator.
+
+### Work
+
+1. **Elevator:** make it open toward the stand it is catching, and time the gate so pipe enters and leaves through the opening. In a trial, turning it round cut the overlap from 0.157 m to 0.007 m on the way in, but the gate still touched the pipe by up to 0.024 m while closing. The ring size and gate path need work too. The mousehole and catwalk pick-ups must still clear.
+2. **Slips:** tapered, hinged segments with gripping dies and handles that sit in a matching bowl, lifted and set by a visible actuator.
+3. **Iron roughneck:** a recognisable machine with a jointed or telescoping arm, a spinner, and upper and lower wrenches with jaws that close on the tool joints.
+4. **Hydraulics:** cylinders whose rods extend and retract with the part they drive, and hoses that stay attached at both ends. This covers the roughneck, slips, elevator gate and link tilt.
+
+The step order, times and rig rules from part A stay the same.
+
+### Draft pass criteria
+
+| Id | Pass when |
+|---|---|
+| B1-1 | Handled pipe never overlaps either half of the elevator, on any tick, in every built-in program. The check fails on the part A build |
+| B1-2 | The elevator is closed round the pipe before it carries any weight |
+| B1-3 | When set, the slips touch the pipe and the bowl. When pulled, they clear the tool joint |
+| B1-4 | The roughneck jaws touch the tool joints while gripping and clear them while travelling |
+| B1-5 | Every cylinder keeps its barrel length, its rod stays inside the barrel, and both ends stay on their pins |
+| B1-6 | In close-up views, a grader who has not been told what they are can name the slips and the roughneck, and point to a cylinder working |
+| B1-7 | Part A's checks still pass, and draw calls stay within 440 on desktop and 560 on phone |
+| B1-8 | The owner accepts a close-up of each part before B2 starts |
+
+## B2: surface equipment
+
+1. Move the accumulator away from the well and add a remote panel in the driller's cabin.
+2. Add the kill manifold, mud-gas separator, flare line and flare pit. Connect the choke and kill lines at both ends.
+3. Add the trip tank, pill tank, mixing hopper and cuttings discharge at the shakers. The trip and pill tank levels match the panel.
+4. Add the safety valve, mud bucket and thread compound on the drill floor.
+
+The well control equipment is there to be seen, not operated. Kicks and shut-in stay out of scope.
+
+Criteria come from D9, D11 and D12 in spec 0004, plus clearance to trucks, walkways and other equipment. Distances use a published source or are marked as assumptions.
+
+## Budget
+
+### What earlier stages used
+
+Output tokens for all helpers. Time runs from the first helper starting to the last one finishing.
+
+| Stage | Tokens | Time |
+|---|---|---|
+| 1 | 0.50M | 3.7 h |
+| 4 | 3.87M | 23.8 h |
+| 7A | 8.59M | 39.7 h |
+
+What drove the cost of 7A:
+
+- Scoping and contract: 1.57M.
+- The first build job: 1.68M, against an average of 0.17M for the next five.
+- Fix jobs: 14, averaging 0.16M and about 1.1 h each.
+- Grading: 5 rounds, averaging 0.45M and about 1.5 h each.
+
+### Part B
+
+| Item | B1 tokens | B1 time | B2 tokens | B2 time |
+|---|---|---|---|---|
+| Scoping and contract | 0.25M | 0.8 h | 0.40M | 1.2 h |
+| Build jobs | 4 jobs, 0.70M | 3.8 h | 6 jobs, 1.05M | 5.7 h |
+| First grading | 0.45M | 1.5 h | 0.45M | 1.5 h |
+| One fix round and regrade | 0.90M | 4.7 h | 1.05M | 5.7 h |
+| Gaps between jobs | | 2 h | | 3 h |
+| **Expected** | **2.3M** | **about 13 h** | **2.95M** | **about 17 h** |
+| Second fix round and regrade | 0.90M | 5 h | 1.05M | 6 h |
+| **Cap** | **3.2M** | **about 18 h** | **4.0M** | **about 23 h** |
+
+Together: 5.25M tokens and about 30 hours expected, with a cap of 7.2M and about 41 hours. Waiting for owner decisions is extra. These are estimates from one project, and the look of B1 is the least certain part.
+
+The figures rest on these assumptions:
+
+- **Scoping is cheaper than 7A's 1.57M.** The B1 faults are already traced, and B2 has an agreed equipment list.
+- **No job repeats 7A's 1.68M first job.** The job limit below is there to stop that.
+- **Two fix rounds are enough.** 7A used four and still failed one criterion, so reaching the cap is a real possibility.
+- **Helpers only.** The orchestrator's own tokens are extra. They came to about 0.66M for stages 1, 4 and 7A together.
+
+### Limits
+
+- Each stage stops at its cap or after 2 fix rounds, whichever comes first, and goes back to the owner.
+- No build job is given more than 0.25M tokens. Larger work is split first.
+- At half the cap with nothing ready to grade, the owner is told and scope is cut.
+
+### Later stages
+
+The existing caps, with time at 7A's rate of about 0.22M tokens an hour. Each is quoted again before it starts.
+
+| Stage | Cap | Time at the cap |
+|---|---|---|
+| 5a | 4M | about 18 h |
+| 5b | 8M | about 37 h |
+| 6 | 6M | about 28 h |
+| 2 | 3.2M | about 15 h |
+| 3 | 3.2M | about 15 h |
+
+## Not covered
+
+- Real frame rates and phone feel, which need the owner's devices.
+- Sign-off by a qualified driller.
+- The Live mode faults moved to stage 2.
+
+## See also
+
+- [Spec 0004: drilling accuracy](../specs/0004-drilling-accuracy.md): the equipment list and pass criteria.
+- [Plan 0001: six-stage improvement](0001-six-stage-improvement.md): stage order and gates.
+
+## Linked from
+
+<!-- backlinks:start -->
+- [Docs home](../README.md)
+- [Plan 0001: six-stage improvement](0001-six-stage-improvement.md)
+<!-- backlinks:end -->
