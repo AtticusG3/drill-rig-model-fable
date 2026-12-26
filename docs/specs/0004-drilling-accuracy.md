@@ -106,6 +106,7 @@ Circulating time, flow check time, trip speeds, casing depth and equipment dista
 <!-- backlinks:start -->
 - [Docs home](../README.md)
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
+- [Plan 0002: stage 7 part B, floor tools and surface equipment](../plans/0002-stage-7b.md)
 - [Spec 0002: photoreal picture](0002-photoreal-picture.md)
 - [Spec 0003: site life and safety](0003-site-life-and-safety.md)
 <!-- backlinks:end -->

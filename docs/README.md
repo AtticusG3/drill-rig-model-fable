@@ -1,6 +1,6 @@
 # Docs home
 
-> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-23 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
 
 | Page | What it covers |
 |---|---|
@@ -16,6 +16,7 @@
 | [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md) | Crew, incidents and their consequences, environment and calendar easter eggs |
 | [Spec 0004: drilling accuracy](specs/0004-drilling-accuracy.md) | Procedures, depth, racking side and equipment for stage 7 |
 | [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md) | Stages, roles and pass gates |
+| [Plan 0002: stage 7 part B](plans/0002-stage-7b.md) | Floor tools and surface equipment, with token and time budgets |
 
 The images in this folder are the screenshots used by the project README.
 
@@ -31,7 +32,10 @@ The images in this folder are the screenshots used by the project README.
 - [Grill: feed hardening (2026-12-23)](grill/2026-12-23-feed-hardening.md)
 - [Issue tracker](agents/issue-tracker.md)
 - [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md)
+- [Plan 0002: stage 7 part B, floor tools and surface equipment](plans/0002-stage-7b.md)
 - [Spec 0001: feed hardening](specs/0001-feed-hardening.md)
 - [Spec 0002: photoreal picture](specs/0002-photoreal-picture.md)
+- [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md)
+- [Spec 0004: drilling accuracy](specs/0004-drilling-accuracy.md)
 - [Triage labels](agents/triage-labels.md)
 <!-- backlinks:end -->

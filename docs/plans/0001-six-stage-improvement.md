@@ -2,7 +2,7 @@
 
 # Plan 0001: six-stage improvement
 
-> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-25 · **Owner:** @kevyn
+> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
 
 **Status: approved.** The owner approved the six stages, their order and the extra builder role on 2026-12-23, and gave the go-ahead for stage 1. Each later stage needs its own go-ahead.
 
@@ -10,7 +10,7 @@
 
 **Stage 7 added on 2026-12-24.** The simulator will be used in training, so the owner approved a drilling accuracy stage. It runs after stage 4 and before stage 5. The stages now run 1, 4, 7, 5, 6, 2, 3. Crew, incidents and easter eggs join stages 5 and 6.
 
-**Stage 7 split on 2026-12-25.** The owner approved building it in two parts. Part A (7A) is the procedure, pumps, trip tank readings and racking layout, with its criteria in [contracts/stage-7.json](contracts/stage-7.json). Part B (7B) is the surface equipment, with its own contract and budget after part A.
+**Stage 7 split on 2026-12-25.** The owner approved building it in two parts. Part A (7A) is the procedure, pumps, trip tank readings and racking layout, with its criteria in [contracts/stage-7.json](contracts/stage-7.json). Part B (7B) is the surface equipment, with its own contract and budget after part A. [Plan 0002](0002-stage-7b.md) is the draft for part B and adds the floor tool faults the owner found on the live site.
 
 Each stage is one PR and must clear its pass gate before the next one starts.
 
@@ -90,6 +90,7 @@ The role files are written for this repo, not copied.
 <!-- backlinks:start -->
 - [AGENTS.md](../../AGENTS.md)
 - [Docs home](../README.md)
+- [Plan 0002: stage 7 part B, floor tools and surface equipment](0002-stage-7b.md)
 - [Spec 0002: photoreal picture](../specs/0002-photoreal-picture.md)
 - [Spec 0003: site life and safety](../specs/0003-site-life-and-safety.md)
 - [Spec 0004: drilling accuracy](../specs/0004-drilling-accuracy.md)
