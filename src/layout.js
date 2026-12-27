@@ -133,6 +133,10 @@ export const LAYOUT = Object.freeze({
   slipsBarrelLen: 0.47,       // barrel length, assumption
   slipsRodLen: 0.48,          // rod length, assumption (leaves about 0.06 m in the barrel when pulled)
   slipsPinDrop: 0.045,        // rod end pin below the arm, assumption
+  slipsLugHalf: 0.022,        // half width of the clevis lug under the arm that holds the rod end pin, assumption
+  slipsMountSide: 0.15,       // barrel foot mount straps each side of the cylinder, outside the flange well, assumption
+  slipsHoseFitR: 0.47,        // hose fitting block under the bowl flange: radius, assumption
+  slipsHoseFitSide: 0.2,      // and sideways offset from the first segment's centre line, under the flange, assumption
 
   // Setback and fingerboard on the V-door side, either side of a clear centre lane (stage 7 layout study).
   // Fingers run along X with their tips at the lane; each finger row holds one row of stands.
