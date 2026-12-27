@@ -29,7 +29,7 @@ export default {
     lamp.scale.y = 0.75;
     lamp.castShadow = false;
     group.add(lamp);
-    const sign = face('suicide-prevention', W, H, (x, w, h) => print(x, w, h, '#f4f2ea', [['Worried about a mate?', 0.2, 0.15, '#22282c', 600], ['Just check in on him.', 0.41, 0.15, '#22282c', 500], ['Lifeline 13 11 14', 0.66, 0.165, '#22282c', 700], ['24 hours a day', 0.86, 0.12, '#22282c', 500]]));
+    const sign = face('suicide-prevention', W, H, (x, w, h) => print(x, w, h, '#f4f2ea', [['Worried about a mate?', 0.2, 0.14, '#22282c', 600], ['Just check in on him.', 0.41, 0.14, '#22282c', 500], ['Lifeline 13 11 14', 0.66, 0.165, '#22282c', 700], ['24 hours a day', 0.86, 0.12, '#22282c', 500]]));
     sign.position.z = 0.0115;
     group.add(sign);
     return { active: true, update() { glow.emissiveIntensity = 0.7 + 1.1 * clock.lights; } };

@@ -4,7 +4,7 @@ import { paint, mesh, bake, petal, tube } from '../kit.js';
 /*
  * Remembrance Day: one red poppy on the door of the toolpusher's office. Still, with no words.
  */
-const AT = [-22.5, 1.66, 25.585];   // m, middle of the flower on the door
+const AT = [-22.5, 1.66, 25.556];   // m, middle of the flower: its back lies on the door face at z 25.555
 
 export default {
   id: 'remembrance',

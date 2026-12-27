@@ -5,7 +5,7 @@ import { paint, mesh, bake, petal, tube, sheet } from '../kit.js';
  * Valentine's Day: one red rose in a steel drink bottle on the directional driller's landing, with an
  * envelope leaning on it. Nobody has owned up.
  */
-const AT = [-14.76, 0.58, 16.72];   // m, landing corner outside the door and the handrails
+const AT = [-14.69, 0.58, 16.72];   // m, landing corner: the envelope's edge is 20 mm clear of the door's, at x -14.825
 
 export default {
   id: 'valentine',
@@ -71,7 +71,7 @@ export default {
     heart.bezierCurveTo(-0.018, 0.002, -0.011, 0.014, 0, 0.006);
     heart.bezierCurveTo(0.011, 0.014, 0.018, 0.002, 0, -0.011);
     env.add(mesh(new THREE.ExtrudeGeometry(heart, { depth: 0.002, bevelEnabled: false, curveSegments: 8 }), reds[1], 0, 0.002, 0.0015));
-    env.position.set(-0.055, 0.039, 0.05);
+    env.position.set(-0.055, 0.042, 0.05);
     env.rotation.set(-0.25, -0.2, 0.0);
     group.add(env);
     bake(group);

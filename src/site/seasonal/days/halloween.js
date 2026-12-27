@@ -6,8 +6,8 @@ import { paint, once, mesh, bake } from '../kit.js';
  * out of the way of anyone using the steps. It is lit by a battery light, because there are no naked
  * flames on a well site.
  */
-const AT = [-14.735, 0.58, 16.83];  // m, middle of its base: landing corner, outside the door and the handrails
-const R = 0.15;                     // m, radius
+const AT = [-14.69, 0.58, 16.83];   // m, middle of its base: between the door's edge at x -14.825 and the landing's at -14.55
+const R = 0.122;                    // m, radius: the most that fits there with room on both sides
 const SQUASH = 0.84;                // height over width
 const RIBS = 11;
 const WALL = 0.9;                   // inner skin as a share of the outer, for the thickness of the cut edges
