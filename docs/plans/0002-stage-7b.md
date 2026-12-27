@@ -43,6 +43,19 @@ The step order, times and rig rules from part A stay the same.
 | B1-7 | Part A's checks still pass, and draw calls stay within 440 on desktop and 560 on phone |
 | B1-8 | The owner accepts a close-up of each part before B2 starts |
 
+The locked criteria are in [contracts/stage-71.json](contracts/stage-71.json). The table above is the draft they came from.
+
+### Checks changed in B1
+
+No check was removed, and no limit was raised. These checks were rewritten:
+
+| Check | Change | Why |
+|---|---|---|
+| `scripts/stage7-clearance.mjs` | The roughneck comes from `src/sim/roughneckShape.js` instead of its own three capsules. Only the parts that close round the pipe are exempt from handled pipe, and only while `roughneckGrip` is above 0, where before every roughneck part was exempt whenever the roughneck was off its park. The door and link tilt hydraulics are new movers against every obstacle. Bounding spheres skip far pairs | The check must measure the drawn roughneck (B1-08). The exemption is narrower, not wider. The spheres keep the run time down; a sphere's gap is always a lower bound |
+| `scripts/stage71-slips.mjs` | The run list, pipe pieces and distances moved to `scripts/lib/stage71-runs.mjs`, shared with the roughneck and hydraulics checks. `npm run check:slips` sets a 2 GB heap | One copy of the runs. Node sizes its default heap from free memory, so on a busy machine the slips check could stop at about 1 GB (it needs about 1.05 GB) |
+| `scripts/stage71-elevator-view.mjs` | Also compares the drawn roughneck and hydraulics with their shapes, and checks roughneck mesh scale | B1-04 and B1-05 |
+| `scripts/lib/moved-equipment.mjs` (S4-10) | A rule for each part B1 changed, with counts predicted from the shared shapes, and one for the top drive hose inlet gooseneck and bracket | B1-08 allows it. The gooseneck collar box was outside every rule before B1 |
+
 ## B2: surface equipment
 
 1. Move the accumulator away from the well and add a remote panel in the driller's cabin.

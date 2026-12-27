@@ -148,8 +148,22 @@ function segRn(A, pr) {
 function dist(A, B) {
   if (B.t === 'group' || A.t === 'group') {
     const [G, O] = B.t === 'group' ? [B, A] : [A, B];
+    // two groups: their bounding spheres first, then the larger is opened against the other whole, so
+    // a near pair never covers one group's primitives once for every kid of the other
+    if (O.t === 'group') {
+      const far = G.c.distanceTo(O.c) - G.r - O.r;
+      if (far > GROUP_FAR) return far;
+      const [big, small] = G.r >= O.r ? [G, O] : [O, G];
+      let best = Infinity;
+      for (const k of big.kids) best = Math.min(best, dist(small, k));
+      if (Number.isNaN(best)) throw new Error(`non-finite distance to ${big.name || 'roughneck'}`);
+      return best;
+    }
     const far = dist(seg(G.c, G.c, G.r), O);
     if (far > GROUP_FAR) return far;
+    // a covered primitive (ring, arc) against a group: cover it once and measure each cover capsule
+    // against the whole group (the same cover and exact capsule distances as one kid at a time)
+    if (O.t === 'prim' && O.pr.type !== 'box' && O.pr.type !== 'rod') return primDist(O.pr, G);
     let best = Infinity;
     for (const k of G.kids) best = Math.min(best, dist(O, k));
     if (Number.isNaN(best)) throw new Error(`non-finite distance to ${G.name || 'roughneck'}`);
