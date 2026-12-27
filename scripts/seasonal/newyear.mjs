@@ -10,4 +10,19 @@ export default function ({ makeSite, check, eggGroups }) {
     const at = eggGroups(s.rig)[0].children[0].material.uniforms.uShell.value.filter((v) => v.w > 0).map((v) => Math.hypot(v.x, v.z));
     check('every burst is at least 550 m from the well', at.length > 0 && at.every((d) => d > 550), at.map((d) => `${d.toFixed(0)} m`).join(', '));
   }
+
+  // each burst flashes once: count them over three displays
+  const s = makeSite({ search: '?egg=newyear', hour: 23 });
+  s.rig.dayNight.state.auto = false;
+  const flashes = [];
+  let ages = [];
+  s.run(300, (t) => {
+    const g = eggGroups(s.rig)[0];
+    if (!g) return;
+    const now = g.children[0].material.uniforms.uShell.value.map((v) => v.w);
+    now.forEach((w, i) => { if (w > 0 && !(ages[i] > 0 && ages[i] <= w)) flashes.push(t); });
+    ages = now;
+  });
+  const gap = Math.min(...flashes.slice(1).map((t, i) => t - flashes[i]));
+  check('never a strobe: at least 1 s between flashes', flashes.length > 20 && gap >= 1, `${flashes.length} bursts, closest ${gap.toFixed(2)} s apart`);
 }

@@ -11,7 +11,7 @@ On certain days of the year something small changes on site. The eggs reward peo
 | Day | Preview id | Dates | What you see | When, on the site clock | Extra draw calls |
 |---|---|---|---|---|---|
 | Melbourne Cup | `melbourne-cup` | First Tuesday in November | The four paddock horses race along the fence, then go back to grazing. Rests of 70 to 80 s | 06:30 to 17:30 | 0 |
-| New Year | `newyear` | 31 December and 1 January | Fireworks low on the horizon, about 690 m from the well. 32 s shows, 40 to 70 s of dark between | Night only | 1 |
+| New Year | `newyear` | 31 December and 1 January | Fireworks low on the horizon, about 690 m from the well. Each burst opens with one short flash and outshines the stars. Bursts are at least 1.4 s apart, so it never strobes. 32 s shows, 40 to 70 s of dark between | Night only | 1 |
 | Christmas | `christmas` | 18 to 30 December | Light strings on two site offices and a 1.55 m tree in a pot | All day | 3 |
 | Easter | `easter` | Good Friday to Easter Monday | A bilby comes out of its burrow, 7 m outside the front fence | Dusk, 17:21 to 19:42 | 7 |
 | Halloween | `halloween` | 25 to 31 October | A carved pumpkin on the directional driller's office landing. Battery light, no flame | All day | 6 |

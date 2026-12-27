@@ -4,7 +4,8 @@ import { once } from '../kit.js';
 
 /*
  * New Year: small silent fireworks far off, over a station homestead below the horizon. Night only.
- * One draw call: every spark is a point moved in the vertex shader. No light is cast on the site.
+ * One draw call: every spark is a point moved in the vertex shader, and each shell has one more point
+ * for the flash as it bursts. No light is cast on the site.
  */
 const HOMESTEAD = [-640, -250];     // m, x and z: about 690 m from the well, north-west, off the pad and road
 const SPREAD = 45;                  // m, how far apart the shells are let off
@@ -14,8 +15,12 @@ const SPARKS = 80;                  // per shell
 const TRAIL = 3;                    // points drawn behind one another for each spark
 const LIFE = 2.8;                   // s
 const SPARK_SPEED = 38;             // m/s at the burst; air drag stops it at about 27 m
-const SPARK_SIZE = 2.6;             // m, glow size: two or three pixels from the pad
-const GAP = [1.4, 2.6];             // s between shells: least, and random extra. Never a strobe
+const SPARK_SIZE = 3.4;             // m, glow size: three or four pixels from the pad
+const BRIGHT = 4.5;                 // spark brightness at the burst: well above the stars, which stop at 1
+const GLOW_SIZE = 95;               // m, soft glow round each shell; the flash is its small bright core
+const GLOW = 0.055;                 // glow brightness, as a share of the sparks
+const FLASH_FADE = 0.12;            // s, the flash is all but gone in three of these
+const GAP = [1.4, 2.6];             // s between shells, so between flashes: least, and random extra. Never a strobe
 const SHOW = 32;                    // s, one display
 const REST = [40, 30];              // s of dark between displays: least, and random extra
 const DARK = 0.05;                  // daylight below this counts as night
@@ -36,6 +41,7 @@ function sparkGeometry(rnd) {
       }
     }
   }
+  for (let s = 0; s < SHELLS; s++) { dir.push(0, 0, 0); info.push(s, -1, 0); }      // the flashes, marked by trail -1
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(dir, 3));
   geometry.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 3));
@@ -52,25 +58,33 @@ const sparkMaterial = (uScale) => once('fireworks', () => new THREE.ShaderMateri
   vertexShader: `
     attribute vec3 aInfo;
     uniform float uScale; uniform vec4 uShell[${SHELLS}]; uniform vec3 uTint[${SHELLS}];
-    varying vec3 vGlow;
+    varying vec3 vGlow; varying float vFlash;
     void main() {
       int s = int(aInfo.x + 0.5);
-      float age = uShell[s].w - aInfo.y * 0.07;
+      bool flash = aInfo.y < -0.5;
+      float age = uShell[s].w - max(aInfo.y, 0.0) * 0.07;
       float k = age / ${LIFE.toFixed(2)};
       vec3 p = uShell[s].xyz + position * ${(SPARK_SPEED / 1.4).toFixed(3)} * (1.0 - exp(-1.4 * max(age, 0.0)));
-      p.y -= 2.4 * age * age;
+      if (!flash) p.y -= 2.4 * age * age;
       vec4 mv = modelViewMatrix * vec4(p, 1.0);
       gl_Position = projectionMatrix * mv;
       bool lit = age > 0.0 && k < 1.0;
-      float fade = (1.0 - k) * (1.0 - k) * (0.75 + 0.25 * sin(age * 21.0 + aInfo.z * 40.0));
+      float fade = pow(max(1.0 - k, 0.0), 2.0) * (0.85 + 0.15 * sin(age * 13.0 + aInfo.z * 40.0));
       vGlow = lit ? uTint[s] * fade * (1.0 - 0.3 * aInfo.y) : vec3(0.0);
-      gl_PointSize = lit ? ${SPARK_SIZE.toFixed(2)} * uScale / max(1.0, -mv.z) : 0.0;
+      if (flash) vGlow = uTint[s] * ${GLOW.toFixed(3)} * (1.0 - k) * (1.0 - k);
+      vFlash = flash ? exp(-max(age, 0.0) / ${FLASH_FADE.toFixed(2)}) : -1.0;
+      gl_PointSize = lit ? (flash ? ${GLOW_SIZE.toFixed(1)} : ${SPARK_SIZE.toFixed(2)}) * uScale / max(1.0, -mv.z) : 0.0;
     }`,
   fragmentShader: `
-    varying vec3 vGlow;
+    varying vec3 vGlow; varying float vFlash;
     void main() {
-      float a = smoothstep(1.0, 0.1, length(gl_PointCoord - 0.5) * 2.0);
-      gl_FragColor = vec4(vGlow * a, 1.0);
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      vec3 c = vGlow * smoothstep(1.0, 0.1, d);
+      if (vFlash >= 0.0) {
+        float edge = max(1.0 - d, 0.0);
+        c = (vGlow * (1.0 + 2.5 * vFlash) * exp(-d * d * 5.0) + vec3(5.0, 4.6, 4.0) * vFlash * exp(-d * d * 90.0)) * edge;
+      }
+      gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -112,7 +126,7 @@ export default {
           const slot = shells.findIndex((s) => s.w < 0);
           if (night && next <= 0 && slot >= 0) {
             shells[slot].set(HOMESTEAD[0] + (rnd() - 0.5) * 2 * SPREAD, BURST_Y[0] + rnd() * (BURST_Y[1] - BURST_Y[0]), HOMESTEAD[1] + (rnd() - 0.5) * 2 * SPREAD, 0.001);
-            tints[slot].copy(TINTS[Math.floor(rnd() * TINTS.length)]).multiplyScalar(1.6);
+            tints[slot].copy(TINTS[Math.floor(rnd() * TINTS.length)]).multiplyScalar(BRIGHT);
             next = GAP[0] + rnd() * GAP[1];
             burning = true;
           }
