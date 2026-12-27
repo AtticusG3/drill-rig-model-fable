@@ -119,7 +119,7 @@ export function buildSubstructure() {
   housing.position.y = deckBottom + 0.375 - 0.05;
   housing.castShadow = true;
   rotary.add(housing);
-  const topRing = new THREE.Mesh(new THREE.RingGeometry(L.rotaryBoreRadius + 0.05, L.rotaryRadius + 0.12, 40), MATERIALS.galvanised);
+  const topRing = new THREE.Mesh(new THREE.RingGeometry(L.slipsFlangeOuter, L.rotaryRadius + 0.12, 40), MATERIALS.galvanised);
   topRing.rotation.x = -Math.PI / 2;
   topRing.position.y = L.rotaryTopY;
   topRing.receiveShadow = true;

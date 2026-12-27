@@ -26,9 +26,9 @@ export function buildFloorEquipment() {
   // built once and then only moved. The hose is the only part whose vertices change.
   const slips = new THREE.Group();
   slips.name = 'PowerSlips';
-  const SLIPS_MAT = { segment: MATERIALS.topDriveDark, arm: MATERIALS.topDriveDark, die: MATERIALS.forgedSteel, rod: MATERIALS.forgedSteel, handle: MATERIALS.safetyYellow, barrel: MATERIALS.topDriveYellow, bowl: MATERIALS.subSteel, mount: MATERIALS.subSteel };
+  const SLIPS_MAT = { segment: MATERIALS.topDriveDark, arm: MATERIALS.topDriveDark, die: MATERIALS.drillCollar, rod: MATERIALS.drillCollar, handle: MATERIALS.safetyYellow, barrel: MATERIALS.topDriveYellow, bowl: MATERIALS.subSteel, mount: MATERIALS.subSteel };
   const slipsShape0 = slipsShape({ slips: 1 });
-  const slipsBuilt = buildGroupMeshes(slipsShape0, slips, { prefix: 'Slips', matFor: (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? MATERIALS.forgedSteel : SLIPS_MAT[part.kind] || MATERIALS.topDriveDark), skip: (part) => part.kind === 'hose' });
+  const slipsBuilt = buildGroupMeshes(slipsShape0, slips, { prefix: 'Slips', matFor: (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? MATERIALS.drillCollar : SLIPS_MAT[part.kind] || MATERIALS.topDriveDark), skip: (part) => part.kind === 'hose' });
   const hose0 = slipsShape0.parts.find((p) => p.kind === 'hose');
   const slipsHose = new RodChain(hose0.prims.length, hose0.prims[0].r, MATERIALS.hoseBlack, 'SlipsHose');
   slipsHose.update(hose0.prims);

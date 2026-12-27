@@ -119,24 +119,33 @@ export const LAYOUT = Object.freeze({
   slipsHeight: 0.40,          // segment height, assumption (catalogue slips are about 0.4 m long)
   slipsLift: 0.385,           // straight travel up the taper from set to pulled, measured vertically, assumption from the slips study (clears a tool joint by 0.03 m)
   slipsHalfArc: 50,           // deg, half the arc of each of the three segments, assumption
-  slipsMids: [90, 210, 330],  // deg, segment centres about the well, assumption
+  slipsMids: [30, 150, 270],  // deg, segment centres about the well, assumption
   slipsHandleDrop: 0.035,     // segment back below its top where the handles sit, assumption
   slipsSlotHalf: 16,          // deg, half width of each bowl slot the arms pass through, assumption
-  slipsWellHalf: 20,          // deg, half width of each cylinder well in the bowl flange, assumption
+  slipsWellHalf: 12,          // deg, half width of each cylinder well in the bowl flange, assumption
   slipsBowlBottom: 7.82,      // bowl bottom, assumption
   slipsBowlOuter: 0.25,       // bowl outer radius below the flange, assumption
   slipsFlangeOuter: 0.56,     // bowl flange outer radius, over the rotary bore (0.5 m), assumption
   slipsArmHalf: [0.028, 0.022], // arm half width and half height, assumption
-  slipsCylR: 0.40,            // radius of the cylinder rod end pins when set, assumption
+  slipsCylR: 0.46,            // radius of the cylinder rod end pins when set, assumption
   slipsBarrelR: 0.042,        // lift cylinder barrel radius, assumption
   slipsRodR: 0.02,            // lift cylinder rod radius, assumption
   slipsBarrelLen: 0.47,       // barrel length, assumption
   slipsRodLen: 0.48,          // rod length, assumption (leaves about 0.06 m in the barrel when pulled)
-  slipsPinDrop: 0.045,        // rod end pin below the arm, assumption
-  slipsLugHalf: 0.022,        // half width of the clevis lug under the arm that holds the rod end pin, assumption
   slipsMountSide: 0.15,       // barrel foot mount straps each side of the cylinder, outside the flange well, assumption
-  slipsHoseFitR: 0.47,        // hose fitting block under the bowl flange: radius, assumption
-  slipsHoseFitSide: 0.2,      // and sideways offset from the first segment's centre line, under the flange, assumption
+  slipsHeadY: 8.40,           // rod end pin height when set, above the table so the rods are seen working, assumption from the slips study
+  slipsRiserIn: 0.085,        // riser on each arm: how far inside the rod end pin it stands, assumption
+  slipsRiserHalf: 0.018,      // riser half thickness along the arm, assumption
+  slipsCrossHalf: 0.018,      // crosshead half height, from the riser top out to the rod end, assumption
+  slipsHeadHalf: [0.03, 0.022, 0.034], // rod end block on the crosshead: half sizes along, up and across the arm, assumption
+  slipsHoseFitOut: 0.048,     // hose fitting on the first crosshead: sideways offset from the rod end pin, assumption
+  slipsHoseFitHalf: 0.014,    // and its half size, assumption
+  slipsHoseBase: [0.44, 0.27, 0.035], // hose fitting block on the bowl flange: radius, sideways offset from the first segment's centre line, height above the table, assumption
+  slipsHoseBaseHalf: [0.03, 0.035, 0.03], // and its half sizes, assumption
+  slipsHoseRise: 0.24,        // hose loop rise above the flange fitting, assumption
+  slipsHoseReach: 0.16,       // hose loop sideways reach before the crosshead fitting, assumption
+  slipsHoseSag: 0.08,         // extra rise of the loop near the crosshead fitting while the slips are set, assumption
+  slipsHoseR: 0.012,          // hose radius, assumption
 
   // Setback and fingerboard on the V-door side, either side of a clear centre lane (stage 7 layout study).
   // Fingers run along X with their tips at the lane; each finger row holds one row of stands.
