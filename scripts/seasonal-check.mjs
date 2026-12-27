@@ -7,6 +7,9 @@
 //              it stays within 8 extra draw calls, off the drill floor and clear of the truck routes
 //              nothing shows in Live telemetry mode or with site life off, and it comes back after
 //              the rig state is identical, tick by tick, with the egg on and off
+//              so are the trucks and animals, apart from what the day may direct: a day with onRoad may
+//              slow trucks through traffic.state.roadUser, and a day with herd may send animals about
+//              it throws no error in any of these runs, nor at any hour of the day
 //   extras     scripts/seasonal/<id>.mjs, if there is one, checks what is special to that day
 // It does not render anything: look at a day in a browser before you merge it.
 //   npm run check:eggs            every day
@@ -49,6 +52,8 @@ const uuids = (rig, id) => {
   return out.join();
 };
 
+const sites = [];              // every site made for the day being checked, to look for errors in all of them
+
 /** Whether day `id` is running, as the base day or an overlay. */
 const running = (rig, id) => rig.seasonal.state.running === id || rig.seasonal.state.overlays.includes(id);
 
@@ -58,6 +63,7 @@ function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true, days: 
   rig.dayNight.setTime(hour);
   const calendar = { date: dateOf(date) };
   if (eggs) rig.seasonal = createSeasonal({ rig, particles: rig.particles, days: modules, search, now: () => calendar.date });
+  sites.push(rig);
   return { rig, calendar, run(seconds, each) { for (let i = 0; i < Math.round(seconds / DT); i++) { rig.step(DT); if (each && each(i * DT) === false) break; } } };
 }
 
@@ -109,6 +115,18 @@ function rigTrace({ search, hour }) {
     site.run(seconds, each);
   }
   return { hash: hash.digest('hex'), ticks, shown, modes: [...modes] };
+}
+
+/** What the trucks and animals do at `hour`, with an egg or without. */
+const plainTraces = new Map();
+function traceAt(hour, id, unplugRoadUser = false) {
+  if (!id && plainTraces.has(hour)) return plainTraces.get(hour);
+  const { rig } = makeSite({ hour, search: `?egg=${id || 'off'}` });
+  // with the hook unplugged, anything that still changes the trucks was written to them directly
+  if (unplugRoadUser) Object.defineProperty(rig.traffic.state, 'roadUser', { get: () => null, set() {} });
+  const trace = siteTrace(rig);
+  if (!id) plainTraces.set(hour, trace);
+  return trace;
 }
 
 /* ---------------- calendar ---------------- */
@@ -173,8 +191,9 @@ for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day']
 
 /* ---------------- each day ---------------- */
 for (const day of days) {
-  const { date, hour, seconds, event = false, onRoad = false } = day.check;
+  const { date, hour, seconds, event = false, onRoad = false, herd = false } = day.check;
   const id = day.id;
+  sites.length = 0;
 
   // start, show, finish, clean up, on its own date with no preview
   const s = makeSite({ date, hour });
@@ -245,6 +264,18 @@ for (const day of days) {
   const a = rigTrace({ hour });
   const b = rigTrace({ hour, search: `?egg=${id}` });
   report.check(id, 'rig state is identical on every tick with the egg on and off', a.hash === b.hash && a.ticks === b.ticks && b.shown > 0 && a.modes.length > 2, `${a.ticks} ticks through ${a.modes.join(', ')}; egg in view for ${(b.shown * DT).toFixed(0)} s; ${a.hash.slice(0, 12)} / ${b.hash.slice(0, 12)}`);
+
+  // nor can the trucks and animals
+  const plain = traceAt(hour);
+  const egg = traceAt(hour, id, onRoad);
+  report.check(id, onRoad ? 'changes the trucks only through traffic.state.roadUser' : 'leaves the trucks exactly as they were', egg.trucks === plain.trucks && plain.trips > 0, `${egg.ticks} ticks, ${plain.trips} truck trips without the egg, ${egg.trips} with it`);
+  if (!herd) report.check(id, 'leaves the animals exactly as they were', egg.animals === plain.animals);
+
+  // a fault drops the egg without stopping the site, so ask every run above, and one through a whole day
+  const round = makeSite({ search: `?egg=${id}` });
+  for (let h = 0; h < 24; h += 0.5) { round.rig.dayNight.setTime(h); round.run(1); }
+  const errors = [...new Set(sites.map((r) => r.seasonal && r.seasonal.state.error).filter(Boolean))];
+  report.check(id, 'throws no error in any run, nor at any hour', !errors.length && running(round.rig, id), errors.join('; ') || `${sites.length} runs`);
 
   // what is special to this day
   const extra = new URL(`scripts/seasonal/${id}.mjs`, root);

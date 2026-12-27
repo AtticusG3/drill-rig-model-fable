@@ -18,7 +18,7 @@ const DAY_HOURS = [6.5, 17.5];
 
 export default {
   id: 'melbourne-cup',
-  check: { date: '2026-11-03', hour: 8, seconds: 150, event: true },
+  check: { date: '2026-11-03', hour: 8, seconds: 150, event: true, herd: true },
   start({ clock, wildlife }) {
     const herd = wildlife.herds.find((h) => h.kind === 'horse');
     const rnd = mulberry32(1103);
