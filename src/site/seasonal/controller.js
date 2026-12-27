@@ -25,6 +25,9 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
 export function createSeasonal({ rig, particles, days, search = '', now = () => new Date() }) {
   const modules = new Map(days.map((d) => [d.id, d]));
   const preview = fromQuery(search, { theme: 'egg', date: 'egg_date', overlay: 'egg_overlay' });
+  // Only days with an egg compete, so one without cannot hide one that has. The list is fixed here: an egg
+  // that breaks later leaves its day empty. A previewed id stays in, so ?egg=<id with no egg> shows nothing.
+  const candidates = SITE_DAYS.filter((h) => modules.has(h.id) || h.id === preview.force);
   const opened = now().getTime();
   // a previewed date runs on from there, like a real clock
   const today = () => (preview.date ? new Date(preview.date.getTime() + now().getTime() - opened) : now());
@@ -74,7 +77,7 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     const ms = now().getTime();
     if (Math.abs(ms - checkedAt) >= RECHECK_MS) {
       checkedAt = ms;
-      const { base } = resolve(today(), SITE_DAYS, { force: preview.force });
+      const { base } = resolve(today(), candidates, { force: preview.force });
       state.day = base ? base.id : null;
     }
     const want = rig.site.enabled && rig.animator.mode !== 'live' && modules.has(state.day) ? state.day : null;

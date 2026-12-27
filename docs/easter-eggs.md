@@ -26,13 +26,11 @@ The visitor's own local date picks the day. The simulator's clock sets the time 
 
 ```mermaid
 flowchart TD
-  A[Visitor's local date] --> B{Day in the catalogue?}
+  A[Visitor's local date] --> B{Day with an egg built?}
   B -- No --> N[Nothing added]
   B -- Yes --> C{Live telemetry on, or site life off?}
   C -- Yes --> N
-  C -- No --> D{Module built for that day?}
-  D -- No --> N
-  D -- Yes --> E[Egg runs, timed by the site clock]
+  C -- No --> E[Egg runs, timed by the site clock]
   E --> F[Day ends: egg stopped and removed]
 ```
 
@@ -41,13 +39,9 @@ flowchart TD
 - An egg that throws an error is dropped for the session with a console warning. The simulator carries on.
 - Friday the 13th is left out on purpose. See [spec 0003](specs/0003-site-life-and-safety.md).
 
-Only one day runs at a time, and a single day beats a longer season. This leaves some gaps:
+Only one day runs at a time. Where two days with eggs overlap, a single day beats a longer season.
 
-| Date | What wins | Effect |
-|---|---|---|
-| Last Sunday in October | Grandparents Day, which has no egg yet | No pumpkin that day. In 2027 that is 31 October, Halloween itself |
-| Last Saturday in March, when it falls at Easter (27 March 2027, 31 March 2029) | Earth Hour, which has no egg yet | No bilby that day |
-| 1 April 2029 | April Fools' Day, which has no egg yet | No bilby on Easter Sunday |
+Catalogue days with no egg yet are ignored, so they cannot hide one that has. For example, the pumpkin shows on 31 October 2027 although that is also Grandparents Day, and the bilby shows on 27 March 2027 (Earth Hour) and 1 April 2029 (April Fools' Day). Building an egg for one of those days gives that day back its place, and it will then win on the dates they share.
 
 ## Previewing a day
 
@@ -64,7 +58,7 @@ A preview still follows the site clock. For the bilby, set *Time of day* to dusk
 
 ## Checking
 
-`npm run check:eggs` runs every egg in Node, with no browser. Add an id to run one, for example `npm run check:eggs -- easter`. It proves that each egg:
+`npm run check:eggs` runs every egg in Node, with no browser. Add an id to run one, for example `npm run check:eggs -- easter`. It checks that a day with no egg does not hide one that has. It also proves that each egg:
 
 - starts, finishes and leaves the scene as it found it
 - stays within 8 extra draw calls, off the drill floor and clear of the truck routes

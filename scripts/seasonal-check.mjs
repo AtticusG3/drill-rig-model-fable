@@ -1,6 +1,7 @@
 // Calendar easter egg check. Runs whatever day modules are in src/site/seasonal/days/ against the
 // whole site in Node, with no browser:
 //   calendar   the skill's calendar test passes on the port, and Friday the 13th is left out
+//              and a day with no egg of its own does not hide one that has
 //   ordinary   an ordinary day adds nothing to the scene, and ?egg= / &egg_date= preview works
 //   per day    it starts, shows something, finishes, and leaves the scene as it found it
 //              it stays within 8 extra draw calls, off the drill floor and clear of the truck routes
@@ -109,6 +110,14 @@ const cal = spawnSync(process.execPath, [fileURLToPath(new URL('test_holidays.mj
 report.check('CAL', "the skill's calendar test passes on the port", cal.status === 0, (cal.stdout + (cal.status ? cal.stderr : '')).trim());
 report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${SITE_DAYS.length} entries`);
 report.check('CAL', 'every day module is in the catalogue, once', allDays.every((d) => SITE_DAYS.some((h) => h.id === d.id)) && new Set(allDays.map((d) => d.id)).size === allDays.length, allDays.map((d) => d.id).join(', ') || 'no day modules');
+
+// a catalogue day with no egg of its own must not hide one that has
+for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day'], ['2027-03-27', 'easter', 'Earth Hour'], ['2029-04-01', 'easter', "April Fools' Day"]]) {
+  if (!allDays.some((d) => d.id === id)) continue;       // that egg is not on this branch
+  const s = makeSite({ date });
+  s.run(1);
+  report.check('CAL', `${date} runs ${id}: ${hider} has no egg and does not hide it`, s.rig.seasonal.state.running === id, `running ${s.rig.seasonal.state.running}`);
+}
 
 /* ---------------- ordinary day and preview ---------------- */
 {
