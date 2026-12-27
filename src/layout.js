@@ -58,7 +58,16 @@ export const LAYOUT = Object.freeze({
   // Elevator shape (src/sim/elevatorShape.js), local frame: origin at the seat point, +y up the bore,
   // body on -z, doors open to +z. Ring and swing follow the stage 7 elevator study and main's gate.
   elevatorRingRadius: 0.2,           // m, centre line of the body and door ring, assumption (orchestrator's study envelope)
-  elevatorRingTube: 0.06,            // m, tube radius of the ring, assumption (study envelope; keeps the ring 0.06 m under the seat point)
+  elevatorBodyR: [0.14, 0.26],       // m, inner and outer radius of the forged body and door section, assumption (study envelope)
+  // m [r, h], forged body and door section about the seat point: flat top 0.18 to 0.22, deep chamfers
+  // toward the bore and lead-in at its top, within 0.06 m above and below the seat point; assumption,
+  // sized by check:elevator against the old 0.06 m round tube envelope
+  elevatorBodyProfile: [[0.145, -0.015], [0.165, -0.05], [0.18, -0.06], [0.22, -0.06], [0.24, -0.05], [0.258, -0.015], [0.258, 0.015], [0.24, 0.05], [0.22, 0.06], [0.18, 0.06], [0.163, 0.048], [0.145, 0.015]],
+  elevatorChamfer: 0.015,            // m, chamfer on the forged section edges, assumption
+  elevatorBackRib: [0.25, 0.31, 0.045, 30, 150], // m, m, m, deg, deg: thicker outer wall across the back of the body, r0, r1, half height, arc, assumption (no pipe passes there)
+  elevatorSplitGap: 0.008,           // m, split line between the body and each door and between the doors, assumption
+  elevatorKnuckleR: 0.052,           // m, hinge knuckle radius about each hinge pin, assumption (keeps clear of the bore)
+  elevatorKnuckleY: [-0.055, -0.02, -0.016, 0.02, 0.024, 0.055], // m from the seat point: body knuckle, door knuckle, body knuckle (bottom, top each), assumption
   elevatorDoorSwing: 1.9,            // rad each door swings open about its hinge, from main's elevator gate
   elevatorBoreClosed: 0.150,         // m, closed bore on the gripping faces, assumption: over the 0.127 m pipe body, under the 0.168 m tool joint
   elevatorShoulderDeg: 18,           // deg, shoulder taper of the bore, from published 18 degree drill pipe elevator catalogues
@@ -68,13 +77,25 @@ export const LAYOUT = Object.freeze({
   elevatorFaceOpenBore: 0.30,        // m, bore the body-side faces retract to as the elevator opens, assumption (inside the ring tube)
   elevatorFaceRetractShare: 0.05,    // the body faces are fully back once the elevator is this far open, assumption: in trip in the seat slides down over the box tool joint while the elevator opens, so they must clear it within the first 5% of opening
   elevatorEarX: 0.33,                // m, link ear centres either side of the bore, assumption (main's links attach at 0.42 m)
-  elevatorEarHalf: [0.07, 0.07, 0.06], // m, half sizes of each link ear, assumption
-  elevatorLatchHalf: [0.05, 0.03, 0.03], // m, half sizes of the latch on the right door tip, assumption
-  elevatorHandleHalf: [0.015, 0.02, 0.03], // m, half sizes of the latch handle standing out from the latch, assumption
+  elevatorEarY: 0.01,                // m, link ear centres above the seat point, assumption
+  elevatorEarBoss: [0.24, 0.295, 0.065, 0.075], // m, forged ear boss from x0 to x1 out from the bore, half height, half depth, assumption
+  elevatorTrunnion: [0.045, 0.245, 0.39], // m, round ear trunnion radius and its run out from the bore, assumption
+  elevatorRetainer: [0.065, 0.365, 0.385], // m, link retainer collar radius and its run out from the bore, assumption
+  elevatorEyeR: [0.05, 0.088],       // m, inner and outer radius of the forged link eyes, assumption (clears the 0.045 m trunnion)
+  elevatorEyeHalfT: 0.028,           // m, half thickness of each eye across the ear axis, assumption (keeps the lower eyes 0.3 m out from the bore)
+  elevatorEyeChamfer: 0.01,          // m, chamfer on the eye section edges, assumption
+  elevatorEyeBarInto: 0.075,         // m, link bar runs this far from each eye centre into the eye rim, assumption
+  elevatorLatchHalf: [0.06, 0.035, 0.025], // m, half sizes of the latch block across the door split, assumption
+  elevatorHandleHalf: [0.012, 0.012, 0.05], // m, half sizes of the latch handle bar standing out from the latch, assumption
+  elevatorHandleGripHalf: [0.045, 0.014, 0.014], // m, half sizes of the cross grip on the end of the handle, assumption
   elevatorPinRadius: 0.03,           // m, hinge pin shaft through the body and door knuckles, assumption
   elevatorPinHeadRadius: 0.04,       // m, hinge pin head, assumption
-  elevatorPinY: [-0.055, 0.06, 0.09], // m from the seat point along the bore: pin bottom, head bottom on the ring top, head top, assumption
+  elevatorPinY: [-0.058, 0.055, 0.075], // m from the seat point along the bore: pin bottom, head bottom on the top knuckle, head top, assumption
   linkPivotX: 0.75,                  // m, link ears on the pipe handler either side of the well centre, from the top drive drawing
+  handlerEarCheek: [0.04, 0.34, 0.24], // m, each cheek of a pipe handler link ear: thickness, height, depth, assumption
+  handlerEarCheekX: 0.05,            // m, cheek centres either side of the link eye plane, assumption (clears the 0.028 m eye half thickness)
+  handlerEarCheekUp: 0.1,            // m, cheeks stand this far above the pin, so the eye and link show below, assumption
+  handlerEarPinR: 0.045,             // m, pipe handler link ear pin radius, assumption (same as the elevator trunnion)
 
   // Tubulars
   pipeOD: 0.127,

@@ -76,6 +76,17 @@ function boxDiff(a, b) {
   return Math.max(...['x', 'y', 'z'].flatMap((k) => [Math.abs(a.min[k] - b.min[k]), Math.abs(a.max[k] - b.max[k])]));
 }
 
+/** World bounds of drawn pieces { mesh, start, count }: the part's own vertices in a merged mesh. */
+const _p = new THREE.Vector3();
+function drawnBox(pieces) {
+  const b = new THREE.Box3();
+  for (const { mesh, start, count } of pieces) {
+    const pos = mesh.geometry.attributes.position;
+    for (let i = start; i < start + count; i++) b.expandByPoint(_p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld));
+  }
+  return b;
+}
+
 /* ---------------- states ---------------- */
 const poses = [];
 const pose = (label, s) => poses.push({ label, s: structuredClone({ q: s.q, quillAngle: s.quillAngle || 0, linkTilt: s.linkTilt, elevator: s.elevator, elevatorUp: s.elevatorUp, handlerYaw: s.handlerYaw }) });
@@ -119,14 +130,15 @@ for (const { label, s } of poses) {
   for (const [name, wb] of want) {
     const meshes = drawn.get(name);
     if (!meshes) { missing.add(name); continue; }
-    const db = new THREE.Box3();
-    for (const m of meshes) db.expandByObject(m, true);
+    const db = drawnBox(meshes);
     const d = boxDiff(db, wb);
     if (d > worst) { worst = d; worstAt = `${name}, ${label}`; }
     if (d > TOL && fails.length < 12) fails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
   }
   for (const name of drawn.keys()) if (!want.has(name)) missing.add(`${name} (drawn, not in the shape)`);
-  // links: each drawn beam runs from the handler's link ear to the elevator's link ear centre
+  // links: each drawn bar runs between the ends linkEnds gives; each end lies on the rim of its eye
+  // (the eye is a shape part, so its drawn bounds are compared above), the lower eye is centred on
+  // the elevator's link ear trunnion and the upper eye on the pipe handler's link ear pin
   const ends = linkEnds(s, shape.frame);
   for (let i = 0; i < 2; i++) {
     const m = linkMeshes[i];
@@ -134,14 +146,25 @@ for (const { label, s } of poses) {
     _a.copy(m.position).addScaledVector(_ax, -m.scale.y / 2);
     _b.copy(m.position).addScaledVector(_ax, m.scale.y / 2);
     const d = Math.max(_a.distanceTo(ends[i].top), _b.distanceTo(ends[i].bottom));
-    const earC = shape.parts.find((p) => p.name === (i ? 'earRight' : 'earLeft')).prims[0].centre;
-    const dEar = _b.distanceTo(earC.clone().addScaledVector(shape.frame.y, 0));
+    const side = i ? 'Right' : 'Left';
+    const earC = shape.parts.find((p) => p.name === `ear${side}`).prims[0].centre;
+    const eyeB = shape.parts.find((p) => p.name === `eye${side}`).prims[0];
+    const eyeT = shape.parts.find((p) => p.name === `eyeTop${side}`).prims[0];
+    const [er0, er1] = L.elevatorEyeR;
+    // bar end inside the eye rim (between inner and outer radius of the eye), in the eye's plane
+    const rimMiss = (end, eye) => {
+      const rel = end.clone().sub(eye.centre);
+      const off = Math.abs(rel.dot(eye.n));
+      const r = Math.sqrt(Math.max(0, rel.lengthSq() - off * off));
+      return Math.max(off - L.elevatorEyeHalfT, er0 - r, r - er1, 0);
+    };
+    const dEar = Math.max(eyeB.centre.distanceTo(earC), rimMiss(_b, eyeB), rimMiss(_a, eyeT));
     const dd = Math.max(d, dEar);
     if (dd > worstLink) { worstLink = dd; worstLinkAt = `${i ? 'right' : 'left'} link, ${label}`; }
-    // the handler's link ear: the top of the link sits at its centre
+    // the handler's link ear: the upper eye is centred on its pin
     const ear = V(ends[i].sx * L.linkPivotX, L.linkPivotLocal, 0);
     handler.localToWorld(ear);
-    const dt = ear.distanceTo(_a);
+    const dt = Math.max(ear.distanceTo(eyeT.centre), ear.distanceTo(ends[i].topEye));
     if (dt > worstTop) { worstTop = dt; worstTopAt = `${i ? 'right' : 'left'} link, ${label}`; }
   }
 }
@@ -152,14 +175,19 @@ const rebuilt = [...geoms1].filter((g) => !geoms0.has(g)).length;
 let merged = 0;
 hoist.linkGroup.traverse((o) => { if (o.name === 'MergedStatic') merged++; });
 const handlerMerged = handler && handler.parent === hoist.group;
+// mesh budget (job 1e brief): the elevator, link eyes included, in 12 meshes or fewer
+const ELEV_MESH_MAX = 12;
+let elevMeshes = 0;
+hoist.linkGroup.getObjectByName('Elevator').traverse((o) => { if (o.isMesh) elevMeshes++; });
 
 const out = [];
 let failed = 0;
 const crit = (ok, text, more = []) => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) out.push(`      ${m}`); };
 crit(missing.size === 0 && worst <= TOL, `drawn elevator parts match the shared shape within ${TOL} m in ${poses.length} states (${nSet} set poses, ${poses.length - nSet} from runs): largest bounds difference ${fmt(worst, 4)} m (${worstAt})`, [...(missing.size ? [`parts missing or extra: ${[...missing].join(', ')}`] : []), ...fails]);
-crit(worstLink <= LINK_TOL && worstTop <= LINK_TOL, `links meet the elevator's and the pipe handler's link ears at every tilt and yaw: worst ${fmt(worstLink, 4)} m at the elevator (${worstLinkAt}), ${fmt(worstTop, 4)} m at the handler (${worstTopAt})`);
+crit(worstLink <= LINK_TOL && worstTop <= LINK_TOL, `links end in eyes round the elevator's and the pipe handler's link ears at every tilt and yaw: worst ${fmt(worstLink, 4)} m at the elevator (${worstLinkAt}), ${fmt(worstTop, 4)} m at the handler (${worstTopAt})`);
 crit(rebuilt === 0, `elevator geometry built once and moved by transforms: ${rebuilt} new geometries after ${poses.length} updates`);
 crit(merged === 0 && !!handlerMerged, `moving parts left out of the static merge: ${merged} merged meshes among the links and elevator; pipe handler ${handler ? 'is its own group on the hoist' : 'missing'}`);
+crit(elevMeshes > 0 && elevMeshes <= ELEV_MESH_MAX, `elevator drawn in ${elevMeshes} meshes, link eyes included (no more than ${ELEV_MESH_MAX})`);
 console.log(out.join('\n'));
-console.log(`\n${4 - failed}/4 drawn elevator checks passed`);
+console.log(`\n${5 - failed}/5 drawn elevator checks passed`);
 process.exit(failed ? 1 : 0);

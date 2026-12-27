@@ -112,9 +112,10 @@ function ringPoints(pr) {
 function primBound(pr) {
   if (pr.type === 'box') return { c: pr.centre, r: Math.hypot(...pr.half) };
   if (pr.type === 'arc') return { c: pr.centre, r: pr.radius + pr.tube };
-  const pts = ringPoints(pr);
+  // every profile point lies within hypot(r, h) of the centre: an upper bound, so far pieces are
+  // still only skipped when they are truly far
   let r = 0;
-  for (const p of pts) r = Math.max(r, p.distanceTo(pr.centre));
+  for (const [r0, h] of pr.profile) r = Math.max(r, Math.hypot(r0, h));
   return { c: pr.centre, r };
 }
 /** Gap from point p to a flat-ended cylinder piece (negative inside). */
