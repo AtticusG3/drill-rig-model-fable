@@ -10,6 +10,8 @@
 // arms, rollers and their stripes) are exempt from handled pipe only while the jaws are closing,
 // closed or opening (s.roughneckGrip > 0). Every other roughneck part keeps LIMIT against handled
 // pipe on every tick, and every roughneck part keeps LIMIT against the links, elevator and top drive.
+// The elevator door and link tilt hydraulics (src/sim/hydraulicsShape.js) are movers against every
+// obstacle at LIMIT; scripts/stage71-hydraulics.mjs measures them against handled pipe and the slips.
 //   node scripts/stage7-clearance.mjs [--json out.json]
 import fs from 'node:fs';
 import * as THREE from 'three';
@@ -21,6 +23,7 @@ import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFitti
 import { hoseSag } from '../src/hoseSag.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.js';
 import { roughneckShape } from '../src/sim/roughneckShape.js';
+import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { handledPipe, partPipeGap, primCover, primBound } from './lib/elevator-gap.mjs';
 
 const LIMIT = 0.03;
@@ -113,7 +116,7 @@ function primDist(pr, O) {
 }
 const box = (min, max) => ({ t: 'box', min, max });
 const tube = (x, z, r0, r1, y0, y1) => ({ t: 'tube', x, z, r0, r1, y0, y1, min: [x - r1, y0, z - r1], max: [x + r1, y1, z + r1] });
-const GROUP_FAR = 0.25;   // m, a group whose bounding sphere is farther than this reports the sphere's gap (a lower bound)
+const GROUP_FAR = 0.08;   // m, a group or roughneck primitive whose bounding sphere is farther than this reports the sphere's gap (a lower bound, above every limit here)
 const _p2 = V(0, 0, 0), _p3 = V(0, 0, 0);
 /** Gap from a capsule to an oriented box: least over the segment of the point to box distance (convex along it), less the radius. */
 function segObb(A, pr) {
@@ -160,6 +163,12 @@ function dist(A, B) {
     const ba = primBound(A.pr), bb = rnBound(B.pr);
     const far = ba.c.distanceTo(bb.c) - ba.r - bb.r;
     if (far > GROUP_FAR) return far;
+    // cover only one of the two: the other, if a box or rod, is measured exactly against each cover
+    // capsule (segRn), not through a second cover
+    const exact = (pr) => pr.type === 'box' || pr.type === 'rod';
+    if (exact(B.pr) && !exact(A.pr)) return primDist(A.pr, B);
+    if (exact(A.pr) && !exact(B.pr)) return primDist(B.pr, A);
+    if (exact(A.pr) && exact(B.pr)) return primDist(A.pr, B);
   }
   if (A.t === 'prim') return primDist(A.pr, B);
   if (B.t === 'prim') return primDist(B.pr, A);
@@ -291,6 +300,16 @@ function roughneckParts(s) {
   rnLast = { key, v };
   return v;
 }
+// elevator door and link tilt hydraulics from the shared shape (src/sim/hydraulicsShape.js), one bound
+// group per part, measured as a mover against every obstacle at LIMIT
+function hydraulicsParts(s) {
+  return hydraulicsShape(s).parts.map((part) => {
+    // a round bar is measured as its capsule (which holds it, so a lower bound), a box through its cover
+    const kids = part.prims.map((pr) => (pr.type === 'rod' ? seg(pr.a, pr.b, pr.r) : { t: 'prim', pr, part: part.name }));
+    const sp = sphereOf(part.prims.map((pr) => primBound(pr)));
+    return { t: 'group', c: sp.c, r: sp.r, kids, name: part.name, tool: part.tool };
+  });
+}
 function troughParts(s) {
   const f = troughFrame(s.catwalk);
   const a = f.T.clone().addScaledVector(f.n, 0.2);
@@ -313,7 +332,10 @@ function linkParts(s, shape) {
 function elevatorParts(shape) {
   const out = [];
   for (const part of shape.parts) for (const pr of part.prims) out.push({ t: 'prim', pr, part: part.name });
-  return out;
+  // the whole elevator under one bound sphere: an obstacle farther than GROUP_FAR from it costs one
+  // test; nearer, every primitive is measured as before
+  const sp = sphereOf(out.map((k) => primBound(k.pr)));
+  return [{ t: 'group', c: sp.c, r: sp.r, kids: out, name: 'elevator' }];
 }
 const _b = V();
 const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
@@ -368,7 +390,10 @@ function measure(rec, s, label) {
   getElevatorPoint(s, E);
   const elevOverMouse = Math.hypot(E.x - mhx, E.z - mhz) < 0.05;
   const shape = elevatorShape(s);
-  const movers = { links: linkParts(s, shape), elevator: elevatorParts(shape), 'top drive': topDriveParts(s.q) };
+  const hyd = hydraulicsParts(s);
+  // each tool's hydraulics under one bound sphere (both sides), so a far obstacle costs one test
+  const hydTop = (tool) => { const kids = hyd.filter((g) => g.tool === tool); const sp = sphereOf(kids); return [{ t: 'group', c: sp.c, r: sp.r, kids, name: `${tool} hydraulics` }]; };
+  const movers = { links: linkParts(s, shape), elevator: elevatorParts(shape), 'top drive': topDriveParts(s.q), 'door hydraulics': hydTop('doors'), 'tilt hydraulics': hydTop('tilt') };
   // handled pipe against the drawn elevator, pipe as makeTubular draws it (contract inputs.pipe),
   // including the string above the rotary table
   {
@@ -404,6 +429,7 @@ function measure(rec, s, label) {
       if (mn === 'top drive' && on === 'guide rails') continue;                              // guide dolly on the rails
       if (mn === 'top drive' && on === 'rotary hose') continue;                              // the hose on its own end fitting
       if (mn === 'elevator' && on === 'joint in the mousehole' && elevOverMouse) continue;   // elevator closed round that joint
+      if (mn === 'door hydraulics' && on === 'joint in the mousehole' && elevOverMouse) continue;   // on the elevator closed round that joint (the hydraulics check keeps them clear of handled pipe)
       let best = Infinity;
       for (const m of parts) {
         for (const o of oparts) {

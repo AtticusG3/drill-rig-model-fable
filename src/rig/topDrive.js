@@ -5,7 +5,8 @@ import { box, cyl, cylX, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } fr
 import { elevatorPoint, YAW_WELL } from '../sim/rigState.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
-import { buildGroupMeshes, placeGroupMeshes, groupParts } from './primMeshes.js';
+import { buildGroupMeshes, placeGroupMeshes, groupParts, RodChain } from './primMeshes.js';
+import { hydraulicsShape } from '../sim/hydraulicsShape.js';
 import { hoseInletFittings, topDriveInletMount } from '../structure.js';
 
 /**
@@ -53,8 +54,9 @@ export function buildHoistingAssembly(mast) {
   // bail: links the top drive to the block becket
   for (const sx of [-1, 1]) body.add(cyl(0.07, 0.07, 0.5, MATERIALS.drillCollar, 10, sx * 0.3, 4.95 + 0.0, 0));
   body.add(box(0.9, 0.12, 0.3, MATERIALS.topDriveDark, 0, 5.15, 0));
-  // pipe handler: rotating-head ring with backup-wrench jaws around the saver sub, the link ears and
-  // the link-tilt cylinders. It turns with s.handlerYaw about the well centre; the body does not.
+  // pipe handler: rotating-head ring with backup-wrench jaws around the saver sub and the link ears.
+  // It turns with s.handlerYaw about the well centre; the body does not. The link tilt cylinders are
+  // drawn from the shared hydraulics shape below (src/sim/hydraulicsShape.js).
   const handlerGroup = new THREE.Group();
   handlerGroup.name = 'PipeHandler';
   const handler = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 10, 28), MATERIALS.topDriveYellow);
@@ -70,7 +72,6 @@ export function buildHoistingAssembly(mast) {
     for (const k of [-1, 1]) handlerGroup.add(box(L.handlerEarCheek[0], L.handlerEarCheek[1], L.handlerEarCheek[2], MATERIALS.topDriveDark, sx * L.linkPivotX + k * L.handlerEarCheekX, L.linkPivotLocal + L.handlerEarCheekUp, 0));
     handlerGroup.add(cylX(L.handlerEarPinR, 2 * L.handlerEarCheekX + L.handlerEarCheek[0] + 0.03, MATERIALS.forgedSteel, 12, sx * L.linkPivotX, L.linkPivotLocal, 0));
     handlerGroup.add(box(0.34, 0.12, L.handlerEarCheek[2], MATERIALS.topDriveDark, sx * (L.linkPivotX - 0.2), L.linkPivotLocal + L.handlerEarCheekUp + L.handlerEarCheek[1] / 2 - 0.06, 0));   // web back to the handler ring
-    handlerGroup.add(cylZ(0.05, 0.9, MATERIALS.drillCollar, 10, sx * 0.62, 1.55, 0.6));                      // link-tilt cylinder
   }
   group.add(handlerGroup);
   // mud inlet gooseneck on top (rotary hose attaches here)
@@ -170,6 +171,31 @@ export function buildHoistingAssembly(mast) {
   }
   function placeGroups(shape) { placeGroupMeshes(shape, elevatorBuilt); }
 
+  /* ---------------- Elevator door and link tilt hydraulics (world space) ---------------- */
+  // From the shared shape (src/sim/hydraulicsShape.js): one mesh per rigid group and material, built
+  // once and only moved; the hoses rewrite their vertices each frame in one chain.
+  const hydraulics = new THREE.Group();
+  hydraulics.name = 'Hydraulics';
+  linkGroup.add(hydraulics);
+  // dark barrels against the bright machined rods, so the rod length that changes reads in pictures
+  const HYD_MAT = { barrel: MATERIALS.topDriveDark, rod: MATERIALS.drillCollar, mount: MATERIALS.topDriveYellow, bracket: MATERIALS.topDriveYellow };
+  let hydBuilt = null, hydHose = null;
+  const hydHoseRods = (shape) => shape.parts.filter((p) => p.kind === 'hose').flatMap((p) => p.prims);
+  function placeHydraulics(shape) {
+    if (!hydBuilt) {
+      hydBuilt = buildGroupMeshes(shape, hydraulics, {
+        prefix: 'Hydraulics',
+        matFor: (part, pr) => (pr.joint ? MATERIALS.forgedSteel : HYD_MAT[part.kind] || MATERIALS.topDriveDark),
+        skip: (part) => part.kind === 'hose',
+      });
+      const rods = hydHoseRods(shape);
+      hydHose = new RodChain(rods.length, rods[0].r, MATERIALS.hoseBlack, 'Hydraulics_hoses');
+      hydraulics.add(hydHose.mesh);
+    }
+    placeGroupMeshes(shape, hydBuilt);
+    hydHose.update(hydHoseRods(shape));
+  }
+
   /* ---------------- Drilling line: 10 reeved runs between block and crown ---------------- */
   const lines = new THREE.Group();
   lines.name = 'DrillingLine';
@@ -253,6 +279,7 @@ export function buildHoistingAssembly(mast) {
       placeGroups(shape);
       // links from the handler's link ears to the elevator's link ears
       for (const { sx, top, bottom } of linkEnds(st, shape.frame)) updateBeam(links[sx < 0 ? 0 : 1], top, bottom, LINK_RADIUS);
+      placeHydraulics(hydraulicsShape(st));
     },
 
     /**
@@ -262,6 +289,15 @@ export function buildHoistingAssembly(mast) {
     elevatorParts() {
       return groupParts(elevatorMeshes);
     },
+
+    /** Drawn hydraulics pieces by shape part name, each { mesh, start, count } (hoses: their run of the chain). */
+    hydraulicsParts() {
+      const out = groupParts(hydBuilt.meshes);
+      let at = 0;
+      for (const p of hydraulicsShape(st).parts.filter((q) => q.kind === 'hose')) { const n = p.prims.length * hydHose.per; out.set(p.name, [{ mesh: hydHose.mesh, start: at, count: n }]); at += n; }
+      return out;
+    },
+    hydraulics,
 
     /** World-space hose inlet on the top drive. */
     getHoseInletWorld(out) {
@@ -275,6 +311,6 @@ export function buildHoistingAssembly(mast) {
   // sheaves, links, elevator parts, line runs and service loop move on their own.
   // The body and block are measured by the start-up checks, so they keep their own parts.
   mergeStatic(group, { owners: [rotating, body, handlerGroup, block], keep: blockSheaves });
-  mergeStatic(linkGroup, { keep: [...links, elevator, ...elevatorMeshes.map((e) => e.mesh)] });
+  mergeStatic(linkGroup, { keep: [...links, elevator, ...elevatorMeshes.map((e) => e.mesh), hydraulics, ...hydBuilt.meshes.map((e) => e.mesh), hydHose.mesh] });
   return api;
 }

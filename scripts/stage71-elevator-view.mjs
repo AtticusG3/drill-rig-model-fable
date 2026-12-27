@@ -2,7 +2,9 @@
 // stubs, poses it from real rig states and from set poses, and compares the world bounds of each
 // drawn elevator part with the bounds of the same part of the shared shape (src/sim/elevatorShape.js).
 // The slips and the iron roughneck (src/rig/floorEquipment.js) are compared with src/sim/slipsShape.js
-// and src/sim/roughneckShape.js the same way, and no roughneck mesh may change its world scale.
+// and src/sim/roughneckShape.js the same way, and no roughneck mesh may change its world scale. The
+// elevator door and link tilt hydraulics (src/rig/topDrive.js) are compared with
+// src/sim/hydraulicsShape.js part by part, hoses included, over the same elevator states.
 // It also checks that each link meets the elevator's link ear and the pipe handler's link ear, that
 // the elevator geometry is built once, and that the moving parts are left out of the static merge.
 //
@@ -12,6 +14,7 @@ import { makeRig, run, fmt, L } from './lib/stage7-harness.mjs';
 import { elevatorShape, linkEnds } from '../src/sim/elevatorShape.js';
 import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS } from '../src/sim/roughneckShape.js';
+import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
 
 const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
@@ -130,6 +133,8 @@ const handler = hoist.group.getObjectByName('PipeHandler');
 const linkMeshes = ['ElevatorLinkLeft', 'ElevatorLinkRight'].map((n) => hoist.linkGroup.getObjectByName(n));
 const fails = [];
 let worst = 0, worstAt = '', worstLink = 0, worstLinkAt = '', worstTop = 0, worstTopAt = '';
+let hWorst = 0, hWorstAt = '';
+const hFails = [], hMissing = new Set();
 const missing = new Set();
 const _a = V(), _b = V(), _ax = V();
 for (const { label, s } of poses) {
@@ -146,6 +151,17 @@ for (const { label, s } of poses) {
     if (d > TOL && fails.length < 12) fails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
   }
   for (const name of drawn.keys()) if (!want.has(name)) missing.add(`${name} (drawn, not in the shape)`);
+  // door and link tilt hydraulics: each drawn part (hoses as their run of the hose chain) against its shape part
+  const hshape = hydraulicsShape(s), hwant = shapeBoxes(hshape), hdrawn = hoist.hydraulicsParts();
+  for (const [name, wb] of hwant) {
+    const pieces = hdrawn.get(name);
+    if (!pieces) { hMissing.add(name); continue; }
+    const d = boxDiff(drawnBox(pieces), wb);
+    if (!Number.isFinite(d)) { hMissing.add(`${name} (non-finite bounds)`); continue; }
+    if (d > hWorst) { hWorst = d; hWorstAt = `${name}, ${label}`; }
+    if (d > TOL && hFails.length < 12) hFails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
+  }
+  for (const name of hdrawn.keys()) if (!hwant.has(name)) hMissing.add(`${name} (drawn, not in the shape)`);
   // links: each drawn bar runs between the ends linkEnds gives; each end lies on the rim of its eye
   // (the eye is a shape part, so its drawn bounds are compared above), the lower eye is centred on
   // the elevator's link ear trunnion and the upper eye on the pipe handler's link ear pin
@@ -198,6 +214,7 @@ crit(worstLink <= LINK_TOL && worstTop <= LINK_TOL, `links end in eyes round the
 crit(rebuilt === 0, `elevator geometry built once and moved by transforms: ${rebuilt} new geometries after ${poses.length} updates`);
 crit(merged === 0 && !!handlerMerged, `moving parts left out of the static merge: ${merged} merged meshes among the links and elevator; pipe handler ${handler ? 'is its own group on the hoist' : 'missing'}`);
 crit(elevMeshes > 0 && elevMeshes <= ELEV_MESH_MAX, `elevator drawn in ${elevMeshes} meshes, link eyes included (no more than ${ELEV_MESH_MAX})`);
+crit(hMissing.size === 0 && hWorst <= TOL && hoist.hydraulics.parent === hoist.linkGroup, `drawn door and link tilt hydraulics match the shared hydraulics shape within ${TOL} m in ${poses.length} states: largest bounds difference ${fmt(hWorst, 4)} m (${hWorstAt})`, [...(hMissing.size ? [`parts missing or extra: ${[...hMissing].join(', ')}`] : []), ...hFails]);
 
 /* ---------------- slips: drawn parts against the shared slips shape ---------------- */
 // Same rule as the elevator: each drawn part's world bounds within TOL of the shape part's bounds,

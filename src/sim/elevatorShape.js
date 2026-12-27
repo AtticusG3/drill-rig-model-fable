@@ -120,7 +120,7 @@ export function faceBoreRadius(elevator) {
  * Door frame: centre of the door's circle and its u, v axes in local x,z, for side sx (+1 right,
  * -1 left) and swing th. The door is the quarter from u (at the hinge) to v (at the latch).
  */
-function doorLocal(sx, th) {
+export function doorLocal(sx, th) {
   const c = Math.cos(th);
   const sn = Math.sin(th);
   // right door turns by +th about +y at the hinge (R, 0, 0); the left door mirrors it

@@ -96,6 +96,35 @@ export const LAYOUT = Object.freeze({
   handlerEarCheekX: 0.05,            // m, cheek centres either side of the link eye plane, assumption (clears the 0.028 m eye half thickness)
   handlerEarCheekUp: 0.1,            // m, cheeks stand this far above the pin, so the eye and link show below, assumption
   handlerEarPinR: 0.045,             // m, pipe handler link ear pin radius, assumption (same as the elevator trunnion)
+  // Elevator door and link tilt hydraulics (stage 7 part B1, src/sim/hydraulicsShape.js). Model values
+  // from the job 4 cylinder study, all assumptions: no maker's drawing is followed.
+  // Door cylinders: one each side on top of the elevator, on the hinge side clear of the bore. Elevator
+  // local frame: x across, y up the bore, z to the door side; angles are from local x toward the body
+  // (-z) for the foot and from the door's hinge for points on the door.
+  elevatorDoorCyl: {
+    y: 0.14,              // m, cylinder centre line above the seat point, over the door tops (0.06) and link eyes (0.098)
+    foot: [0.29, 53],     // foot pin over the body back rib: radius from the bore, degrees
+    rodEnd: [0.235, 8],   // rod end pin on the door: radius from the door circle centre, degrees from its hinge
+    barrelR: 0.03, rodR: 0.016, barrelLen: 0.175, rodLen: 0.18,    // 0.075 m stroke over the 1.9 rad door swing
+    eyeR: 0.026,          // cylinder end eye radius round its pin
+    lug: 0.016,           // half size of the foot block and the door pedestal under the rod end pin
+    hoseFit: [0.28, 85],  // hose fitting on the body back rib: radius, degrees
+    hoseR: 0.008,         // hose radius
+  },
+  // Link tilt cylinders: one each side, from a bracket on the pipe handler ring below and outboard of
+  // each link ear (under the gearbox, inside the rotary hose as the handler turns) to a stub pin on a
+  // clamp round each link. The foot lies in the plane across the tilt, so the stroke is the same
+  // whichever way the handler faces. Handler frame: x along the link ears (turned by handlerYaw), y up.
+  linkTiltCyl: {
+    foot: [0.10, -0.30],  // foot pin outboard of the ear pin along the ear axis, and below it
+    along: 0.70,          // m, link clamp this far down the link bar from its top end
+    stub: 0.20,           // m, clamp stub pin outboard of the link axis, so the cylinder stands clear of the link
+    barrelR: 0.05, rodR: 0.028, barrelLen: 0.40, rodLen: 0.42,
+    eyeR: 0.042,          // cylinder end eye radius round its pin
+    clampR: 0.062,        // link clamp collar radius (the link bar is 0.045)
+    hoseR: 0.011,         // hose radius
+  },
+
 
   // Tubulars
   pipeOD: 0.127,
