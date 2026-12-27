@@ -5,7 +5,7 @@ import { box, cyl, cylX, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } fr
 import { elevatorPoint, YAW_WELL } from '../sim/rigState.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { buildGroupMeshes, placeGroupMeshes, groupParts } from './primMeshes.js';
 import { hoseInletFittings, topDriveInletMount } from '../structure.js';
 
 /**
@@ -153,107 +153,22 @@ export function buildHoistingAssembly(mast) {
   elevator.name = 'Elevator';
   linkGroup.add(elevator);
   // One mesh per rigid group (src/sim/elevatorShape.js: parts sharing a group move as one) and
-  // material. Each primitive's geometry is built in its own frame, then put into the group's frame
-  // (the group's first primitive) once, so later frames only move the merged mesh.
-  const elevatorMeshes = [];      // { mesh, group, ranges: Map(part name -> [start, count]) }
+  // material, built once and then only moved (src/rig/primMeshes.js).
+  let elevatorMeshes = [];      // { mesh, group, ranges: Map(part name -> [start, count]) }
+  let elevatorBuilt = null;
   const ELEV_MAT = { body: MATERIALS.topDriveYellow, door: MATERIALS.topDriveYellow, ear: MATERIALS.topDriveYellow, latch: MATERIALS.topDriveYellow, hinge: MATERIALS.topDriveYellow, eye: MATERIALS.forgedSteel, grip: MATERIALS.drillCollar };
   const SHADOW_OFF = new Set([MATERIALS.drillCollar]);
-  const _u = new THREE.Vector3();
-  const _v = new THREE.Vector3();
-  const _n = new THREE.Vector3();
-  const _c = new THREE.Vector3();
-  const _m2 = new THREE.Matrix4();
-  /** Geometry of one primitive in its own frame, and whether its basis is mirrored. */
-  function primMesh(pr) {
-    let geom;
-    let flip = false;
-    if (pr.type === 'box') {
-      geom = new THREE.BoxGeometry(2 * pr.half[0], 2 * pr.half[1], 2 * pr.half[2]);
-    } else if (pr.type === 'arc') {
-      const segs = Math.max(8, Math.ceil((pr.a1 - pr.a0) / (Math.PI / 24)));
-      geom = new THREE.TorusGeometry(pr.radius, pr.tube, 12, segs, pr.a1 - pr.a0);
-    } else {
-      // lathe about local y: local x is v, local z is u. A ring whose u, v, n turn the other way
-      // (the right door) is swept over the mirrored angles with v reversed, so the basis stays right handed.
-      flip = _c.crossVectors(pr.v, pr.n).dot(pr.u) < 0;
-      const pts = pr.profile.map(([r, h]) => new THREE.Vector2(r, h));
-      pts.push(pts[0].clone());
-      const len = pr.a1 - pr.a0;
-      const segs = Math.max(8, Math.ceil(len / (Math.PI / 24)));
-      geom = new THREE.LatheGeometry(pts, segs, flip ? -pr.a1 : pr.a0, len);
-      // flat shading normals per face so the chamfers and flats read as forged facets
-      geom = geom.toNonIndexed();
-      geom.computeVertexNormals();
-    }
-    return { geom, flip };
-  }
-  /** World matrix of a primitive's frame (into `out`). */
-  function primMatrix(pr, flip, out) {
-    if (pr.type === 'box') {
-      _u.copy(pr.axes[0]); _v.copy(pr.axes[1]); _n.copy(pr.axes[2]);
-      if (_c.crossVectors(_u, _v).dot(_n) < 0) _u.negate();   // the box is symmetric: keep the basis right handed
-      out.makeBasis(_u, _v, _n);
-    } else if (pr.type === 'arc') {
-      _u.copy(pr.u).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.v, Math.sin(pr.a0));
-      _v.copy(pr.v).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.u, -Math.sin(pr.a0));
-      _n.crossVectors(_u, _v);
-      out.makeBasis(_u, _v, _n);
-    } else {
-      _v.copy(pr.v);
-      if (flip) _v.negate();
-      out.makeBasis(_v, pr.n, pr.u);
-    }
-    out.setPosition(pr.centre);
-    return out;
-  }
-  const groupFrames = new Map();   // group -> { pr, flip } of its first primitive
-  function primFlip(pr) { return pr.type === 'ring' && _c.crossVectors(pr.v, pr.n).dot(pr.u) < 0; }
   /** Build the elevator meshes once, from the first shape. */
   function buildElevator(shape) {
-    const bins = new Map();   // `${group}|${material uuid}` -> { group, mat, items: [{ part, geom }] }
-    for (const part of shape.parts) {
-      const g = part.group || part.name;
-      if (!groupFrames.has(g)) groupFrames.set(g, { pr: part.prims[0], flip: primFlip(part.prims[0]) });
-      const gf = groupFrames.get(g);
-      const inv = primMatrix(gf.pr, gf.flip, new THREE.Matrix4()).invert();
-      for (const pr of part.prims) {
-        const { geom, flip } = primMesh(pr);
-        geom.applyMatrix4(_m2.multiplyMatrices(inv, primMatrix(pr, flip, new THREE.Matrix4())));
-        const mat = pr.finish === 'steel' ? MATERIALS.forgedSteel : (ELEV_MAT[part.kind] || MATERIALS.topDriveDark);
-        const key = `${g}|${mat.uuid}`;
-        if (!bins.has(key)) bins.set(key, { group: g, mat, items: [] });
-        bins.get(key).items.push({ part: part.name, geom: geom.index ? geom.toNonIndexed() : geom });
-      }
-    }
-    for (const { group: g, mat, items } of bins.values()) {
-      const geom = mergeGeometries(items.map((it) => { const q = it.geom; for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(k)) q.deleteAttribute(k); return q; }));
-      const ranges = new Map();
-      let at = 0;
-      for (const it of items) {
-        const n = it.geom.attributes.position.count;
-        const r = ranges.get(it.part);
-        if (r) r.push([at, n]); else ranges.set(it.part, [[at, n]]);
-        at += n;
-        it.geom.dispose();
-      }
-      const mesh = new THREE.Mesh(geom, mat);
-      mesh.name = `Elevator_${g}_${elevatorMeshes.filter((e) => e.group === g).length}`;
-      mesh.userData.elevatorGroup = g;
-      mesh.castShadow = !SHADOW_OFF.has(mat);
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = true;
-      elevator.add(mesh);
-      elevatorMeshes.push({ mesh, group: g, ranges });
-    }
+    elevatorBuilt = buildGroupMeshes(shape, elevator, {
+      prefix: 'Elevator',
+      matFor: (part, pr) => (pr.finish === 'steel' ? MATERIALS.forgedSteel : (ELEV_MAT[part.kind] || MATERIALS.topDriveDark)),
+      castShadow: (mat) => !SHADOW_OFF.has(mat),
+    });
+    elevatorMeshes = elevatorBuilt.meshes;
+    for (const e of elevatorMeshes) e.mesh.userData.elevatorGroup = e.group;
   }
-  function placeGroups(shape) {
-    const firsts = new Map();
-    for (const part of shape.parts) { const g = part.group || part.name; if (!firsts.has(g)) firsts.set(g, part.prims[0]); }
-    for (const e of elevatorMeshes) {
-      primMatrix(firsts.get(e.group), groupFrames.get(e.group).flip, _m);
-      _m.decompose(e.mesh.position, e.mesh.quaternion, e.mesh.scale);
-    }
-  }
+  function placeGroups(shape) { placeGroupMeshes(shape, elevatorBuilt); }
 
   /* ---------------- Drilling line: 10 reeved runs between block and crown ---------------- */
   const lines = new THREE.Group();
@@ -345,14 +260,7 @@ export function buildHoistingAssembly(mast) {
      * { mesh, start, count }, the part's vertex range in a merged mesh.
      */
     elevatorParts() {
-      const out = new Map();
-      for (const e of elevatorMeshes) {
-        for (const [part, rs] of e.ranges) {
-          if (!out.has(part)) out.set(part, []);
-          for (const [start, count] of rs) out.get(part).push({ mesh: e.mesh, start, count });
-        }
-      }
-      return out;
+      return groupParts(elevatorMeshes);
     },
 
     /** World-space hose inlet on the top drive. */

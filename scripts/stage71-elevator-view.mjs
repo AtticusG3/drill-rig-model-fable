@@ -1,6 +1,7 @@
-// Stage 7 part B1 drawn elevator check. Builds the top drive view (src/rig/topDrive.js) with DOM
+// Stage 7 part B1 drawn elevator and slips check. Builds the top drive view (src/rig/topDrive.js) with DOM
 // stubs, poses it from real rig states and from set poses, and compares the world bounds of each
 // drawn elevator part with the bounds of the same part of the shared shape (src/sim/elevatorShape.js).
+// The slips (src/rig/floorEquipment.js) are compared with src/sim/slipsShape.js the same way.
 // It also checks that each link meets the elevator's link ear and the pipe handler's link ear, that
 // the elevator geometry is built once, and that the moving parts are left out of the static merge.
 //
@@ -8,6 +9,7 @@
 import * as THREE from 'three';
 import { makeRig, run, fmt, L } from './lib/stage7-harness.mjs';
 import { elevatorShape, linkEnds } from '../src/sim/elevatorShape.js';
+import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
 
 const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
@@ -32,12 +34,18 @@ globalThis.document = { createElement: makeEl, createElementNS: makeEl, getEleme
 globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
 const { buildMast } = await import('../src/rig/mast.js');
 const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
+const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
 
 /* ---------------- shape part bounds ---------------- */
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const AX = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
 function primBox(pr, out) {
-  if (pr.type === 'box') {
+  if (pr.type === 'rod') {
+    // round bar: each end widened by r * sqrt(1 - (d . e)^2) along axis e
+    const d = V().subVectors(pr.b, pr.a).normalize();
+    const ext = V(...AX.map((e) => pr.r * Math.sqrt(Math.max(0, 1 - d.dot(e) ** 2))));
+    for (const p of [pr.a, pr.b]) { out.expandByPoint(p.clone().sub(ext)); out.expandByPoint(p.clone().add(ext)); }
+  } else if (pr.type === 'box') {
     for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
       out.expandByPoint(pr.centre.clone().addScaledVector(pr.axes[0], a * pr.half[0]).addScaledVector(pr.axes[1], b * pr.half[1]).addScaledVector(pr.axes[2], c * pr.half[2]));
     }
@@ -89,7 +97,7 @@ function drawnBox(pieces) {
 
 /* ---------------- states ---------------- */
 const poses = [];
-const pose = (label, s) => poses.push({ label, s: structuredClone({ q: s.q, quillAngle: s.quillAngle || 0, linkTilt: s.linkTilt, elevator: s.elevator, elevatorUp: s.elevatorUp, handlerYaw: s.handlerYaw }) });
+const pose = (label, s) => poses.push({ label, s: structuredClone({ q: s.q, quillAngle: s.quillAngle || 0, linkTilt: s.linkTilt, elevator: s.elevator, elevatorUp: s.elevatorUp, handlerYaw: s.handlerYaw, slips: s.slips }) });
 // set poses: open, part open, closed, at both handler turns, at racking and drill-down tilt, leaning
 for (const yaw of [YAW_WELL, YAW_V_DOOR, Math.PI / 2, 2.3]) {
   for (const [tilt, tn] of [[0, 'vertical'], [RACK_TILT, 'racking tilt'], [DRILL_TILT, 'drill-down tilt'], [-0.2, 'tilted back']]) {
@@ -188,6 +196,50 @@ crit(worstLink <= LINK_TOL && worstTop <= LINK_TOL, `links end in eyes round the
 crit(rebuilt === 0, `elevator geometry built once and moved by transforms: ${rebuilt} new geometries after ${poses.length} updates`);
 crit(merged === 0 && !!handlerMerged, `moving parts left out of the static merge: ${merged} merged meshes among the links and elevator; pipe handler ${handler ? 'is its own group on the hoist' : 'missing'}`);
 crit(elevMeshes > 0 && elevMeshes <= ELEV_MESH_MAX, `elevator drawn in ${elevMeshes} meshes, link eyes included (no more than ${ELEV_MESH_MAX})`);
+
+/* ---------------- slips: drawn parts against the shared slips shape ---------------- */
+// Same rule as the elevator: each drawn part's world bounds within TOL of the shape part's bounds,
+// at set, pulled and part way, and at states from the runs. Only the hose may rebuild its vertices.
+const floor = buildFloorEquipment();
+const fscene = new THREE.Scene();
+fscene.add(floor.group);
+const fgeoms0 = new Set();
+floor.slips.traverse((o) => { if (o.geometry) fgeoms0.add(o.geometry); });
+const slipsStates = [0, 0.001, 0.1, 0.25, 0.5, 0.75, 0.9, 0.999, 1].map((k) => ({ label: `slips ${k}`, k }));
+for (const { label, s } of poses) if (Number.isFinite(s.slips)) slipsStates.push({ label, k: s.slips });
+const sbase = makeRig().state;
+let sWorst = 0, sWorstAt = '';
+const sFails = [];
+const sMissing = new Set();
+const kinds = new Set();
+for (const { label, k } of slipsStates) {
+  const s = { ...sbase, slips: k };
+  floor.update(s);
+  fscene.updateMatrixWorld(true);
+  const shape = slipsShape(s);
+  for (const p of shape.parts) kinds.add(p.kind);
+  const want = shapeBoxes(shape);
+  const fdrawn = floor.slipsParts();
+  for (const [name, wb] of want) {
+    const pieces = fdrawn.get(name);
+    if (!pieces) { sMissing.add(name); continue; }
+    const d = boxDiff(drawnBox(pieces), wb);
+    if (!Number.isFinite(d)) { sMissing.add(`${name} (non-finite bounds)`); continue; }
+    if (d > sWorst) { sWorst = d; sWorstAt = `${name}, ${label}`; }
+    if (d > TOL && sFails.length < 12) sFails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
+  }
+  for (const name of fdrawn.keys()) if (!want.has(name)) sMissing.add(`${name} (drawn, not in the shape)`);
+}
+for (const k of SLIPS_REQUIRED_KINDS) if (!kinds.has(k)) sMissing.add(`no ${k} in the shape`);
+const fgeoms1 = new Set();
+floor.slips.traverse((o) => { if (o.geometry) fgeoms1.add(o.geometry); });
+const sRebuilt = [...fgeoms1].filter((g) => !fgeoms0.has(g)).length;
+let sMerged = 0, sMeshes = 0;
+floor.slips.traverse((o) => { if (o.name === 'MergedStatic') sMerged++; if (o.isMesh) sMeshes++; });
+const SLIPS_MESH_MAX = 12;   // job 2b brief: slips, bowl, cylinders and hose in 12 draw calls or fewer
+crit(sMissing.size === 0 && sWorst <= TOL, `drawn slips parts match the shared slips shape within ${TOL} m in ${slipsStates.length} states: largest bounds difference ${fmt(sWorst, 4)} m (${sWorstAt})`, [...(sMissing.size ? [`parts missing or extra: ${[...sMissing].join(', ')}`] : []), ...sFails]);
+crit(sRebuilt === 0 && sMerged === 0 && floor.slips.parent === floor.group, `slips geometry built once, moved by transforms and left out of the static merge: ${sRebuilt} new geometries, ${sMerged} merged meshes in the slips`);
+crit(sMeshes > 0 && sMeshes <= SLIPS_MESH_MAX, `slips, bowl, cylinders and hose drawn in ${sMeshes} meshes (no more than ${SLIPS_MESH_MAX})`);
 console.log(out.join('\n'));
-console.log(`\n${5 - failed}/5 drawn elevator checks passed`);
+console.log(`\n${8 - failed}/8 drawn elevator and slips checks passed`);
 process.exit(failed ? 1 : 0);

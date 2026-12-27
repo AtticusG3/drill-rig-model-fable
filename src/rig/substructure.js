@@ -112,7 +112,7 @@ export function buildSubstructure() {
   deck.name = 'DrillFloorDeck';
   group.add(deck);
 
-  /* ---- Rotary table: open bore, housing ring, master bushing, slips, trim ring ---- */
+  /* ---- Rotary table: open bore, housing ring and trim ring ---- */
   const rotary = new THREE.Group();
   rotary.name = 'RotaryTable';
   const housing = new THREE.Mesh(new THREE.CylinderGeometry(L.rotaryRadius + 0.12, L.rotaryRadius + 0.12, 0.75, 40, 1, true), MATERIALS.topDriveDark);
@@ -124,10 +124,7 @@ export function buildSubstructure() {
   topRing.position.y = L.rotaryTopY;
   topRing.receiveShadow = true;
   rotary.add(topRing);
-  const bushing = new THREE.Mesh(new THREE.TorusGeometry(L.rotaryBoreRadius - 0.07, 0.12, 10, 40), MATERIALS.drillCollar);
-  bushing.rotation.x = Math.PI / 2;
-  bushing.position.y = L.rotaryTopY - 0.02;
-  rotary.add(bushing);
+  // the slips bowl in the bore is drawn with the slips (src/rig/floorEquipment.js)
   const trim = new THREE.Mesh(new THREE.TorusGeometry(L.rotaryRadius - 0.08, 0.04, 8, 48), MATERIALS.toolJoint);
   trim.rotation.x = Math.PI / 2;
   trim.position.y = L.rotaryTopY + 0.02;

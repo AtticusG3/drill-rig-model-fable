@@ -110,6 +110,30 @@ export const LAYOUT = Object.freeze({
   rotaryRadius: 1.35,
   rotaryBoreRadius: 0.5,
 
+  // Power slips, bowl and lift cylinders (stage 7 part B1, src/sim/slipsShape.js). Model values are
+  // marked as assumptions; none are taken from one maker's drawing.
+  slipsTaperDeg: 9.46,        // bowl and segment back taper a side: 4 inches per foot on the diameter, from published handling tool catalogues
+  slipsPipeR: 0.0635,         // die face radius when set: the 0.127 m pipe body (pipeOD / 2)
+  slipsToe: 0.045,            // segment thickness at its bottom, die face to back, assumption
+  slipsSetTop: 8.24,          // segment top when set, recessed 0.21 m in the bowl so the elevator clears it, assumption from the stage 7 slips study
+  slipsHeight: 0.40,          // segment height, assumption (catalogue slips are about 0.4 m long)
+  slipsLift: 0.385,           // straight travel up the taper from set to pulled, measured vertically, assumption from the slips study (clears a tool joint by 0.03 m)
+  slipsHalfArc: 50,           // deg, half the arc of each of the three segments, assumption
+  slipsMids: [90, 210, 330],  // deg, segment centres about the well, assumption
+  slipsHandleDrop: 0.035,     // segment back below its top where the handles sit, assumption
+  slipsSlotHalf: 16,          // deg, half width of each bowl slot the arms pass through, assumption
+  slipsWellHalf: 20,          // deg, half width of each cylinder well in the bowl flange, assumption
+  slipsBowlBottom: 7.82,      // bowl bottom, assumption
+  slipsBowlOuter: 0.25,       // bowl outer radius below the flange, assumption
+  slipsFlangeOuter: 0.56,     // bowl flange outer radius, over the rotary bore (0.5 m), assumption
+  slipsArmHalf: [0.028, 0.022], // arm half width and half height, assumption
+  slipsCylR: 0.40,            // radius of the cylinder rod end pins when set, assumption
+  slipsBarrelR: 0.042,        // lift cylinder barrel radius, assumption
+  slipsRodR: 0.02,            // lift cylinder rod radius, assumption
+  slipsBarrelLen: 0.47,       // barrel length, assumption
+  slipsRodLen: 0.48,          // rod length, assumption (leaves about 0.06 m in the barrel when pulled)
+  slipsPinDrop: 0.045,        // rod end pin below the arm, assumption
+
   // Setback and fingerboard on the V-door side, either side of a clear centre lane (stage 7 layout study).
   // Fingers run along X with their tips at the lane; each finger row holds one row of stands.
   // Model values, not taken from a published rig: an assumption.

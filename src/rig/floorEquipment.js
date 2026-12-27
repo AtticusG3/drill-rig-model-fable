@@ -4,12 +4,14 @@ import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, makeTubular, poseTubular, v3 } from '../geometry.js';
 import { SLOT_COUNT, STAND, slotPos, MOUSE_Z } from '../sim/rigState.js';
 import { mergeStatic } from '../merge.js';
+import { slipsShape } from '../sim/slipsShape.js';
+import { buildGroupMeshes, placeGroupMeshes, groupParts, RodChain } from './primMeshes.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
 /**
  * Drill-floor handling equipment driven by the simulation:
- *  - power slips in the rotary table
+ *  - power slips, their bowl, lift cylinders and hose in the rotary table
  *  - iron roughneck on a floor track (+X side of the rotary)
  *  - setback stands (one mesh per fingerboard slot; a stand being handled
  *    reuses its slot's mesh so it never teleports)
@@ -19,22 +21,18 @@ export function buildFloorEquipment() {
   const group = new THREE.Group();
   group.name = 'FloorEquipment';
 
-  /* ---------------- Power slips ---------------- */
+  /* ---------------- Power slips, bowl, lift cylinders and hose ---------------- */
+  // Drawn from the shared shape (src/sim/slipsShape.js): one mesh per rigid group and material,
+  // built once and then only moved. The hose is the only part whose vertices change.
   const slips = new THREE.Group();
   slips.name = 'PowerSlips';
-  const segs = [];
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI * 2 + Math.PI / 6;
-    const seg = new THREE.Group();
-    const insert = box(0.16, 0.42, 0.24, MATERIALS.toolJoint, 0, 0, 0);
-    seg.add(insert);
-    seg.add(box(0.05, 0.3, 0.2, MATERIALS.topDriveDark, -0.08, 0, 0));          // die face
-    seg.add(box(0.1, 0.08, 0.3, MATERIALS.safetyYellow, 0.06, 0.24, 0));        // handle
-    seg.rotation.y = -a;
-    seg.userData.angle = a;
-    slips.add(seg);
-    segs.push(seg);
-  }
+  const SLIPS_MAT = { segment: MATERIALS.topDriveDark, arm: MATERIALS.topDriveDark, die: MATERIALS.forgedSteel, rod: MATERIALS.forgedSteel, handle: MATERIALS.safetyYellow, barrel: MATERIALS.topDriveYellow, bowl: MATERIALS.subSteel };
+  const slipsShape0 = slipsShape({ slips: 1 });
+  const slipsBuilt = buildGroupMeshes(slipsShape0, slips, { prefix: 'Slips', matFor: (part) => SLIPS_MAT[part.kind] || MATERIALS.topDriveDark, skip: (part) => part.kind === 'hose' });
+  const hose0 = slipsShape0.parts.find((p) => p.kind === 'hose');
+  const slipsHose = new RodChain(hose0.prims.length, hose0.prims[0].r, MATERIALS.hoseBlack, 'SlipsHose');
+  slipsHose.update(hose0.prims);
+  slips.add(slipsHose.mesh);
   group.add(slips);
 
   /* ---------------- Iron roughneck ---------------- */
@@ -91,9 +89,9 @@ export function buildFloorEquipment() {
   for (const sx of [-1, 1]) group.add(box(padX1 - padX0, 0.05, padZ1 - padZ0, MATERIALS.rigMat, sx * (padX0 + padX1) / 2, L.floorY + 0.025, (padZ0 + padZ1) / 2));
   group.add(setback);
 
-  // Slips segments, roughneck carriage and head, and each stand merge inside themselves; the
-  // arm and rollers move on their own.
-  mergeStatic(group, { owners: [carriage, head], keep: [arm, ...rollers] });
+  // The roughneck carriage and head, and each stand, merge inside themselves; the slips, arm and
+  // rollers move on their own.
+  mergeStatic(group, { owners: [carriage, head], keep: [slips, arm, ...rollers] });
 
   const swingAngle = Math.atan2(MOUSE_Z, L.roughneckWorkX);
   const mouseReach = Math.hypot(MOUSE_Z, L.roughneckWorkX);
@@ -104,15 +102,17 @@ export function buildFloorEquipment() {
     roughneck,
     setback,
     stands,
+    /** Drawn slips pieces by shape part name, each { mesh, start, count } (hose: the whole mesh). */
+    slipsParts() {
+      const out = groupParts(slipsBuilt.meshes);
+      out.set('hose', [{ mesh: slipsHose.mesh, start: 0, count: slipsHose.mesh.geometry.attributes.position.count }]);
+      return out;
+    },
     update(s) {
-      // slips: set = wedged around the pipe in the bowl; pulled = lifted and spread
-      const k = s.slips;
-      const r = THREE.MathUtils.lerp(0.62, 0.155, k);
-      const y = THREE.MathUtils.lerp(L.rotaryTopY + 0.35, L.rotaryTopY + 0.1, k);
-      for (const seg of segs) {
-        const a = seg.userData.angle;
-        seg.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      }
+      // slips: the shared shape, set = wedged round the pipe in the bowl, pulled = slid up the taper
+      const shape = slipsShape(s);
+      placeGroupMeshes(shape, slipsBuilt);
+      slipsHose.update(shape.parts.find((p) => p.kind === 'hose').prims);
       // roughneck carriage
       carriage.position.x = THREE.MathUtils.lerp(L.roughneckParkX, L.roughneckWorkX, s.roughneck);
       // slew toward the mousehole and extend the arm to reach it
