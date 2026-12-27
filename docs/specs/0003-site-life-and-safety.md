@@ -2,7 +2,7 @@
 
 # Spec 0003: site life and safety
 
-> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
+> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
 
 **Status: draft.** The owner set the direction on 2026-12-24. Crew positions and the response to each incident wait for stage 7 in [spec 0004](0004-drilling-accuracy.md), which moves equipment and the racking side. No code is written yet.
 
@@ -78,6 +78,8 @@ The scene tells the story by itself. An optional caption can name the unsafe act
 
 The date engine and tone rules are in the [calendar-easter-eggs skill](../../.agents/skills/calendar-easter-eggs/SKILL.md). It uses the Australian catalogue without Friday the 13th, because bad luck is the wrong lesson about safety.
 
+Seven days are built so far, without crew: Christmas, New Year, Easter, Anzac Day, Melbourne Cup, Halloween and Driftmas. The table below is the full target, so some of its props are still to come. [Calendar easter eggs](../easter-eggs.md) lists what each built day shows.
+
 | Day | On site |
 |---|---|
 | Christmas | Lights on the crib hut, a small tree at the office, tinsel on a ute |
@@ -128,6 +130,7 @@ Training sign-off is handled separately and is not part of this build stage.
 ## Linked from
 
 <!-- backlinks:start -->
+- [Calendar easter eggs](../easter-eggs.md)
 - [Docs home](../README.md)
 - [Plan 0001: six-stage improvement](../plans/0001-six-stage-improvement.md)
 - [Spec 0002: photoreal picture](0002-photoreal-picture.md)
