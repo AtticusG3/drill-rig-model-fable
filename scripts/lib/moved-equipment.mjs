@@ -10,8 +10,12 @@
 //    scene), and main's boxes that are unchanged on main and the branch may not vanish: a main box
 //    inside a rule's region that is not moved by that rule must still be on the branch.
 import { LAYOUT } from '../../src/layout.js';
-import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings } from '../../src/structure.js';
+import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings, topDriveInletMount } from '../../src/structure.js';
 import { hoseSag } from '../../src/hoseSag.js';
+import { slipsShape } from '../../src/sim/slipsShape.js';
+import { roughneckShape } from '../../src/sim/roughneckShape.js';
+import { elevatorShape } from '../../src/sim/elevatorShape.js';
+import { hydraulicsShape } from '../../src/sim/hydraulicsShape.js';
 
 /** Pairs boxes of A with boxes of B within `tol` on all six bounds. */
 export function matchBoxes(A, B, tol = 0.01) {
@@ -257,6 +261,36 @@ function predictions(L, regions) {
   };
 }
 
+/*
+ * Stage 7 part B1 (contract B1-08): the floor tools and hydraulics drawn from the shared pure shapes.
+ * The view draws one mesh per rigid group and material of each shape (src/rig/primMeshes.js), and
+ * the hoses as one chain each, so the box count of each is predicted from the shape itself (groups
+ * and materials), not read from a built scene. Materials per part come from the same table the view
+ * uses: the shape's own mat field for the roughneck, the part kind for the slips, elevator and
+ * hydraulics. Counts are for the reset state, the state the start-up check is taken in.
+ */
+function groupMaterialCount(shape, matOf, skip = () => false) {
+  const keys = new Set();
+  for (const part of shape.parts) {
+    if (skip(part)) continue;
+    for (const pr of part.prims) keys.add(`${part.group || part.name}|${matOf(part, pr)}`);
+  }
+  return keys.size;
+}
+function b1Predictions(L) {
+  const s0 = { q: L.qReset, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: Math.PI, slips: 0, roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 };
+  const hose = (p) => p.kind === 'hose';
+  // slips: the view's SLIPS_MAT by kind (src/rig/floorEquipment.js), copied here as material names
+  // only: segment and arm dark, die and rod bright steel, an arm's hose fitting bright steel
+  const SLIPS_MAT = { segment: 'dark', arm: 'dark', die: 'steel', rod: 'steel', handle: 'yellow', barrel: 'tdYellow', bowl: 'sub', mount: 'sub' };
+  const slips = groupMaterialCount(slipsShape(s0), (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? 'steel' : SLIPS_MAT[part.kind] || 'dark'), hose);
+  const roughneck = groupMaterialCount(roughneckShape(s0), (part, pr) => pr.mat || part.mat, hose) + 1;   // + the hose chain
+  // hydraulics: the view's HYD_MAT by kind (src/rig/topDrive.js): mount and bracket share safety yellow
+  const HYD_MAT = { barrel: 'dark', rod: 'steel', mount: 'yellow', bracket: 'yellow' };
+  const hyd = groupMaterialCount(hydraulicsShape(s0), (part) => HYD_MAT[part.kind] || 'dark', hose) + 1;   // + the hose chain
+  return { slips, roughneck, hydraulics: hyd, elevator: elevatorShape(s0).parts.length };
+}
+
 export function movedOnPurposeRules() {
   const L = LAYOUT, M = MAIN_LAYOUT;
   const STAND = L.pipeJointLength * L.standJoints;
@@ -279,6 +313,7 @@ export function movedOnPurposeRules() {
   // the board and fingers behind the rear face, so the unchanged rear ring members are not in it
   const ringTopY = L.mastFrontOpenTopY;
   const P = predictions(L, { column: column(L.standpipeX, L.standpipeZ, GROUND_RUN_Z) });
+  const B1 = b1Predictions(L);
   return [
     { name: 'setback stands', owner: /^Rig\/FloorEquipment\/Setback$/, main: stands(M.setbackXs, M.setbackZs), branch: stands(L.setbackXs, L.setbackZs), expect: P['setback stands'] },
     { name: 'setback pads', owner: /^Rig\/FloorEquipment$/, main: pads(M.setbackXs, M.setbackZs), branch: pads(L.setbackXs, L.setbackZs), expect: P['setback pads'] },
@@ -300,6 +335,49 @@ export function movedOnPurposeRules() {
     { name: 'rotary hose', owner: /^MudSystem\/RotaryHose$/, main: R([M.standpipeX - 0.5, M.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [M.hoseInlet[2] - 0.5, M.standpipeZ + 0.5]), branch: R([L.standpipeX - 0.5, L.hoseInlet[0] + 0.5], [q - 1, L.standpipeTopY + 1], [L.standpipeZ - 0.5, L.hoseInlet[2] + 0.5]), expect: P['rotary hose'] },
     { name: 'top drive hose inlet', owner: /^Rig\/HoistingAssembly\/TopDrive$/, main: inlet(M.hoseInlet), branch: inlet(L.hoseInlet) },
     { name: 'mousehole collar (stand building)', owner: /^Rig\/Substructure$/, main: mousehole, branch: mousehole, expect: P['mousehole collar (stand building)'] },
+    // the steel gooseneck pipe, its flange collar at the swivel housing and the lug bracket that carry
+    // the moved hose inlet (stage 7 part A, dee15b7). The collar box sits just past the inlet region
+    // above (it was a stray box before job 4 too), so the whole mount gets its own region: the bounds of
+    // the segments src/structure.js topDriveInletMount draws, padded by each radius and 0.05 m.
+    // Branch only: main has no gooseneck pipe or bracket.
+    { name: 'top drive hose inlet gooseneck pipe and bracket', owner: /^Rig\/HoistingAssembly\/TopDrive$/, main: null,
+      branch: (() => {
+        const m = topDriveInletMount(), segs = [...m.pipe, ...m.bracket];
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (const [a, b, r] of segs) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[k] - r - 0.05, b[k] - r - 0.05); hi[k] = Math.max(hi[k], a[k] + r + 0.05, b[k] + r + 0.05); }
+        return R([lo[0], hi[0]], [q + lo[1], q + hi[1]], [lo[2], hi[2]]);
+      })() },
+    // stage 7 part B1 (B1-08). Regions: the parts' whole travel about the well centre, the roughneck
+    // track or the hoist at reset, with 0.1 m to spare.
+    // power slips: main's four box segments in the rotary, the branch's segments, dies, handles,
+    // arms, cylinders, bowl and hose from src/sim/slipsShape.js
+    { name: 'B1 power slips, bowl, cylinders and hose', owner: /^Rig\/FloorEquipment\/PowerSlips(\/.*)?$/,
+      main: R([-L.rotaryRadius, L.rotaryRadius], [L.rotaryTopY - 0.1, L.rotaryTopY + 0.75], [-L.rotaryRadius, L.rotaryRadius]),
+      branch: R([-L.rotaryRadius, L.rotaryRadius], [L.floorY - 0.4, L.rotaryTopY + 0.45], [-L.rotaryRadius, L.rotaryRadius]),
+      expect: { count: B1.slips + 1, points: [[0, L.rotaryTopY, 0]], tol: 0.7, contain: true } },   // + the hose chain
+    // main's open rotary bushing: replaced by the slips bowl (drawn with the slips)
+    { name: 'B1 rotary bushing replaced by the slips bowl', owner: /^Rig\/Substructure\/RotaryTable$/,
+      main: R([-L.rotaryRadius, L.rotaryRadius], [L.rotaryTopY - 0.2, L.rotaryTopY + 0.15], [-L.rotaryRadius, L.rotaryRadius]), branch: null },
+    // iron roughneck: main's box carriage and head, the branch's machine from src/sim/roughneckShape.js
+    { name: 'B1 iron roughneck', owner: /^Rig\/FloorEquipment\/IronRoughneck(\/.*)?$/,
+      main: R([L.roughneckWorkX - L.roughneckReach - 0.7, L.roughneckParkX + 0.8], [L.floorY, L.floorY + 1.7], [-0.75, 0.75]),
+      branch: R([L.roughneckParkX - L.roughneckReach - 0.8, L.roughneckParkX + 0.7], [L.floorY, L.floorY + 2.1], [-0.75, 0.75]),
+      expect: { count: B1.roughneck, points: [[L.roughneckParkX, L.floorY + 0.5, 0]], tol: 0.6, contain: true } },
+    // elevator and links: main's tube elevator and links, the branch's from src/sim/elevatorShape.js
+    { name: 'B1 elevator and links', owner: /^Rig\/ElevatorLinks(\/Elevator(\/.*)?|\/ElevatorLink(Left|Right))?$/,
+      main: R([-1.0, 1.0], [q - 2.4, q + 1.1], [-0.6, 0.6]), branch: R([-1.0, 1.0], [q - 2.4, q + 1.1], [-0.6, 0.6]),
+      expect: { count: 12, points: [[0, q + L.linkPivotLocal - L.linkLength, 0]], tol: 0.4, contain: true } },
+    // elevator door and link tilt hydraulics, new: src/sim/hydraulicsShape.js
+    { name: 'B1 elevator door and link tilt hydraulics', owner: /^Rig\/ElevatorLinks\/Hydraulics(\/.*)?$/,
+      main: null, branch: R([-1.0, 1.0], [q - 2.4, q + 1.3], [-0.6, 0.6]),
+      expect: { count: B1.hydraulics, points: [], tol: 0 } },
+    // main's link ear blocks and tilt cylinders on the top drive body, and its backup wrench: moved to
+    // the pipe handler (which turns with handlerYaw), and the tilt cylinders replaced by the hydraulics
+    { name: 'B1 link ears and tilt cylinders off the top drive body', owner: /^Rig\/HoistingAssembly\/TopDrive$/,
+      main: R([-0.95, 0.95], [q + 0.6, q + 1.7], [-0.2, 1.1]), branch: null },
+    { name: 'B1 pipe handler link ears, pins and webs', owner: /^Rig\/HoistingAssembly\/PipeHandler$/,
+      main: null, branch: R([-L.linkPivotX - 0.12, L.linkPivotX + 0.12], [q + L.linkPivotLocal - 0.1, q + L.linkPivotLocal + 0.3], [-0.15, 0.15]),
+      expect: { count: 8, points: [-1, 1].map((sx) => [sx * L.linkPivotX, q + L.linkPivotLocal, 0]), tol: 0.05, contain: true } },
   ];
 }
 
