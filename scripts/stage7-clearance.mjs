@@ -358,8 +358,15 @@ const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
 const MOVERS = ['handled pipe', 'links', 'elevator', 'top drive'];
 const OBST = ['racked stands', 'fingerboard', 'racking board', 'mast legs', 'mast bracing', 'guide rails', 'standpipe', 'rotary hose', 'catwalk trough', 'iron roughneck', 'derrickman', 'mousehole scabbard and collar', 'joint in the mousehole'];
 function makeRec(name) { return { name, pairs: {}, ticks: 0, fails: [], lane: Infinity, laneTicks: 0, laneFails: [] }; }
+// a distance that is not a finite number (NaN from a degenerate segment, or Infinity) fails the run:
+// Math.min keeps a NaN once it is in, and d < lim is false for NaN, so it is counted here instead
+function nonFinite(rec, k, d, label, q) {
+  rec.nonFinite = (rec.nonFinite || 0) + 1;
+  if (rec.fails.length < 20) rec.fails.push(`non-finite distance (${d}) ${k} at q ${fmt(q, 2)} "${label}"`);
+}
 function note(rec, mover, obst, d, label, q) {
   const k = `${mover} | ${obst}`;
+  if (!Number.isFinite(d)) { nonFinite(rec, k, d, label, q); return; }
   const p = rec.pairs[k];
   if (!p || d < p.d) rec.pairs[k] = { d, label, q };
   const lim = PAIR_LIMIT[k] ?? LIMIT;
@@ -388,6 +395,7 @@ function measure(rec, s, label) {
   if (half < Infinity) {
     rec.laneTicks++;
     const lane = 2 * half;
+    if (!Number.isFinite(lane)) { nonFinite(rec, 'clear lane', lane, label, s.q); return; }
     if (lane < rec.lane) rec.lane = lane;
     if (lane < LANE - 1e-9 && rec.laneFails.length < 20) rec.laneFails.push(`clear lane ${fmt(lane)} m < ${LANE} m between racked stands at q ${fmt(s.q, 2)} "${label}"`);
   }
@@ -424,7 +432,7 @@ function measure(rec, s, label) {
         }
         best = Math.min(best, gap);
       }
-      if (best < Infinity) note(rec, 'handled pipe', 'elevator', best, label, s.q);
+      if (best < Infinity || Number.isNaN(best)) note(rec, 'handled pipe', 'elevator', best, label, s.q);
     }
   }
   const pipes = [];
@@ -454,7 +462,7 @@ function measure(rec, s, label) {
           best = Math.min(best, dist(m, o));
         }
       }
-      if (best < Infinity) note(rec, mn, on, best, label, s.q);
+      if (best < Infinity || Number.isNaN(best)) note(rec, mn, on, best, label, s.q);
     }
   }
   // the gooseneck elbow and the rotary hose end fittings (fix round 1): every mover against them, and
@@ -477,14 +485,23 @@ function measure(rec, s, label) {
 }
 const GOOSENECK = gooseneckElbow().map(([a, b, r]) => seg(V(...a), V(...b), r));
 const NEW_PARTS = {};
+let NEW_NONFINITE = 0, NEW_NONFINITE_AT = '';
 function noteNew(k, d, label, q) {
+  if (d === Infinity) return;   // nothing of that kind this tick
+  if (!Number.isFinite(d)) { NEW_NONFINITE++; if (!NEW_NONFINITE_AT) NEW_NONFINITE_AT = `${k} at q ${fmt(q, 2)} "${label}"`; return; }
   if (!NEW_PARTS[k] || d < NEW_PARTS[k].d) NEW_PARTS[k] = { d, label, q };
 }
 /* ---------------- runs (contract S7-08 run list) ---------------- */
 const recs = [];
-function measured(name, rig, opts) {
+// L3: each run proves it reached its end state, so a run that stops early cannot pass on the ticks
+// it did measure. end(rig) returns [ok, text].
+const offBottom = (s) => s.holeDepth - s.bitDepth;
+const setbackOf = (s) => `${s.setback.filter(Boolean).length}/${s.setback.length}`;
+function measured(name, rig, opts, end) {
   const rec = makeRec(name);
   run(rig, { ...opts, onTick: (r, g) => measure(rec, g.state, r.label) });
+  const [ok, text] = end(rig);
+  rec.end = { ok: !!ok, text };
   rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
   recs.push(rec);
   return rec;
@@ -493,14 +510,14 @@ function measured(name, rig, opts) {
 {
   const rig = makeRig();
   rig.setMode('drilling');
-  measured('Drilling until the setback is empty', rig, { maxTime: 6000 });
+  measured('Drilling until the setback is empty', rig, { maxTime: 6000 }, (g) => [g.state.setback.every((x) => !x) && !g.busy, `setback ${setbackOf(g.state)}, connections ${g.state.connections}, busy ${g.busy}`]);
   // 2. trip out until full, from that state: the setback refills with what was drilled
   const tripRig = makeRig();
   tripRig.setMode('hoisting');
-  measured('Trip out from reset until the setback is full', tripRig, { maxTime: 4000 });
+  measured('Trip out from reset until the setback is full', tripRig, { maxTime: 4000 }, (g) => [/Setback full/.test(g.state.halt || '') && g.state.setback.every(Boolean), `halt "${(g.state.halt || 'none').slice(0, 40)}", setback ${setbackOf(g.state)}`]);
   // 6. the S7-04 trip in back to bottom
   tripRig.setMode('tripIn');
-  measured('Trip in back to bottom (S7-04)', tripRig, { maxTime: 4000 });
+  measured('Trip in back to bottom (S7-04)', tripRig, { maxTime: 4000 }, (g) => [!g.busy && g.state.connected && offBottom(g.state) <= 0.6, `busy ${g.busy}, connected ${g.state.connected}, off bottom ${fmt(offBottom(g.state), 2)} m`]);
 }
 // 3. build stands until full from the start state (trip out stopped after 8 racked)
 {
@@ -509,11 +526,12 @@ function measured(name, rig, opts) {
   rig.setMode('hoisting');
   run(rig, { maxTime: 4000, until: (r, g) => { if (r.racked - r0 >= 8 && !g.seq.stopRequested) g.seq.requestStop(); return false; } });
   rig.setMode('pipe');
-  measured('Build stands until the setback is full', rig, { maxTime: 3000 });
+  measured('Build stands until the setback is full', rig, { maxTime: 3000 }, (g) => [g.state.setback.every(Boolean) && !g.busy && g.state.standsBuilt >= 1, `setback ${setbackOf(g.state)}, built ${g.state.standsBuilt}, busy ${g.busy}`]);
 }
 // 4. the 12 panel-route switches of the layout study's probe: drilling to trip out or build stands
 {
   const rec = makeRec('Panel-route switches out of Drilling (12)');
+  let handled = 0;
   for (const next of ['hoisting', 'pipe']) {
     for (const tSwitch of [20, 45, 75, 120, 160, 210]) {
       const rig = makeRig();
@@ -522,8 +540,10 @@ function measured(name, rig, opts) {
       rig.setMode(next);
       const c0 = rig.state.standsRacked + rig.state.standsBuilt;
       run(rig, { maxTime: 1200, until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2, onTick: (r, g) => measure(rec, g.state, `${next} after ${tSwitch} s: ${r.label}`) });
+      if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) handled++;
     }
   }
+  rec.end = { ok: handled === 12, text: `${handled}/12 switches handled 2 stands or were refused` };
   recs.push(rec);
 }
 // 5. Live drilling and tripping from the simulated feed
@@ -542,6 +562,7 @@ for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['
     measure(rec, rig.state, rig.state.label);
     if (stop(feed)) break;
   }
+  rec.end = { ok: stop(feed), text: `feed connections ${feed.state.connections}, racked ${feed.state.standsRacked} (needs ${program === 'drilling' ? '4 connections' : '4 racked'})` };
   rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
   recs.push(rec);
 }
@@ -554,11 +575,13 @@ for (const rec of recs) {
   const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
   const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
   if (rec.laneTicks === 0) missing.push('clear lane (no racked stand measured)');
-  const ok = rec.ticks > 100 && rec.fails.length === 0 && rec.laneFails.length === 0 && missing.length === 0;
+  const ok = rec.ticks > 100 && rec.fails.length === 0 && !rec.nonFinite && rec.laneFails.length === 0 && missing.length === 0 && !!rec.end && rec.end.ok;
   if (!ok) failed++;
   lines.push(`${ok ? 'PASS' : 'FAIL'}  S7-08 ${rec.name}: ${rec.ticks} ticks, closest ${entries.length ? `${fmt(entries[0][1].d)} m ${entries[0][0]} ("${entries[0][1].label}")` : 'nothing measured'}`);
   lines.push(`      clear lane between racked stands: narrowest ${fmt(rec.lane)} m over ${rec.laneTicks} ticks (at least ${LANE} m)`);
   if (rec.state) lines.push(`      setback ${rec.state.setback.filter(Boolean).length}/${SLOTS}, racked ${rec.state.standsRacked}, built ${rec.state.standsBuilt}, connections ${rec.state.connections}`);
+  lines.push(`      end state: ${rec.end ? `${rec.end.ok ? 'reached' : 'NOT reached'}, ${rec.end.text}` : 'not checked (fails)'}`);
+  if (rec.nonFinite) lines.push(`      ${rec.nonFinite} non-finite distances`);
   for (const f of rec.fails.slice(0, 6)) lines.push(`      below ${LIMIT}: ${f}`);
   for (const f of rec.laneFails.slice(0, 3)) lines.push(`      ${f}`);
   if (missing.length) lines.push(`      pairs never measured: ${missing.join(', ')}`);
@@ -567,10 +590,11 @@ for (const rec of recs) {
 console.log(lines.join('\n'));
 // gooseneck elbow and hose end fittings, over every run
 const newEntries = Object.entries(NEW_PARTS).sort((a, b) => a[1].d - b[1].d);
-const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT;
+const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT && NEW_NONFINITE === 0;
 if (!newOk) failed++;
 console.log(`${newOk ? 'PASS' : 'FAIL'}  S7-08 gooseneck elbow and rotary hose end fittings, all runs: closest ${newEntries.length ? `${fmt(newEntries[0][1].d)} m ${newEntries[0][0]} at q ${fmt(newEntries[0][1].q, 2)} ("${newEntries[0][1].label}")` : 'nothing measured'}`);
 for (const [k, v] of newEntries.slice(0, 8)) console.log(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+if (NEW_NONFINITE) console.log(`      ${NEW_NONFINITE} non-finite distances, first ${NEW_NONFINITE_AT}`);
 console.log(`\n${recs.length + 1 - failed}/${recs.length + 1} clearance results passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
 process.exit(failed ? 1 : 0);

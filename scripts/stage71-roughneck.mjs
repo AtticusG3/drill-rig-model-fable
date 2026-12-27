@@ -264,7 +264,7 @@ const newRec = (name, main) => ({ name, main, ticks: 0, fails: [], more: 0, miss
   grip: { lower: [Infinity, -Infinity], upper: [Infinity, -Infinity], roller: [Infinity, -Infinity], over: -Infinity, overAt: '' },
   travel: Infinity, travelAt: '', exempt: 0, exemptOver: -Infinity, partOver: -Infinity, partOverAt: '',
   lenDev: 0, rodLeft: Infinity, rodLeftAt: '', pinMiss: 0, pinAt: '', rodRange: new Map(), restWorst: 0, fitMiss: 0, fitAt: '', hoseGap: Infinity, hoseAt: '',
-  scale: 0, scaleAt: '', poses: 0, skipped: 0, prev: null, end: null });
+  scale: 0, scaleAt: '', poses: 0, skipped: 0, partTravel: new Map(), prev: null, end: null });
 const fail = (rec, msg) => { if (rec.fails.length < 12) rec.fails.push(msg); else rec.more++; };
 const len0 = new Map();
 const isOld = (fn) => fn === oldShape;
@@ -320,6 +320,10 @@ function measure(rec, fn, rig, label) {
     rec.rodRange.set(c.name, [Math.min(rg[0], stroke), Math.max(rg[1], stroke)]);
     // rest rule: the part it drives (two points on it) still within REST_PART, the rod within REST_ROD
     const drv = byName.get(c.end), ref = [end.a.clone(), bound(drv.prims[0]).c.clone()];
+    // how far the driven part moves against the foot pin: the range of its two points' distances from it
+    { const fp = foot.a.clone().lerp(foot.b, 0.5), rg2 = rec.partTravel.get(c.name) || [[Infinity, -Infinity], [Infinity, -Infinity]];
+      ref.forEach((q, i) => { const d = q.distanceTo(fp); rg2[i] = [Math.min(rg2[i][0], d), Math.max(rg2[i][1], d)]; });
+      rec.partTravel.set(c.name, rg2); }
     const p = rec.prev && rec.prev.get(c.name);
     if (p) {
       const partMove = Math.max(ref[0].distanceTo(p.ref[0]), ref[1].distanceTo(p.ref[1]));
@@ -396,10 +400,11 @@ const lines = [];
 let failed = 0, n = 0;
 const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
 const r4 = (a) => fmt(a, 4);
-const stepsMain = new Map(), travelMain = new Map();
+const stepsMain = new Map(), travelMain = new Map(), partMain = new Map();
 for (const rec of recs) {
   if (rec.main) for (const [k, v] of rec.steps) stepsMain.set(k, (stepsMain.get(k) || 0) + v);
   if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
+  if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
   const probs = [...rec.fails];
   if (rec.more) probs.push(`and ${rec.more} more`);
   if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
@@ -420,8 +425,11 @@ if (!ONLY || ONLY === 'Drilling' || ONLY === 'Trip' || ONLY === 'Build') {
   row(!never.length, `B1-04 every named roughneck step ran in inputs.runs: ${[...stepsMain].map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}${never.length ? `; never ran: ${never.join(', ')}` : ''}`);
 }
 const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
-const still = cylNames.filter((c) => !((travelMain.get(c) || 0) >= ROD_MOVE));
-row(cylNames.length > 0 && (ONLY ? true : !still.length), `B1-05 each roughneck rod moves at least ${ROD_MOVE} m in inputs.runs: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}`).join(', ') || 'no cylinders'} m${still.length && !ONLY ? `; never moved enough: ${still.join(', ')}` : ''}`);
+// with --only, the rule applies to each rod whose driven part travelled at least ROD_MOVE in the
+// selected built-in runs (that run should move the rod); a full run applies it to every rod
+const due = (c) => !ONLY || (partMain.get(c) || 0) >= ROD_MOVE;
+const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
+row(cylNames.length > 0 && !still.length && (!ONLY || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each roughneck rod moves at least ${ROD_MOVE} m in inputs.runs${ONLY ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${ONLY ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}`);
 if (oldRec) {
   const why = [...new Set(oldRec.fails.map((f) => f.split(' at ')[0]))].slice(0, 6);
   const oldFails = oldRec.fails.length > 0 || oldRec.missing.size > 0;

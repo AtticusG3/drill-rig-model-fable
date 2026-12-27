@@ -95,7 +95,7 @@ const newRec = (name, main) => ({ name, main, ticks: 0, fails: [], more: 0, miss
   lenDev: 0, rodLeft: Infinity, rodLeftAt: '', pinMiss: 0, pinAt: '', rodRange: new Map(), restWorst: 0,
   ride: new Map(), rideWorst: 0, rideAt: '', fitMiss: 0, fitAt: '', hoseGap: Infinity, hoseAt: '',
   pipe: { doors: Infinity, tilt: Infinity }, pipeAt: { doors: '', tilt: '' }, slips: Infinity, slipsAt: '', link: Infinity, linkAt: '',
-  movedTicks: new Map(), prev: null, end: null });
+  movedTicks: new Map(), partTravel: new Map(), prev: null, end: null });
 const fail = (rec, msg) => { if (rec.fails.length < 12) rec.fails.push(msg); else rec.more++; };
 const len0 = new Map();
 const pinOf = (part) => (part ? part.prims.find((q) => q.joint === 'pin') : null);
@@ -154,6 +154,10 @@ function measure(rec, rig, label) {
     const rg = rec.rodRange.get(c.name) || [Infinity, -Infinity];
     rec.rodRange.set(c.name, [Math.min(rg[0], stroke), Math.max(rg[1], stroke)]);
     const pts = drivenPoints(drv), p = rec.prev && rec.prev.get(c.name);
+    // how far the driven part moves against the foot pin: the range of its two points' distances from it
+    { const fp = mid(foot), rg2 = rec.partTravel.get(c.name) || [[Infinity, -Infinity], [Infinity, -Infinity]];
+      pts.forEach((q, i) => { const d = q.distanceTo(fp); rg2[i] = [Math.min(rg2[i][0], d), Math.max(rg2[i][1], d)]; });
+      rec.partTravel.set(c.name, rg2); }
     if (p) {
       const partMove = Math.max(pts[0].distanceTo(p.pts[0]), pts[1].distanceTo(p.pts[1]));
       const rodMove = Math.max(r.a.distanceTo(p.a), r.b.distanceTo(p.b));
@@ -218,9 +222,10 @@ const lines = [];
 let failed = 0, n = 0;
 const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
 const r4 = (a) => fmt(a, 4);
-const travelMain = new Map();
+const travelMain = new Map(), partMain = new Map();
 for (const rec of recs) {
   if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
+  if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
   const probs = [...rec.fails];
   if (rec.more) probs.push(`and ${rec.more} more`);
   if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
@@ -235,9 +240,12 @@ for (const rec of recs) {
     ...probs]);
 }
 const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
-const still = cylNames.filter((c) => !((travelMain.get(c) || 0) >= ROD_MOVE));
+// with --only, the rule applies to each rod whose driven part travelled at least ROD_MOVE in the
+// selected built-in runs (that run should move the rod); a full run applies it to every rod
+const due = (c) => !ONLY || (partMain.get(c) || 0) >= ROD_MOVE;   // part travel: against the cylinder's foot pin
+const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
 const needTools = Object.keys(HYDRAULICS_REQUIRED).filter((t) => !cylNames.some((c) => c.startsWith(t === 'doors' ? 'door' : 'tilt')));
-row(cylNames.length > 0 && !needTools.length && (ONLY ? true : !still.length), `B1-05 each door and link tilt rod moves at least ${ROD_MOVE} m in inputs.runs: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}`).join(', ') || 'no cylinders'} m${still.length && !ONLY ? `; never moved enough: ${still.join(', ')}` : ''}${needTools.length ? `; no cylinder for ${needTools.join(', ')}` : ''}`);
+row(cylNames.length > 0 && !needTools.length && !still.length && (!ONLY || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each door and link tilt rod moves at least ${ROD_MOVE} m in inputs.runs${ONLY ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${ONLY ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}${needTools.length ? `; no cylinder for ${needTools.join(', ')}` : ''}`);
 if (!ONLY) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
 console.log(lines.join('\n'));
 console.log(`\n${n - failed}/${n} Stage 7 B1 door and link tilt hydraulics checks passed`);
