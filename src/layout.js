@@ -54,6 +54,21 @@ export const LAYOUT = Object.freeze({
   linkTiltTurnShare: 0.25,           // share of a step in which the links come back to vertical when the handler must turn first, assumption
   midStandTiltShare: 0.6,            // share of setSlipsMidStand in which the links come back to vertical, assumption
   midStandLatchShare: 0.4,           // share at the end of setSlipsMidStand in which the elevator closes, assumption
+  // Elevator shape (src/sim/elevatorShape.js), local frame: origin at the seat point, +y up the bore,
+  // body on -z, doors open to +z. Ring and swing follow the stage 7 elevator study and main's gate.
+  elevatorRingRadius: 0.2,           // m, centre line of the body and door ring, assumption (orchestrator's study envelope)
+  elevatorRingTube: 0.06,            // m, tube radius of the ring, assumption (study envelope; keeps the ring 0.06 m under the seat point)
+  elevatorDoorSwing: 1.9,            // rad each door swings open about its hinge, from main's elevator gate
+  elevatorBoreClosed: 0.150,         // m, closed bore on the gripping faces, assumption: over the 0.127 m pipe body, under the 0.168 m tool joint
+  elevatorShoulderDeg: 18,           // deg, shoulder taper of the bore, from published 18 degree drill pipe elevator catalogues
+  elevatorFaceBottom: -0.03,         // m, gripping faces start this far below the seat point, assumption
+  elevatorFaceTop: 0.015,            // m, gripping faces stop this far above the seat point, under the tool joint, assumption
+  elevatorFaceBack: 0.16,            // m, radius where the faces sit in the ring, assumption
+  elevatorFaceOpenBore: 0.30,        // m, bore the body-side faces retract to as the elevator opens, assumption (inside the ring tube)
+  elevatorFaceRetractShare: 0.05,    // the body faces are fully back once the elevator is this far open, assumption: in trip in the seat slides down over the box tool joint while the elevator opens, so they must clear it within the first 5% of opening
+  elevatorEarX: 0.33,                // m, link ear centres either side of the bore, assumption (main's links attach at 0.42 m)
+  elevatorEarHalf: [0.07, 0.07, 0.06], // m, half sizes of each link ear, assumption
+  elevatorLatchHalf: [0.05, 0.03, 0.03], // m, half sizes of the latch on the right door tip, assumption
 
   // Tubulars
   pipeOD: 0.127,

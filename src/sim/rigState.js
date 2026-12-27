@@ -295,6 +295,8 @@ const _gA = new THREE.Vector3();
 const _gU = new THREE.Vector3();
 const _gW = new THREE.Vector3();
 const _gX = new THREE.Vector3();
+const _gS = new THREE.Vector3();
+const _gD = new THREE.Vector3();
 
 /** Distance from point p to the axis segment of a pipe from `top` along `axis` for `len`. */
 function axisDistance(p, top, axis, len) {
@@ -323,8 +325,9 @@ export function elevatorGoalUp(s, out = new THREE.Vector3()) {
     if (d < bd) { bd = d; best = t.axis; }
   }
   if (s.stringTopY > L.rotaryTopY) {
-    const d = axisDistance(E, _gX.set(0, s.stringTopY, 0), _gW.set(0, -1, 0), s.stringTopY - L.rotaryTopY);
-    if (d < bd) { bd = d; best = _gW; }
+    // own temporaries: `out` may be one of the shared vectors (tickHandler passes _gW)
+    const d = axisDistance(E, _gS.set(0, s.stringTopY, 0), _gD.set(0, -1, 0), s.stringTopY - L.rotaryTopY);
+    if (d < bd) { bd = d; best = _gD; }
   }
   if (!best) return out;
   const w = smooth(clamp01((L.elevatorAlignFar - bd) / (L.elevatorAlignFar - L.elevatorAlignNear)));
