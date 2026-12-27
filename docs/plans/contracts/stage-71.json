@@ -6,19 +6,20 @@
   "scope": [
     "Builds B1 of docs/plans/0002-stage-7b.md. Stage number 71 is used because the gate script takes whole numbers.",
     "Main means the application code at be17ff7683ad3e8386d5ac36030d24352deb740a.",
-    "Step order, step times, hoist path, link tilt path and rig rules from part A do not change.",
+    "Step order, step times, hoist path and rig rules from part A do not change. The link tilt path changes only as inputs.handlerTurn allows.",
     "Out of scope: surface equipment (B2), crew, new textures, the Live hole depth faults in ticket 10, and training sign-off."
   ],
   "inputs": {
     "runs": "At 30 ticks a second: Drilling from reset through 2 connections; Trip out from reset until the setback is full; Trip in from there until the bit is back on bottom; Trip out from reset stopped after 8 stands are racked, then Build stands until 1 stand is built and racked. Each run must be shown to have reached its end state.",
     "geometry": "Checks measure the shapes that are drawn, from the built scene or from one pure function shared with the view. They do not keep their own copy of a shape.",
     "pipe": "Handled pipe is the stand, single, build and the string above the rotary table. Body 0.127 m, tool joint 0.168 m outside diameter; box 0.42 m and pin 0.30 m long, as drawn by makeTubular.",
-    "elevatorStudy": "Orchestrator's study, not a required design: a body on the drawworks side with two doors opening to the V-door, ring radius 0.2 m, tube 0.06 m, lining up with the nearest handled pipe at no more than 90 degrees a second, kept more than 0.010 m from pipe in all the runs. On main the overlap is up to 0.157 m and the elevator turns up to 48.9 degrees in one tick.",
+    "elevatorStudy": "Orchestrator's study, not a required design: a body on the drawworks side with two doors opening to the V-door, ring radius 0.2 m, tube 0.06 m, lining up with the nearest handled pipe at no more than 90 degrees a second, kept more than 0.010 m from pipe in all the runs. On main the overlap is up to 0.157 m and the elevator turns up to 48.9 degrees in one tick. That study left out the string at the well. With the doors to the V-door, the string overlaps the elevator body by up to 0.141 m as the links tilt to drill-down.",
     "slipTaper": "4 inches per foot on the diameter, about 9.5 degrees a side, from published handling tool catalogues.",
     "roughneckParts": "Published descriptions list a base on a track or pedestal, a frame, an extending arm, a lower backup wrench, an upper torque wrench turned by cylinders, and a spinner with powered rollers.",
     "extra": "Live drilling and tripping from the RigFeed simulator with seed 7; Idle manual hoist 9.35 to 39.8 to 20 m from reset; the 12 mode switches in the clearance check. B1-01, B1-02, B1-05 and B1-06 cover these as well as inputs.runs. The Live fault in ticket 10, the elevator drawn away from the string it holds, is not a B1 failure.",
     "slipHeadroom": "Measured on main: the elevator seat comes down to 8.700 m over the slips while they set or pull. Lifting straight up a 9.46 degree taper takes 0.303 m to clear a tool joint by 0.03 m. Segments whose set tops are at or below 8.32 m, recessed in the bowl, therefore clear a 0.06 m elevator tube by about 0.017 m when pulled. Another motion is allowed if it meets B1-03.",
-    "decisions": "The elevator seat, stickup and hoist path stay as in part A. A new state value, roughneckGrip, closes the jaws inside the existing roughneck steps without changing their order or times. The elevator has its own turn limit, so it may lag its links. A tick on which Live hand-back or reset sets the state directly is exempt from the turn and rod-speed limits only."
+    "decisions": "The elevator seat, stickup and hoist path stay as in part A. A new state value, roughneckGrip, closes the jaws inside the existing roughneck steps without changing their order or times. The elevator has its own turn limit, so it may lag its links. A tick on which Live hand-back or reset sets the state directly is exempt from the turn and rod-speed limits only.",
+    "handlerTurn": "Owner-approved change, 2026-12-27: the pipe handler, links and elevator may turn 180 degrees about the well centre while the links hang vertical, so the doors face the way the pipe leaves. Inside an existing step, the links may wait for the doors to open before they tilt. Step order and step times stay the same."
   },
   "criteria": [
     {
