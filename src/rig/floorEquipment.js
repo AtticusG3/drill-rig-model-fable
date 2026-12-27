@@ -43,7 +43,9 @@ export function buildFloorEquipment() {
   for (const z of [-0.35, 0.35]) group.add(box(L.roughneckParkX + 0.9 - (L.roughneckWorkX - 0.6), 0.08, 0.12, MATERIALS.subSteel, (L.roughneckParkX + 0.9 + L.roughneckWorkX - 0.6) / 2, L.floorY + 0.04, z));
   // the machine from the shared shape (src/sim/roughneckShape.js): one mesh per moving group and
   // material, built once and only moved; the hoses rewrite their vertices each frame
-  const RN_MAT = { yellow: MATERIALS.topDriveYellow, dark: MATERIALS.topDriveDark, steel: MATERIALS.drillCollar, roller: MATERIALS.rotaryHose, mark: MATERIALS.safetyRed };
+  // grey (jaws, spinner, barrels, bearing, valve) is lighter than the old near-black so their shapes and
+  // the bright dies read against each other in the shade under the head
+  const RN_MAT = { yellow: MATERIALS.topDriveYellow, grey: MATERIALS.subSteelLight, steel: MATERIALS.drillCollar, roller: MATERIALS.rotaryHose, mark: MATERIALS.safetyRed };
   const rn0 = roughneckShape({ roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 });
   const rnBuilt = buildGroupMeshes(rn0, roughneck, { prefix: 'Roughneck', matFor: (part, pr) => RN_MAT[pr.mat || part.mat], skip: (part) => part.kind === 'hose' });
   // all three hoses in one chain (one draw call), each hose a run of its rods

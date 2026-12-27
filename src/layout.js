@@ -203,14 +203,27 @@ export const LAYOUT = Object.freeze({
   roughneckUpperY: [9.21, 9.41],  // torque wrench jaws, on the pin of the joint above (9.15 to 9.45 m), assumption
   roughneckSpinY: [9.56, 9.80],   // spinner rollers, on the pipe body above the joint, assumption
   roughneckRollerR: 0.05,         // spinner roller radius, assumption
+  roughneckMarkProud: 0.001,      // red stripes on the rollers stand this far proud of the roller surface, so they never depth-fight it, assumption (under the 0.002 m overlap limit)
   roughneckRollerX: 0.054,        // each roller ahead of or behind the pipe centre along the boom, assumption
   roughneckBase: { at: [0.05, 8.25], half: [0.5, 0.17, 0.42] },      // base on the floor track, assumption
-  roughneckPost: { at: [0.25, 8.72], half: [0.16, 0.32, 0.2] },      // slewing post on the base, assumption
-  roughneckBearingR: 0.15,        // slew bearing between the post top and the boom, assumption
+  roughneckPost: { at: [0.25, 8.69], half: [0.16, 0.27, 0.2] },      // slewing post on the base, assumption (top lowered to 8.96 m to make room for the slew bearing)
+  // slew bearing between the post top and the boom: outer race radius and height range, inner race
+  // radius and height range, bolt circle radius and bolt count, assumption (sized to read as a
+  // slewing ring at least as wide as the post)
+  roughneckBearing: { lowerR: 0.25, lower: [8.96, 9.0], upperR: 0.225, upper: [9.006, 9.05], coreR: 0.19, boltR: 0.236, bolts: 12 },
+  roughneckValve: { x: 0.30, drop: 0.16, half: [0.07, 0.08, 0.04], plate: [0.1, 0.11, 0.006] }, // valve block on a mounting plate on the post side: x, centre below the post top, half sizes, assumption
   roughneckBoomOuter: { at: [-0.45, 9.16], half: [0.85, 0.11, 0.13] }, // outer boom on the post, assumption
-  roughneckBoomInner: { at: [1.12, 9.16], half: [0.72, 0.075, 0.09] }, // inner boom in the head frame, slides in the outer one, assumption
+  roughneckBoomInner: { at: [1.17, 9.16], half: [0.67, 0.075, 0.09] }, // inner boom in the head frame, slides in the outer one, assumption (starts on the head flange at 0.50 m)
   roughneckBoomCyl: { foot: 0.3, mouth: -0.75, head: 0.62, y: 9.36, barrelR: 0.05, rodR: 0.026, rodLen: 1.70 }, // boom cylinder: barrel foot and mouth (carriage x), rod end pin (head x), height, sizes, assumption
-  roughneckHead: { at: [0.42, 9.32], half: [0.05, 0.52, 0.645] },     // head back plate that carries both wrenches and the spinner, assumption
+  // head frame that carries both wrenches and the spinner: a fabricated frame, not a solid plate. Front
+  // and back faces (head x), height range, outer stiles (z range), inner posts (z centre and half
+  // width), girts (centre heights and half height), flange half thickness, assumption
+  roughneckHeadFrame: { x: [0.37, 0.47], y: [8.80, 9.84], stileZ: [0.525, 0.645], postZ: 0.30, postHalf: 0.02, girtY: [8.835, 9.145, 9.48, 9.805], girtHalf: 0.035, flange: 0.0075 },
+  // spinner slide: two round guide rails across the head frame front, and a carrier on each spinner
+  // arm riding them through the whole jaw travel. Rail x, rail heights, radius, half span; carrier x
+  // range and half width, assumption
+  roughneckSpinSlide: { x: 0.35, y: [9.6, 9.76], r: 0.016, half: 0.55, carrierX: [0.30, 0.37], carrierHalf: 0.06 },
+  roughneckBoomFlange: { x: [0.47, 0.50], half: [0.15, 0.16] },     // flange plate where the inner boom meets the head frame, half height and width, assumption
   roughneckWrenchSide: { x: 0.14, half: 0.26, z: 0.625, t: 0.02 },   // wrench frame side plates: centre x, half length, z, half thickness, assumption
   roughneckJawCyl: { foot: 0.60, mouth: 0.36, barrelR: 0.045, rodR: 0.022, rodLen: 0.255, pin: 0.085 }, // jaw cylinders: barrel foot and mouth z, sizes, rod end pin beyond the die face, assumption
   roughneckDie: 0.012,            // die thickness in each jaw, assumption
