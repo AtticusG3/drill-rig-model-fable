@@ -281,8 +281,8 @@ function b1Predictions(L) {
   const s0 = { q: L.qReset, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: Math.PI, slips: 0, roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 };
   const hose = (p) => p.kind === 'hose';
   // slips: the view's SLIPS_MAT by kind (src/rig/floorEquipment.js), copied here as material names
-  // only: segment and arm dark, die and rod bright steel, an arm's hose fitting bright steel
-  const SLIPS_MAT = { segment: 'dark', arm: 'dark', die: 'steel', rod: 'steel', handle: 'yellow', barrel: 'tdYellow', bowl: 'sub', mount: 'sub' };
+  // only: segment yellow, arm dark, die, rod and handle bright steel, an arm's hose fitting bright steel
+  const SLIPS_MAT = { segment: 'tdYellow', arm: 'dark', die: 'steel', rod: 'steel', handle: 'steel', barrel: 'subLight', bowl: 'sub', mount: 'sub' };
   const slips = groupMaterialCount(slipsShape(s0), (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? 'steel' : SLIPS_MAT[part.kind] || 'dark'), hose);
   const roughneck = groupMaterialCount(roughneckShape(s0), (part, pr) => pr.mat || part.mat, hose) + 1;   // + the hose chain
   // hydraulics: the view's HYD_MAT by kind (src/rig/topDrive.js): mount and bracket share safety yellow
