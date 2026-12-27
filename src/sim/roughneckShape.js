@@ -16,7 +16,8 @@ import { LAYOUT as L } from '../layout.js';
  * Groups (parts in one group move as one): carriage, head, left and right (both wrench jaws and the
  * spinner arm of that side, which open and close together), one group per spinner roller mark (it
  * turns with s.roughneckSpin), and the hoses. Prims marked joint 'pin' are centred on a cylinder pin and
- * prims marked joint 'fitting' on a hose end; the checks read both from the drawn primitives.
+ * prims marked joint 'fitting' on a hose end; the checks read both from the drawn primitives. Each
+ * cylinder and hose names the tool it serves: 'arm' (the boom) or 'jaws'.
  */
 const MZ = L.mousehole[2];
 export const RN = {
@@ -145,7 +146,7 @@ export function roughneckShape(s) {
   }
   add('headFrame', 'frame', 'head', 'yellow', [...frame,
     fit(hoseTop), ...[RN.lowerY, RN.upperY].map(([y0, y1]) => fit(H(front - 0.02, (y0 + y1) / 2, hf.postZ)))]);
-  cylinders.push({ name: 'boom', barrel: 'boomBarrel', rod: 'boomRod', foot: 'boomFoot', end: 'boomHead' });
+  cylinders.push({ name: 'boom', tool: 'arm', barrel: 'boomBarrel', rod: 'boomRod', foot: 'boomFoot', end: 'boomHead' });
 
   /* ---- wrenches: each jaw with a bright die, pushed by a cylinder across the wrench frame ---- */
   const dieT = L.roughneckDie, carT = L.roughneckJawCarrier, arc = L.roughneckJawArc;
@@ -169,7 +170,7 @@ export function roughneckShape(s) {
         ...(q > 0 ? [fit(H(0.095, y, q * (blockZ + blockHalf + out)))] : [])]);
       add(`${id}Die`, 'die', side, 'steel', [ring(c.clone(), arc - 0.1, [[r, y0 + 0.015], [r + dieT + 0.001, y0 + 0.015], [r + dieT + 0.001, y1 - 0.015], [r, y1 - 0.015]])]);
       add(`${id}Rod`, 'rod', side, 'steel', [rod(H(0, y, q * (pz + jc.rodLen)), pin.clone(), jc.rodR)]);
-      cylinders.push({ name: id, barrel: `${id}Barrel`, rod: `${id}Rod`, foot: `${id}Foot`, end: `${id}Jaw` });
+      cylinders.push({ name: id, tool: 'jaws', barrel: `${id}Barrel`, rod: `${id}Rod`, foot: `${id}Foot`, end: `${id}Jaw` });
     }
   }
 
@@ -193,23 +194,23 @@ export function roughneckShape(s) {
       const stripes = [0, Math.PI].map((a0) => {
         const a = p.spin + a0, rad = e.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a));
         const tan = V().crossVectors(Y, rad);
-        return { type: 'box', centre: H(x, (s0 + s1) / 2, z).addScaledVector(rad, RN.roller + L.roughneckMarkProud - 0.006), axes: [rad, Y.clone(), tan], half: [0.006, (s1 - s0) / 2 - 0.004, 0.008] };
+        return { type: 'box', centre: H(x, (s0 + s1) / 2, z).addScaledVector(rad, RN.roller + L.roughneckMarkProud - 0.006), axes: [rad, Y.clone(), tan], half: [0.006, (s1 - s0) / 2 - 0.004, 0.006] };
       });
       add(`mark${S}${AB}`, 'mark', `mark${S}${AB}`, 'mark', stripes);
     });
   }
 
   /* ---- hoses: along the boom to the head, and from the head to each right hand jaw ---- */
-  const hose = (name, h0, h1, d0, d1, r) => {
+  const hose = (name, tool, h0, h1, d0, d1, r) => {
     const cv = new THREE.CubicBezierCurve3(h0, h0.clone().add(d0), h1.clone().add(d1), h1), qs = cv.getPoints(16);
-    add(name, 'hose', 'hose', 'hose', qs.slice(1).map((b, i) => rod(qs[i], b, r)), { ends: [h0.clone(), h1.clone()] });
+    add(name, 'hose', 'hose', 'hose', qs.slice(1).map((b, i) => rod(qs[i], b, r)), { tool, ends: [h0.clone(), h1.clone()] });
   };
   const [sagWell, sagFar] = L.roughneckBoomHoseSag;
   const sag = lerp(sagWell, sagFar, (p.reach - L.roughneckReach) / (RN.far - L.roughneckReach));
-  hose('boomHose', valveFit, hoseTop, V(0, sag, 0).addScaledVector(w, 0.12), V(0, 0.25, 0).addScaledVector(e, 0.25), 0.018);
+  hose('boomHose', 'arm', valveFit, hoseTop, V(0, sag, 0).addScaledVector(w, 0.12), V(0, 0.25, 0).addScaledVector(e, 0.25), 0.018);
   for (const [n, [y0, y1]] of [['lower', RN.lowerY], ['upper', RN.upperY]]) {
     const y = (y0 + y1) / 2, z1 = RN.joint + dieT + carT - 0.009 + 0.0175 + out;
-    hose(`${n}JawHose`, H(front - 0.02, y, hf.postZ), H(0.095, y, z1), V(0, 0.1, 0).addScaledVector(e, -0.06), V(0, 0.08, 0).addScaledVector(e, 0.1), 0.01);
+    hose(`${n}JawHose`, 'jaws', H(front - 0.02, y, hf.postZ), H(0.095, y, z1), V(0, 0.1, 0).addScaledVector(e, -0.06), V(0, 0.08, 0).addScaledVector(e, 0.1), 0.01);
   }
   return { parts, cylinders, pose: p };
 }

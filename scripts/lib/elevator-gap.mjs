@@ -88,6 +88,7 @@ function primBound(pr) {
   if (pr._bound) return pr._bound;
   let b;
   if (pr.type === 'box') b = { c: pr.centre, r: Math.hypot(...pr.half) };
+  else if (pr.type === 'rod') b = { c: pr.a.clone().lerp(pr.b, 0.5), r: pr.a.distanceTo(pr.b) / 2 + pr.r };
   else if (pr.type === 'arc') b = { c: pr.centre, r: pr.radius + pr.tube };
   else {
     let r = 0;
@@ -110,6 +111,7 @@ function cylGap(p, pc) {
   return dr > 0 ? Math.hypot(dr, dt) : dt;
 }
 function primGap(pr, pc) {
+  if (pr.type === 'rod') return rodGap(pr, pc);
   if (pr.type === 'box') return golden((t) => pointBoxDist(_q.copy(pc.a).lerp(pc.b, t), pr), 0, 1) - pc.r;
   if (pr.type === 'arc') {
     const N = 64;
@@ -126,6 +128,14 @@ function primGap(pr, pc) {
   let best = Infinity;
   for (const p of ringPoints(pr)) best = Math.min(best, cylGap(p, pc));
   return best;
+}
+/** Lower bound on the gap from a rod (round bar a..b, radius r) to a flat-ended pipe piece: points on
+ * the rod's axis every 0.002 m or closer, each padded by the rod radius and half the spacing. */
+function rodGap(pr, pc) {
+  const len = pr.a.distanceTo(pr.b), n = Math.max(1, Math.ceil(len / 0.002));
+  let best = Infinity;
+  for (let i = 0; i <= n; i++) best = Math.min(best, cylGap(_q.copy(pr.a).lerp(pr.b, i / n), pc));
+  return best - pr.r - len / n / 2;
 }
 /** Smallest gap (negative is overlap) from a shape part to the pipe pieces. */
 export function partPipeGap(part, pieces) {
@@ -150,7 +160,10 @@ const COVER_STEP = 0.015;   // m, largest spacing of cover points on a primitive
 export function primCover(pr, step = COVER_STEP) {
   if (pr._cover) return pr._cover;
   const out = [];
-  if (pr.type === 'arc') {
+  if (pr.type === 'rod') {
+    // a round bar is its own capsule, which holds the flat-ended bar
+    out.push({ a: pr.a, b: pr.b, r: pr.r });
+  } else if (pr.type === 'arc') {
     const n = Math.max(4, Math.ceil(((pr.a1 - pr.a0) * pr.radius) / step));
     const sag = pr.radius * (1 - Math.cos((pr.a1 - pr.a0) / n / 2));
     for (let i = 0; i < n; i++) {

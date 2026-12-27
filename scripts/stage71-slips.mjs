@@ -7,13 +7,11 @@
 //
 //   node scripts/stage71-slips.mjs [--only <run name part>] [--no-old]
 import * as THREE from 'three';
-import { makeRig, run, DT, fmt, L, RS } from './lib/stage7-harness.mjs';
+import { makeRig, run, fmt, L, RS } from './lib/stage7-harness.mjs';
 import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { elevatorShape } from '../src/sim/elevatorShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
-import { TelemetryValidator } from '../src/telemetry/validator.js';
-import { LiveDriver } from '../src/telemetry/liveDriver.js';
-import { RigFeed } from './lib/rig-feed.mjs';
+import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, DOWN, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContract, lostRuns } from './lib/stage71-runs.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -21,11 +19,7 @@ const ONLY = argOf('--only');
 const OLD = !args.includes('--no-old');
 
 /* ---------------- sizes and limits, held by the check ---------------- */
-const PIPE_R = 0.127 / 2;       // contract inputs.pipe
-const TJ_R = 0.168 / 2;
-const BOX_LEN = 0.42;
-const PIN_LEN = 0.30;
-const JOINT_LEN = 9.5;
+// pipe sizes (contract inputs.pipe) are held in scripts/lib/stage71-runs.mjs
 const TAPER = Math.atan(2 / 12) * 180 / Math.PI;   // inputs.slipTaper: 4 inches per foot on the diameter
 const SET = 0.999, PULLED = 0.001;
 const TOUCH = 0.005, OVERLAP = 0.002, TJ_CLEAR = 0.03, CLEAR = 0.010, TAPER_TOL = 1;   // B1-03
@@ -34,29 +28,10 @@ const FIT_TOL = 0.01, HOSE_CLEAR = 0.005;   // B1-06
 const ELEV_SEAT_MAX = 10.0;   // m, elevator measured when its seat is below this: the highest slip part (pulled crosshead, about 8.81 m) is then over 1 m below the seat
 const NEAR_WELL = 1.0;        // m, roughneck measured when a part of it is this close to the well centre
 const STEP = 0.008;           // m, surface sample spacing
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const DOWN = V(0, -1, 0);
 const MOVING = new Set(['segment', 'die', 'handle', 'arm', 'rod']);   // slip parts that ride with the segments
 
-/* ---------------- handled pipe as makeTubular draws it ---------------- */
-function pipePieces(name, top, axis, len, cut = false) {
-  const at = (d) => top.clone().addScaledVector(axis, Math.min(len, d));
-  const out = [{ name, a: at(0), b: at(len), r: PIPE_R }];
-  for (let t = 0; t < len - 1e-9; t += JOINT_LEN) {
-    out.push({ name: `${name} tool joint`, a: at(t), b: at(t + BOX_LEN), r: TJ_R });
-    const bot = t + JOINT_LEN;
-    if (bot <= len + 1e-6) out.push({ name: `${name} tool joint`, a: at(bot - PIN_LEN), b: at(bot), r: TJ_R });
-    else if (!cut) out.push({ name: `${name} tool joint`, a: at(Math.max(t, len - PIN_LEN)), b: at(len), r: TJ_R });
-  }
-  return out;
-}
+/* ---------------- handled pipe as makeTubular draws it (scripts/lib/stage71-runs.mjs) ---------------- */
 const _c1 = V(), _c2 = V(), _c0 = V(0, 8.3, 0), _ab = V(), _ap = V(), _q = V();
-function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
-}
 /** Handled pipe near the slips: stand, single, build and the string above the rotary table. */
 function nearPipe(s) {
   const out = [];
@@ -64,20 +39,6 @@ function nearPipe(s) {
   if (s.stringTopY > L.rotaryTopY) out.push(...pipePieces('string', V(0, s.stringTopY, 0), DOWN, s.stringTopY - L.rotaryTopY, true));
   return out.filter((p) => segDist(_c0, p.a, p.b) - p.r < 1.2);
 }
-/** Gap from point p to a flat-ended cylinder piece (negative inside). */
-function cylGap(p, pc) {
-  _ab.subVectors(pc.b, pc.a);
-  const len = _ab.length();
-  _ab.divideScalar(len || 1);
-  _ap.subVectors(p, pc.a);
-  const t = _ap.dot(_ab);
-  const rad = Math.sqrt(Math.max(0, _ap.lengthSq() - t * t));
-  const dr = rad - pc.r;
-  const dt = t < 0 ? -t : t > len ? t - len : 0;
-  if (dt === 0) return dr > 0 ? dr : Math.max(dr, -t, t - len);
-  return dr > 0 ? Math.hypot(dr, dt) : dt;
-}
-
 /* ---------------- surface samples of the shape's primitives ---------------- */
 function prof(pr) { return pr.profile; }
 /** Surface points of a primitive (raw samples: distances can read a few mm high). */
@@ -208,24 +169,6 @@ function boxGap(p, b) { return _bp.copy(p).clamp(b.min, b.max).distanceTo(p); }
 // that hold the whole surface (a = b for a point cover), so a reported gap can only read low, never
 // high. Covers start coarse; a pair within REFINE of its limit is measured again with fine covers.
 const COARSE = 0.015, FINE = 0.003, REFINE = 0.02;
-const _u = V(), _v = V(), _w0 = V();
-/** Distance between segments a0..a1 and b0..b1. Handles zero-length segments (a = b). */
-function segSeg(a0, a1, b0, b1) {
-  _u.subVectors(a1, a0); _v.subVectors(b1, b0); _w0.subVectors(a0, b0);
-  const A = _u.dot(_u), B = _u.dot(_v), C = _v.dot(_v), Dd = _u.dot(_w0), E = _v.dot(_w0);
-  let s, t;
-  if (A < 1e-18 && C < 1e-18) { s = 0; t = 0; }
-  else if (A < 1e-18) { s = 0; t = Math.min(1, Math.max(0, E / C)); }
-  else if (C < 1e-18) { t = 0; s = Math.min(1, Math.max(0, -Dd / A)); }
-  else {
-    const den = A * C - B * B;
-    s = den > 1e-18 ? Math.min(1, Math.max(0, (B * E - C * Dd) / den)) : 0;
-    t = (B * s + E) / C;
-    if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -Dd / A)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (B - Dd) / A)); }
-  }
-  const dx = _w0.x + s * _u.x - t * _v.x, dy = _w0.y + s * _u.y - t * _v.y, dz = _w0.z + s * _u.z - t * _v.z;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
 const capGap = (c, d) => segSeg(c.a, c.b, d.a, d.b) - c.r - d.r;
 /** Cover of a primitive at a sample step, cached per step. Rods are their own capsule (holds the flat-ended rod). */
 function cover(pr, step) {
@@ -274,12 +217,6 @@ function primBoxGap(pr, box) {
     best = Math.min(best, d - c.r);
   }
   return best;
-}
-const GRt = (Math.sqrt(5) - 1) / 2;
-function golden(f, lo, hi, it = 40) {
-  let a = lo, b = hi, c = b - GRt * (b - a), d = a + GRt * (b - a), fc = f(c), fd = f(d);
-  for (let i = 0; i < it; i++) { if (fc < fd) { b = d; d = c; fd = fc; c = b - GRt * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GRt * (b - a); fd = f(d); } }
-  return Math.min(fc, fd, f(lo), f(hi));
 }
 /** Least horizontal distance from the well centre line to a primitive's surface (exact for rods and boxes, 0.0001 m for rings). */
 function radialOf(pr) {
@@ -354,7 +291,6 @@ const len0 = new Map();
 // fields: seat 0.00005 m x sqrt 3, bore 0.000005 rad x 1 m, yaw 0.00005 rad x 0.5 m, door
 // 0.00005 x 1.9 rad x 0.5 m, slips 0.000005 x 0.39 m, roughneck 0.00005 x 3 m.
 const KEY_ERR = 0.00005 * Math.sqrt(3) + 0.000005 + 0.000025 + 0.0000475 + 0.000002 + 0.00015;
-const k6 = (n) => n.toFixed(6), k5 = (n) => n.toFixed(5), k4 = (n) => n.toFixed(4);
 function yRange(pr) {
   if (pr._yr) return pr._yr;
   let lo, hi;
@@ -567,95 +503,18 @@ function measure(rec, fn, s, label) {
   rec.qMin = Math.min(rec.qMin, s.q);
 }
 
-/* ---------------- runs (as scripts/stage71-elevator.mjs) ---------------- */
-const recs = [];
+/* ---------------- runs (contract inputs.runs and inputs.extra, scripts/lib/stage71-runs.mjs) ---------------- */
 const want = (name) => !ONLY || name.includes(ONLY);
-const tick = (rec, fn) => (r, g) => measure(rec, fn, g.state, r.label);
+const recs = runContract({
+  want,
+  newRec,
+  onTick: (rec, rig, label) => measure(rec, slipsShape, rig.state, label),
+  onRestart: (rec) => { rec.prev = null; rec.lastK = undefined; },   // a new rig: no rod movement is measured across the restart
+});
+for (const rec of recs) if (rec.buildRun) rec.noSlipsStep = true;   // the slips stay set while stands are built at the mousehole
 const offBottom = (s) => s.holeDepth - s.bitDepth;
 const endState = (rec, ok, text) => { rec.end = { ok: !!ok, text }; };
-function go(rec, rig, mode, maxTime, stop, fn = slipsShape) { rig.setMode(mode); run(rig, { maxTime, until: (r, g) => stop(g), onTick: tick(rec, fn) }); }
-
-if (want('Drilling')) {
-  const rec = newRec('Drilling from reset through 2 connections', true);
-  const rig = makeRig();
-  go(rec, rig, 'drilling', 900, (g) => g.state.connections >= 2);
-  endState(rec, rig.state.connections >= 2, `connections ${rig.state.connections}`);
-  recs.push(rec);
-}
-if (want('Trip')) {
-  const rig = makeRig();
-  let rec = newRec('Trip out from reset until the setback is full', true);
-  go(rec, rig, 'hoisting', 9000, (g) => !!g.state.halt);
-  endState(rec, /Setback full/.test(rig.state.halt || '') && rig.state.setback.every(Boolean), `halt "${(rig.state.halt || 'none').slice(0, 40)}", setback ${rig.state.setback.filter(Boolean).length}/${rig.state.setback.length}`);
-  recs.push(rec);
-  rec = newRec('Trip in from there until the bit is back on bottom', true);
-  go(rec, rig, 'tripIn', 9000, () => false);
-  endState(rec, !rig.busy && rig.state.connected && offBottom(rig.state) <= 0.6, `busy ${rig.busy}, connected ${rig.state.connected}, off bottom ${fmt(offBottom(rig.state), 2)} m`);
-  recs.push(rec);
-}
-if (want('Build')) {
-  const rig = makeRig();
-  let rec = newRec('Trip out from reset stopped after 8 stands are racked', true);
-  go(rec, rig, 'hoisting', 4000, (g) => g.state.standsRacked >= 8);
-  endState(rec, rig.state.standsRacked >= 8, `racked ${rig.state.standsRacked}`);
-  recs.push(rec);
-  const set0 = rig.state.setback.filter(Boolean).length;
-  rec = newRec('Then Build stands until 1 stand is built and racked', true);
-  go(rec, rig, 'pipe', 2500, (g) => g.state.standsBuilt >= 1 && !g.state.stand && !g.state.build);
-  const s = rig.state;
-  endState(rec, s.standsBuilt >= 1 && !s.stand && !s.build && s.setback.filter(Boolean).length > set0, `built ${s.standsBuilt}, setback ${set0} to ${s.setback.filter(Boolean).length}`);
-  rec.noSlipsStep = true;   // the slips stay set while stands are built at the mousehole
-  recs.push(rec);
-}
-if (want('Idle')) {
-  const rec = newRec('Idle manual hoist 9.35 to 39.8 to 20 m from reset', false);
-  const rig = makeRig();
-  const seen = [];
-  for (const y of [9.35, 39.8, 20]) {
-    rig.setHoistTarget(y);
-    run(rig, { maxTime: 240, stopWhenIdle: false, onTick: tick(rec, slipsShape), until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6 });
-    seen.push(rig.state.q);
-  }
-  endState(rec, Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35, `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m`);
-  recs.push(rec);
-}
-if (want('switch')) {
-  const rec = newRec('The 12 mode switches out of Drilling in the clearance check', false);
-  let ok = 0;
-  for (const next of ['hoisting', 'pipe']) for (const at of [20, 45, 75, 120, 160, 210]) {
-    const rig = makeRig();
-    rig.setMode('drilling');
-    run(rig, { maxTime: at, stopWhenIdle: false, onTick: tick(rec, slipsShape) });
-    rig.setMode(next);
-    const c0 = rig.state.standsRacked + rig.state.standsBuilt;
-    run(rig, { maxTime: 1200, onTick: tick(rec, slipsShape), until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2 });
-    if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) ok++;
-    rec.prev = null; rec.lastK = undefined;   // a new rig: no rod movement is measured across the restart
-  }
-  endState(rec, ok === 12, `${ok}/12 switches handled 2 stands or were refused`);
-  recs.push(rec);
-}
-if (want('Live')) {
-  for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['trip', (f) => f.state.standsRacked >= 4]]) {
-    const rec = newRec(`Live ${program} from the RigFeed simulator, seed 7`, false);
-    const feed = new RigFeed({ program, seed: 7 });
-    const v = new TelemetryValidator();
-    const rig = makeRig();
-    rig.live = new LiveDriver(v);
-    rig.setMode('live');
-    let now = 0, next = 0, n = 0;
-    const t = tick(rec, slipsShape);
-    for (; n < 1500 * 30; n++) {
-      feed.step(DT); now += DT * 1000;
-      if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
-      rig.update(DT, now);
-      t({ label: rig.state.label }, rig);
-      if (stop(feed)) break;
-    }
-    endState(rec, stop(feed), `${n} ticks, feed connections ${feed.state.connections}, racked ${feed.state.standsRacked}`);
-    recs.push(rec);
-  }
-}
+function go(rec, rig, mode, maxTime, stop, fn = slipsShape) { rig.setMode(mode); run(rig, { maxTime, until: (r, g) => stop(g), onTick: (r, g) => measure(rec, fn, g.state, r.label) }); }
 // the old box slips over the drilling run, measured by the same code
 let oldRec = null;
 if (OLD && want('Drilling')) {
@@ -712,8 +571,7 @@ if (oldRec) {
   row(oldFails, `old box slips (reference) fail the same measurements: set die to pipe body ${fmt(oldRec.set.die[0], 4)} m, pulled tool joint ${fmt(oldRec.tj, 4)} m, elevator ${fmt(oldRec.elev, 4)} m, pipe overlap ${fmt(oldRec.pipeOver, 4)} m, missing ${[...oldRec.missing].join(', ') || 'nothing'}`, uniq);
 }
 // every run named in the contract must have been measured
-const wantRuns = ['Drilling', 'Trip out from reset until', 'Trip in', 'stopped after 8', 'Build stands', 'Idle', 'switches', 'Live drilling', 'Live trip'];
-if (!ONLY) { const lost = wantRuns.filter((w) => !recs.some((r) => r.name.includes(w))); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
+if (!ONLY) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
 // report only, not a B1-03 rule: slips and hose against the drawn top drive at its lowest
 {
   const { buildMast } = await import('../src/rig/mast.js');

@@ -5,6 +5,11 @@
 // draws (noted inline). The links and elevator come from the shared shape src/sim/elevatorShape.js,
 // and handled pipe is also measured against the drawn elevator (stage 7 part B1, 0.010 m). The only
 // exemptions are contract inputs.clearance and, for that pair, the closed gripping faces (B1-01).
+// The iron roughneck comes from the shared shape src/sim/roughneckShape.js (stage 7 part B1), the one
+// the view draws, measured part by part: its parts that close round the pipe (jaws, dies, spinner
+// arms, rollers and their stripes) are exempt from handled pipe only while the jaws are closing,
+// closed or opening (s.roughneckGrip > 0). Every other roughneck part keeps LIMIT against handled
+// pipe on every tick, and every roughneck part keeps LIMIT against the links, elevator and top drive.
 //   node scripts/stage7-clearance.mjs [--json out.json]
 import fs from 'node:fs';
 import * as THREE from 'three';
@@ -15,6 +20,7 @@ import { RigFeed } from './lib/rig-feed.mjs';
 import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings, topDriveInletMount } from '../src/structure.js';
 import { hoseSag } from '../src/hoseSag.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.js';
+import { roughneckShape } from '../src/sim/roughneckShape.js';
 import { handledPipe, partPipeGap, primCover, primBound } from './lib/elevator-gap.mjs';
 
 const LIMIT = 0.03;
@@ -107,7 +113,54 @@ function primDist(pr, O) {
 }
 const box = (min, max) => ({ t: 'box', min, max });
 const tube = (x, z, r0, r1, y0, y1) => ({ t: 'tube', x, z, r0, r1, y0, y1, min: [x - r1, y0, z - r1], max: [x + r1, y1, z + r1] });
+const GROUP_FAR = 0.25;   // m, a group whose bounding sphere is farther than this reports the sphere's gap (a lower bound)
+const _p2 = V(0, 0, 0), _p3 = V(0, 0, 0);
+/** Gap from a capsule to an oriented box: least over the segment of the point to box distance (convex along it), less the radius. */
+function segObb(A, pr) {
+  const pb = (p) => {
+    _p2.subVectors(p, pr.centre);
+    let s2 = 0;
+    for (let i = 0; i < 3; i++) { const e = Math.max(0, Math.abs(_p2.dot(pr.axes[i])) - pr.half[i]); s2 += e * e; }
+    return Math.sqrt(s2);
+  };
+  // golden section on the convex point to box distance along the segment (40 steps: 0.618^40 of its length)
+  const G = 0.6180339887;
+  let lo = 0, hi = 1, c = hi - G * (hi - lo), d = lo + G * (hi - lo);
+  let fc = pb(_p3.lerpVectors(A.a, A.b, c)), fd = pb(_p3.lerpVectors(A.a, A.b, d));
+  for (let it = 0; it < 40; it++) {
+    if (fc < fd) { hi = d; d = c; fd = fc; c = hi - G * (hi - lo); fc = pb(_p3.lerpVectors(A.a, A.b, c)); }
+    else { lo = c; c = d; fc = fd; d = lo + G * (hi - lo); fd = pb(_p3.lerpVectors(A.a, A.b, d)); }
+  }
+  return Math.min(fc, fd, pb(A.a), pb(A.b)) - A.r;
+}
+/** Bounding sphere of a roughneck primitive (cached on it). */
+const rnBound = (pr) => pr._rb || (pr._rb = primBound(pr));
+/** Gap from a capsule to a roughneck primitive: its bounding sphere's gap when that is past GROUP_FAR, else exact. */
+function segRn(A, pr) {
+  const b = rnBound(pr);
+  const far = segSeg(A.a, A.b, b.c, b.c) - A.r - b.r;
+  if (far > GROUP_FAR) return far;
+  return pr.type === 'box' ? segObb(A, pr) : segSeg(A.a, A.b, pr.a, pr.b) - A.r - pr.r;
+}
 function dist(A, B) {
+  if (B.t === 'group' || A.t === 'group') {
+    const [G, O] = B.t === 'group' ? [B, A] : [A, B];
+    const far = dist(seg(G.c, G.c, G.r), O);
+    if (far > GROUP_FAR) return far;
+    let best = Infinity;
+    for (const k of G.kids) best = Math.min(best, dist(O, k));
+    if (Number.isNaN(best)) throw new Error(`non-finite distance to ${G.name || 'roughneck'}`);
+    return best;
+  }
+  // a capsule against a roughneck box or rod: exact, so no cover padding near a limit
+  if (A.t === 'seg' && B.t === 'prim' && (B.pr.type === 'box' || B.pr.type === 'rod')) return segRn(A, B.pr);
+  if (B.t === 'seg' && A.t === 'prim' && (A.pr.type === 'box' || A.pr.type === 'rod')) return segRn(B, A.pr);
+  // an elevator primitive against a roughneck primitive: both bounding spheres first
+  if (A.t === 'prim' && B.t === 'prim') {
+    const ba = primBound(A.pr), bb = rnBound(B.pr);
+    const far = ba.c.distanceTo(bb.c) - ba.r - bb.r;
+    if (far > GROUP_FAR) return far;
+  }
   if (A.t === 'prim') return primDist(A.pr, B);
   if (B.t === 'prim') return primDist(B.pr, A);
   if (A.t === 'seg' && B.t === 'seg') return segSeg(A.a, A.b, B.a, B.b) - A.r - B.r;
@@ -215,17 +268,28 @@ const INLET_MOUNT = topDriveInletMount();
 const INLET_FIT = (() => { const f = hoseInletFittings(); return { steel: [...f.steel, ...INLET_MOUNT.pipe, ...INLET_MOUNT.bracket], cable: f.cable }; })();
 /** Top drive end fittings of the rotary hose at hoist position q (local to the quill datum, so they move with q). */
 const inletFittingSegs = (q) => fitSegs(INLET_FIT, q);
+// the iron roughneck from the shared shape: a two level bound (whole machine, then each part) over
+// its primitives, so far ticks cost one sphere test. Parts that close round the pipe are kept apart.
+const RN_GRIPPING = new Set(['jaw', 'die', 'spinner', 'roller', 'mark']);
+let rnLast = null;
+function sphereOf(items) {
+  const c = items.reduce((a, b) => a.add(b.c), V(0, 0, 0)).divideScalar(items.length);
+  return { c, r: Math.max(...items.map((b) => b.c.distanceTo(c) + b.r)) };
+}
 function roughneckParts(s) {
-  const carX = L.roughneckParkX + (L.roughneckWorkX - L.roughneckParkX) * s.roughneck;
-  const th = swingAngle * (s.roughneckSwing || 0);
-  const reach = L.roughneckReach + (mouseReach - L.roughneckReach) * (s.roughneckSwing || 0);
-  const w = (lx) => V(carX + lx * Math.cos(th), 0, -lx * Math.sin(th));
-  const c0 = w(0.7), c1 = w(-0.45), h = w(-reach + 0.12), a0 = w(0);
-  return [
-    seg(V(c0.x, L.floorY + 0.5, c0.z), V(c1.x, L.floorY + 0.5, c1.z), 0.5),
-    seg(V(a0.x, L.floorY + 1.15, a0.z), V(h.x, L.floorY + 1.15, h.z), 0.2),
-    seg(V(h.x, L.rotaryTopY + 0.25, h.z), V(h.x, L.rotaryTopY + 1.15, h.z), 0.38),
-  ];
+  const key = [s.roughneck, s.roughneckSwing || 0, s.roughneckGrip, s.roughneckSpin].join('|');
+  if (rnLast && rnLast.key === key) return rnLast.v;
+  const shape = roughneckShape(s);
+  const groups = { grip: [], rest: [] };
+  for (const part of shape.parts) {
+    const kids = part.prims.map((pr) => ({ t: 'prim', pr, part: part.name }));
+    const sp = sphereOf(part.prims.map((pr) => primBound(pr)));
+    groups[RN_GRIPPING.has(part.kind) ? 'grip' : 'rest'].push({ t: 'group', c: sp.c, r: sp.r, kids, name: part.name });
+  }
+  const top = (kids) => { const sp = sphereOf(kids); return { t: 'group', c: sp.c, r: sp.r, kids }; };
+  const v = { all: [top([...groups.grip, ...groups.rest])], rest: [top(groups.rest)] };
+  rnLast = { key, v };
+  return v;
 }
 function troughParts(s) {
   const f = troughFrame(s.catwalk);
@@ -294,11 +358,12 @@ function measure(rec, s, label) {
   const inMouse = s.build && s.build.attach === 'mousehole' ? s.build : null;
   const mouseJoint = inMouse ? [seg(V(mhx, mhy + L.mouseholeCollarTop, mhz), inMouse.top.clone(), TJ)] : [];
   const hose = hoseSegs(s.q);
-  const gripping = s.roughneck > 0.001;
+  const jawsOn = s.roughneckGrip > 0;   // jaws closing, closed or opening round the joint
+  const rn = roughneckParts(s);
   const obst = {
     'racked stands': racked, fingerboard: BOARD.fingers, 'racking board': BOARD.board, 'mast legs': MAST.legs, 'mast bracing': MAST.bracing,
     'guide rails': MAST.rails, standpipe: STANDPIPE, 'rotary hose': hose, 'catwalk trough': troughParts(s),
-    'iron roughneck': roughneckParts(s), derrickman: DERRICKMAN, 'mousehole scabbard and collar': [SCABBARD], 'joint in the mousehole': mouseJoint,
+    'iron roughneck': rn.all, derrickman: DERRICKMAN, 'mousehole scabbard and collar': [SCABBARD], 'joint in the mousehole': mouseJoint,
   };
   getElevatorPoint(s, E);
   const elevOverMouse = Math.hypot(E.x - mhx, E.z - mhz) < 0.05;
@@ -331,10 +396,10 @@ function measure(rec, s, label) {
   }
   for (const [mn, parts, pkey] of [...pipes.map((p) => ['handled pipe', [p.part], p.key]), ...Object.entries(movers).map(([k, v]) => [k, v, null])]) {
     for (const on of OBST) {
-      const oparts = obst[on];
+      // the roughneck parts that close round the pipe, against handled pipe, only while the jaws are on it
+      const oparts = mn === 'handled pipe' && on === 'iron roughneck' && jawsOn ? rn.rest : obst[on];
       if (!oparts.length) continue;
       // inputs.clearance exemptions, and only these
-      if (mn === 'handled pipe' && on === 'iron roughneck' && gripping) continue;           // pipe in the roughneck jaws while it grips
       if (mn === 'handled pipe' && on === 'catwalk trough' && pkey === 'single') continue;   // a joint with the catwalk trough and skate
       if (mn === 'top drive' && on === 'guide rails') continue;                              // guide dolly on the rails
       if (mn === 'top drive' && on === 'rotary hose') continue;                              // the hose on its own end fitting

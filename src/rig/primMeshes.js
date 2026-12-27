@@ -35,7 +35,8 @@ export function primMesh(pr) {
     const segs = Math.max(8, Math.ceil((pr.a1 - pr.a0) / (Math.PI / 24)));
     geom = new THREE.TorusGeometry(pr.radius, pr.tube, 12, segs, pr.a1 - pr.a0);
   } else if (pr.type === 'rod') {
-    geom = new THREE.CylinderGeometry(pr.r, pr.r, pr.a.distanceTo(pr.b), ROD_SIDES);
+    // thick bars get more sides so the flats stay within 0.002 m of the true round (r (1 - cos(pi / n)))
+    geom = new THREE.CylinderGeometry(pr.r, pr.r, pr.a.distanceTo(pr.b), pr.r > 0.06 ? 32 : ROD_SIDES);
   } else {
     // lathe about local y: local x is v, local z is u. A ring whose u, v, n turn the other way
     // is swept over the mirrored angles with v reversed, so the basis stays right handed.

@@ -1,7 +1,8 @@
 // Stage 7 part B1 drawn elevator and slips check. Builds the top drive view (src/rig/topDrive.js) with DOM
 // stubs, poses it from real rig states and from set poses, and compares the world bounds of each
 // drawn elevator part with the bounds of the same part of the shared shape (src/sim/elevatorShape.js).
-// The slips (src/rig/floorEquipment.js) are compared with src/sim/slipsShape.js the same way.
+// The slips and the iron roughneck (src/rig/floorEquipment.js) are compared with src/sim/slipsShape.js
+// and src/sim/roughneckShape.js the same way, and no roughneck mesh may change its world scale.
 // It also checks that each link meets the elevator's link ear and the pipe handler's link ear, that
 // the elevator geometry is built once, and that the moving parts are left out of the static merge.
 //
@@ -10,6 +11,7 @@ import * as THREE from 'three';
 import { makeRig, run, fmt, L } from './lib/stage7-harness.mjs';
 import { elevatorShape, linkEnds } from '../src/sim/elevatorShape.js';
 import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
+import { roughneckShape, ROUGHNECK_REQUIRED_KINDS } from '../src/sim/roughneckShape.js';
 import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
 
 const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
@@ -240,6 +242,63 @@ const SLIPS_MESH_MAX = 12;   // job 2b brief: slips, bowl, cylinders and hose in
 crit(sMissing.size === 0 && sWorst <= TOL, `drawn slips parts match the shared slips shape within ${TOL} m in ${slipsStates.length} states: largest bounds difference ${fmt(sWorst, 4)} m (${sWorstAt})`, [...(sMissing.size ? [`parts missing or extra: ${[...sMissing].join(', ')}`] : []), ...sFails]);
 crit(sRebuilt === 0 && sMerged === 0 && floor.slips.parent === floor.group, `slips geometry built once, moved by transforms and left out of the static merge: ${sRebuilt} new geometries, ${sMerged} merged meshes in the slips`);
 crit(sMeshes > 0 && sMeshes <= SLIPS_MESH_MAX, `slips, bowl, cylinders and hose drawn in ${sMeshes} meshes (no more than ${SLIPS_MESH_MAX})`);
+
+/* ---------------- roughneck: drawn parts against the shared roughneck shape ---------------- */
+// Same rule: each drawn part's world bounds within TOL of the shape part's bounds, over set poses
+// (travel, swing, grip and spin) and states from the runs. No roughneck mesh may change its world
+// scale by more than SCALE_TOL (B1-04: parts only move). Only the hoses may rebuild their vertices.
+const SCALE_TOL = 1e-6;
+const RN_MESH_MAX = 20;   // job 4 brief: the roughneck in 20 meshes or fewer
+const rgeoms0 = new Set();
+floor.roughneck.traverse((o) => { if (o.geometry) rgeoms0.add(o.geometry); });
+const rnStates = [];
+for (const sw of [0, 0.3, 0.6, 1]) for (const k of [0, 0.25, 0.5, 0.85, 0.9, 1]) for (const g of [0, 0.5, 1]) rnStates.push({ label: `travel ${k} swing ${sw * k} grip ${g}`, s: { roughneck: k, roughneckSwing: sw * k, roughneckGrip: g, roughneckSpin: 1.3 * k + g } });
+for (const [mode, time] of [['drilling', 200], ['pipe', 400]]) {
+  const rig = makeRig();
+  if (mode === 'pipe') { rig.setMode('hoisting'); run(rig, { maxTime: 4000, until: (r, g) => g.state.standsRacked >= 8 }); }
+  rig.setMode(mode);
+  let t = 0;
+  run(rig, { maxTime: time, stopWhenIdle: false, onTick: (r, g) => { t += 1 / 30; if (g.state.roughneck > 0 && Math.round(t * 30) % 15 === 0) rnStates.push({ label: `${mode} ${fmt(t, 1)} s "${r.label}"`, s: { roughneck: g.state.roughneck, roughneckSwing: g.state.roughneckSwing, roughneckGrip: g.state.roughneckGrip, roughneckSpin: g.state.roughneckSpin } }); } });
+}
+let rWorst = 0, rWorstAt = '', rScale = 0, rScaleAt = '';
+const rFails = [], rMissing = new Set(), rKinds = new Set();
+const rnMeshes = [];
+floor.roughneck.traverse((o) => { if (o.isMesh) rnMeshes.push(o); });
+const _sp = V(), _sq = new THREE.Quaternion(), _ss = V();
+for (const { label, s: rs } of rnStates) {
+  const s = { ...sbase, ...rs };
+  floor.update(s);
+  fscene.updateMatrixWorld(true);
+  const shape = roughneckShape(s);
+  for (const p of shape.parts) rKinds.add(p.kind);
+  const want = shapeBoxes(shape);
+  const rdrawn = floor.roughneckParts();
+  for (const [name, wb] of want) {
+    const pieces = rdrawn.get(name);
+    if (!pieces) { rMissing.add(name); continue; }
+    const d = boxDiff(drawnBox(pieces), wb);
+    if (!Number.isFinite(d)) { rMissing.add(`${name} (non-finite bounds)`); continue; }
+    if (d > rWorst) { rWorst = d; rWorstAt = `${name}, ${label}`; }
+    if (d > TOL && rFails.length < 12) rFails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
+  }
+  for (const name of rdrawn.keys()) if (!want.has(name)) rMissing.add(`${name} (drawn, not in the shape)`);
+  for (const m of rnMeshes) {
+    m.matrixWorld.decompose(_sp, _sq, _ss);
+    const d = Math.max(Math.abs(_ss.x - 1), Math.abs(_ss.y - 1), Math.abs(_ss.z - 1));
+    if (!(d <= rScale)) { rScale = Number.isFinite(d) ? d : Infinity; rScaleAt = `${m.name}, ${label}`; }
+  }
+}
+for (const k of ROUGHNECK_REQUIRED_KINDS) if (!rKinds.has(k)) rMissing.add(`no ${k} in the shape`);
+const rgeoms1 = new Set();
+floor.roughneck.traverse((o) => { if (o.geometry) rgeoms1.add(o.geometry); });
+const rRebuilt = [...rgeoms1].filter((g) => !rgeoms0.has(g)).length;
+let rMerged = 0;
+floor.roughneck.traverse((o) => { if (o.name === 'MergedStatic') rMerged++; });
+crit(rMissing.size === 0 && rWorst <= TOL, `drawn roughneck parts match the shared roughneck shape within ${TOL} m in ${rnStates.length} states: largest bounds difference ${fmt(rWorst, 4)} m (${rWorstAt})`, [...(rMissing.size ? [`parts missing or extra: ${[...rMissing].join(', ')}`] : []), ...rFails]);
+crit(rScale <= SCALE_TOL, `no roughneck mesh changes its world scale by more than ${SCALE_TOL}: largest ${rScale} (${rScaleAt || '-'})`);
+crit(rRebuilt === 0 && rMerged === 0 && floor.roughneck.parent === floor.group, `roughneck geometry built once, moved by transforms and left out of the static merge: ${rRebuilt} new geometries, ${rMerged} merged meshes in the roughneck`);
+crit(rnMeshes.length > 0 && rnMeshes.length <= RN_MESH_MAX, `roughneck drawn in ${rnMeshes.length} meshes (no more than ${RN_MESH_MAX})`);
 console.log(out.join('\n'));
-console.log(`\n${8 - failed}/8 drawn elevator and slips checks passed`);
+const total = out.filter((l) => /^(PASS|FAIL)/.test(l)).length;
+console.log(`\n${total - failed}/${total} drawn elevator, slips and roughneck checks passed`);
 process.exit(failed ? 1 : 0);
