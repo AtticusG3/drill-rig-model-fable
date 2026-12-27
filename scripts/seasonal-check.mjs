@@ -1,0 +1,195 @@
+// Calendar easter egg check. Runs whatever day modules are in src/site/seasonal/days/ against the
+// whole site in Node, with no browser:
+//   calendar   the skill's calendar test passes on the port, and Friday the 13th is left out
+//   ordinary   an ordinary day adds nothing to the scene, and ?egg= / &egg_date= preview works
+//   per day    it starts, shows something, finishes, and leaves the scene as it found it
+//              it stays within 8 extra draw calls, off the drill floor and clear of the truck routes
+//              nothing shows in Live telemetry mode or with site life off, and it comes back after
+//              the rig state is identical, tick by tick, with the egg on and off
+//   extras     scripts/seasonal/<id>.mjs, if there is one, checks what is special to that day
+// It does not render anything: look at a day in a browser before you merge it.
+//   npm run check:eggs            every day
+//   npm run check:eggs -- easter  one day
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as THREE from 'three';
+import { buildRigScene } from './lib/rig-scene.mjs';
+import { Report } from './lib/stage7-harness.mjs';
+import { createSeasonal } from '../src/site/seasonal/controller.js';
+import { SITE_DAYS } from '../src/site/seasonal/catalogue.js';
+import { routeClearance } from '../src/site/vehicles.js';
+import { LAYOUT as L } from '../src/layout.js';
+
+const DT = 1 / 30;
+const MAX_CALLS = 8;
+const ORDINARY = '2026-06-03';
+const root = new URL('../', import.meta.url);
+const daysDir = new URL('src/site/seasonal/days/', root);
+const files = fs.existsSync(daysDir) ? fs.readdirSync(daysDir).filter((f) => f.endsWith('.js')).sort() : [];
+const allDays = await Promise.all(files.map(async (f) => (await import(new URL(f, daysDir))).default));
+const only = process.argv[2];
+const days = only ? allDays.filter((d) => d.id === only) : allDays;
+if (only && !days.length) { console.error(`No day module called ${only}`); process.exit(1); }
+
+const report = new Report('easter egg checks');
+const dateOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const dayAfter = (d) => new Date(d.getTime() + 864e5);
+const eggGroups = (rig) => rig.scene.children.filter((o) => o.name.startsWith('Seasonal:'));
+/** Every object in the scene. With `id`, leaves out another day's egg (31 December follows Christmas). */
+const uuids = (rig, id) => {
+  const out = [];
+  for (const c of rig.scene.children) if (!id || !c.name.startsWith('Seasonal:') || c.name === `Seasonal:${id}`) c.traverse((o) => out.push(o.uuid));
+  return out.join();
+};
+
+/** A site with the eggs wired in and a calendar the check can move. */
+function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true } = {}) {
+  const rig = buildRigScene();
+  rig.dayNight.setTime(hour);
+  const calendar = { date: dateOf(date) };
+  if (eggs) rig.seasonal = createSeasonal({ rig, particles: rig.particles, days: allDays, search, now: () => calendar.date });
+  return { rig, calendar, run(seconds, each) { for (let i = 0; i < Math.round(seconds / DT); i++) { rig.step(DT); if (each && each(i * DT) === false) break; } } };
+}
+
+/** Most draw calls a group can cost: one per visible part in the picture, one more if it casts a shadow. */
+function drawCalls(group) {
+  let n = 0;
+  const visit = (o) => {
+    if (!o.visible) return;
+    if ((o.isMesh || o.isPoints || o.isLine) && !(o.isInstancedMesh && o.count === 0)) {
+      const parts = Array.isArray(o.material) ? o.material.length : 1;
+      n += parts * (o.castShadow ? 2 : 1);
+    }
+    o.children.forEach(visit);
+  };
+  visit(group);
+  return n;
+}
+
+/** World boxes of the visible parts of a group, one per part that was baked into a merged mesh. */
+function partBoxes(group) {
+  const out = [];
+  group.updateWorldMatrix(true, true);
+  group.traverseVisible((o) => {
+    if (!o.isMesh || o.userData.ignoreClearance) return;
+    const merged = o.userData.mergedParts;
+    if (merged) merged.boxes.forEach((b, i) => out.push(b.clone().applyMatrix4(new THREE.Matrix4().fromArray(merged.matrices, i * 16)).applyMatrix4(o.matrixWorld)));
+    else out.push(new THREE.Box3().setFromObject(o));
+  });
+  return out;
+}
+
+/** Hash of the full rig state on every tick of a run that changes mode, so any write shows up. */
+function rigTrace({ search, hour }) {
+  const site = makeSite({ search, hour, eggs: search !== undefined });
+  const { rig } = site;
+  const hash = crypto.createHash('sha256');
+  let ticks = 0;
+  let shown = 0;
+  const modes = new Set();
+  rig.animator.onTick = () => {
+    const a = rig.animator;
+    hash.update(JSON.stringify([a.mode, a.pending, a.refusal, a.hoistTarget, a.simSpeed, a.paused, a.state]));
+    modes.add(a.mode);
+    ticks++;
+  };
+  const each = () => { if (rig.seasonal && rig.seasonal.state.active) shown++; };
+  for (const [mode, seconds] of [['drilling', 100], ['hoisting', 150], ['tripIn', 60], ['idle', 20]]) {
+    rig.animator.setMode(mode);
+    site.run(seconds, each);
+  }
+  return { hash: hash.digest('hex'), ticks, shown, modes: [...modes] };
+}
+
+/* ---------------- calendar ---------------- */
+const skill = new URL('.agents/skills/calendar-easter-eggs/scripts/', root);
+const cal = spawnSync(process.execPath, [fileURLToPath(new URL('test_holidays.mjs', skill)), fileURLToPath(new URL('src/site/seasonal/holidays.js', root))], { encoding: 'utf8' });
+report.check('CAL', "the skill's calendar test passes on the port", cal.status === 0, (cal.stdout + (cal.status ? cal.stderr : '')).trim());
+report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${SITE_DAYS.length} entries`);
+report.check('CAL', 'every day module is in the catalogue, once', allDays.every((d) => SITE_DAYS.some((h) => h.id === d.id)) && new Set(allDays.map((d) => d.id)).size === allDays.length, allDays.map((d) => d.id).join(', ') || 'no day modules');
+
+/* ---------------- ordinary day and preview ---------------- */
+{
+  const s = makeSite();
+  const before = uuids(s.rig);
+  s.run(30);
+  report.check('ORD', `an ordinary day (${ORDINARY}) adds nothing to the scene`, uuids(s.rig) === before && !s.rig.seasonal.state.running && !s.rig.seasonal.state.error);
+}
+
+/* ---------------- each day ---------------- */
+for (const day of days) {
+  const { date, hour, seconds, event = false, onRoad = false } = day.check;
+  const id = day.id;
+
+  // start, show, finish, clean up, on its own date with no preview
+  const s = makeSite({ date, hour });
+  const { rig } = s;
+  const before = uuids(rig);
+  let first = null, ended = null, calls = 0, clear = Infinity, floorHits = 0;
+  s.run(seconds, (t) => {
+    const st = rig.seasonal.state;
+    if (st.active && first === null) first = t;
+    if (!st.active && first !== null && ended === null) ended = t;
+    const g = eggGroups(rig)[0];
+    if (!g) return;
+    calls = Math.max(calls, drawCalls(g));
+    if (Math.round(t / DT) % 60 === 0) {
+      const boxes = partBoxes(g);
+      for (const b of boxes) if (b.max.x > -L.floorX / 2 && b.min.x < L.floorX / 2 && b.max.z > -L.floorZ / 2 && b.min.z < L.floorZ / 2) floorHits++;
+      if (!onRoad) for (const r of Object.values(rig.traffic.routes)) clear = Math.min(clear, routeClearance(r, boxes).min);
+    }
+  });
+  const err = rig.seasonal.state.error;
+  report.check(id, `starts on ${date} at ${hour}:00 site time and shows something`, first !== null && !err, err || `first seen after ${first === null ? 'never' : first.toFixed(1)} s`);
+  if (event) report.check(id, 'finishes by itself and waits for its next turn', ended !== null, ended === null ? `still going after ${seconds} s` : `finished after ${ended.toFixed(1)} s`);
+  report.check(id, `at most ${MAX_CALLS} extra draw calls, shadow pass included`, calls <= MAX_CALLS, `${calls} at most`);
+  report.check(id, onRoad ? 'off the drill floor (road user: see its own check for traffic)' : 'off the drill floor and at least 0.3 m clear of both truck routes', floorHits === 0 && clear > 0.3, clear === Infinity ? 'nothing in reach of the trucks' : `closest ${clear.toFixed(2)} m`);
+
+  // the day ends on a page that is still open
+  let freed = 0, owned = 0;
+  for (const g of eggGroups(rig)) g.traverse((o) => { if (o.geometry) { owned++; o.geometry.addEventListener('dispose', () => freed++); } });
+  const entry = SITE_DAYS.find((h) => h.id === id);
+  const inDay = (d) => entry.rule(d.getFullYear() - 1).concat(entry.rule(d.getFullYear())).some(([a, b]) => { const n = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); return n >= a && n <= b; });
+  while (inDay(s.calendar.date)) s.calendar.date = dayAfter(s.calendar.date);
+  s.run(1);
+  report.check(id, 'cleans up when the day ends', uuids(rig, id) === before && rig.seasonal.state.running !== id && freed >= owned, `${freed} of ${owned} geometries freed, scene back to what it was`);
+
+  // Live telemetry mode and the site life switch
+  for (const [name, off, on] of [
+    ['Live telemetry mode', (r) => r.animator.setMode('live'), (r) => r.animator.setMode('idle')],
+    ['site life switched off', (r) => { r.site.enabled = false; }, (r) => { r.site.enabled = true; }],
+  ]) {
+    const p = makeSite({ search: `?egg=${id}`, hour });
+    const clean = uuids(p.rig);
+    p.run(first === null ? 1 : first + 2);
+    const was = p.rig.seasonal.state.running === id;
+    off(p.rig);
+    let seen = 0;
+    p.run(Math.min(seconds, 90), () => { if (eggGroups(p.rig).length || p.rig.seasonal.state.running) seen++; });
+    const same = uuids(p.rig) === clean;
+    const really = name.startsWith('Live') ? p.rig.animator.mode === 'live' : !p.rig.site.enabled;
+    on(p.rig);
+    p.run(5);
+    report.check(id, `nothing shows with ${name}, and it comes back after`, was && really && seen === 0 && same && p.rig.seasonal.state.running === id, `${seen} frames with something showing`);
+  }
+
+  // preview switch
+  const offSite = makeSite({ date, hour, search: '?egg=off' });
+  offSite.run(3);
+  const dated = makeSite({ search: `?egg_date=${date}`, hour });
+  dated.run(3);
+  report.check(id, `?egg=off hides it on its own date, ?egg_date=${date} shows it on any other`, !offSite.rig.seasonal.state.running && dated.rig.seasonal.state.running === id);
+
+  // the rig cannot tell
+  const a = rigTrace({ hour });
+  const b = rigTrace({ hour, search: `?egg=${id}` });
+  report.check(id, 'rig state is identical on every tick with the egg on and off', a.hash === b.hash && a.ticks === b.ticks && b.shown > 0 && a.modes.length > 2, `${a.ticks} ticks through ${a.modes.join(', ')}; egg in view for ${(b.shown * DT).toFixed(0)} s; ${a.hash.slice(0, 12)} / ${b.hash.slice(0, 12)}`);
+
+  // what is special to this day
+  const extra = new URL(`scripts/seasonal/${id}.mjs`, root);
+  if (fs.existsSync(extra)) await (await import(extra)).default({ makeSite, eggGroups, partBoxes, DT, check: (name, pass, detail) => report.check(id, name, pass, detail) });
+}
+
+process.exit(report.print() ? 1 : 0);

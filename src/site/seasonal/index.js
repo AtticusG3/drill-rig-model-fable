@@ -1,0 +1,7 @@
+import { createSeasonal } from './controller.js';
+
+// Every file in ./days/ is one day. Vite collects them at build time, so a new day needs no edit here.
+const days = Object.values(import.meta.glob('./days/*.js', { eager: true, import: 'default' }));
+
+/** Calendar easter eggs for the page. The controller is in ./controller.js, which also runs in Node. */
+export const buildSeasonal = (rig, particles) => createSeasonal({ rig, particles, days, search: window.location.search });

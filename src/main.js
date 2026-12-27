@@ -16,6 +16,7 @@ import { ParticleSystem } from './site/particles.js';
 import { buildTraffic } from './site/vehicles.js';
 import { buildWildlife } from './site/wildlife.js';
 import { createDayNight } from './site/dayNight.js';
+import { buildSeasonal } from './site/seasonal/index.js';
 import { TelemetryValidator } from './telemetry/validator.js';
 import { LiveDriver } from './telemetry/liveDriver.js';
 import { TelemetryClient } from './telemetry/client.js';
@@ -87,6 +88,7 @@ const animator = new RigAnimator(rig);
 rig.animator = animator;
 animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
+rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
 const ui = createUI({ animator, rig, cameraRig, labels, renderer });
 
 // keyboard camera presets
@@ -107,6 +109,7 @@ function stepSite(sdt) {
   if (site.enabled) wildlife.update(sdt, site.time);
   particles.update(sdt);
   dayNight.update(sdt);
+  rig.seasonal.update(sdt);
 }
 site.step = stepSite;
 

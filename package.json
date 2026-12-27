@@ -13,6 +13,7 @@
     "check:clearance": "node scripts/stage7-clearance.mjs",
     "check:browser": "vite build && node scripts/feed-browser-check.mjs && node scripts/stage7-browser-check.mjs",
     "check:panel": "node scripts/stage7-browser-check.mjs",
+    "check:eggs": "node scripts/seasonal-check.mjs",
     "telemetry": "node scripts/telemetry-sim.mjs",
     "smoke": "node scripts/site-smoke.mjs"
   },
