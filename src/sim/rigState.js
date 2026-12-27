@@ -257,6 +257,7 @@ export function createState() {
     roughneck: 0,            // 0 parked .. 1 at well centre
     roughneckSpin: 0,
     roughneckSwing: 0,       // 0 facing well centre .. 1 slewed and extended to the mousehole
+    roughneckGrip: 0,        // roughneck jaws: 0 open .. 1 closed on the pipe (set inside the roughneck steps)
     setback,
     rackPicked: 0,
     label: 'Idle',

@@ -7,6 +7,7 @@ import {
   MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop, clearTripState, YAW_V_DOOR, YAW_WELL,
 } from './rigState.js';
 import { STEP_LABELS as S } from './stepLabels.js';
+import { roughneckGripFor } from './roughneckShape.js';
 
 /*
  * Operating procedures for a top-drive triple land rig, written as generator programs of animation
@@ -85,6 +86,11 @@ function spin(key, duration, turns, apply, opts = {}) {
     end(s) { if (opts.end) opts.end(s); },
   };
 }
+
+/** Roughneck travel: the jaws follow the travel, open while it moves and closing over its last part. */
+const GRIP = { during: (st) => { st.roughneckGrip = roughneckGripFor(st.roughneck); } };
+/** Roughneck spin and torque: the jaws stay closed on the pipe. */
+const gripped = (apply) => (st, d) => { st.roughneckGrip = 1; apply(st, d); };
 
 function haltStep(key) {
   return step(key, ACT.halt.screen, noop, { begin: (s) => { s.halt = S[key].text; } });
@@ -418,10 +424,10 @@ function* stabAndSpinIn(key) {
       t.axis.copy(DOWN);
     },
   });
-  yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
-  yield spin('roughneckSpinIn', 2.5, 5, (st, d) => { st[key].spin += d; st.roughneckSpin += d * 4; });
-  yield spin('torqueUp', 1, 0.08, (st, d) => { st[key].spin += d; });
-  yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
+  yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 }, GRIP);
+  yield spin('roughneckSpinIn', 2.5, 5, gripped((st, d) => { st[key].spin += d; st.roughneckSpin += d * 4; }));
+  yield spin('torqueUp', 1, 0.08, gripped((st, d) => { st[key].spin += d; }));
+  yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 }, GRIP);
 }
 
 /** Top drive comes down onto a made-up stand and spins the saver sub in; the stand joins the string. */
@@ -837,8 +843,8 @@ function* tripOutPreparation(s) {
       during: (st, k) => { st.linkTilt = lerp(mt0, 0, smooth(clamp01(k / L.midStandTiltShare))); st.elevator = smooth(clamp01((k - 1 + L.midStandLatchShare) / L.midStandLatchShare)); },
       end: (st) => { st.handlerGoal = YAW_V_DOOR; },
     });
-    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
-    yield spin('breakOutLower', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
+    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 }, GRIP);
+    yield spin('breakOutLower', 2.5, -5, gripped((st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }), {
       begin: (st) => {
         const t = makeTubularState(STAND, new V3(0, st.stringTopY, 0), DOWN);
         t.attach = 'quill';
@@ -849,7 +855,7 @@ function* tripOutPreparation(s) {
         setStringTop(st, STUMP_Y);
       },
     });
-    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
+    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 }, GRIP);
   } else {
     yield setSlips();
   }
@@ -922,8 +928,8 @@ export function* tripOutProgram(s) {
     yield move('pullStand', (st) => st.q + STAND, stringLimit('pulling'), { minDur: ACT.pulling.screen });
     yield tween('slackOffSlips', ACT.slips.screen, { q: (st) => st.q - 0.2, slips: 1 });
     if (!s.shoeChecked && s.bitDepth < L.shoeDepth) { s.shoeChecked = true; yield tripFlowCheck(); }
-    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
-    yield spin('breakOutStand', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
+    yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 }, GRIP);
+    yield spin('breakOutStand', 2.5, -5, gripped((st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }), {
       begin: (st) => {
         const t = makeTubularState(STAND, new V3(0, st.stringTopY, 0), DOWN);
         t.attach = 'elevator';
@@ -935,7 +941,7 @@ export function* tripOutProgram(s) {
         setStringTop(st, STUMP_Y);
       },
     });
-    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 });
+    yield tween('roughneckOut', ACT.roughneck.screen, { roughneck: 0 }, GRIP);
     yield* rackStandBack(slot);
   }
 }
@@ -1217,10 +1223,10 @@ function* makeUpInMousehole() {
       t.axis.copy(DOWN);
     },
   });
-  yield tween('roughneckToMousehole', 2, { roughneck: 1, roughneckSwing: 1 });
-  yield spin('roughneckSpinMousehole', 2.5, 4.92, (st, d) => { st.single.spin += d; st.roughneckSpin += d * 4; });
-  yield spin('torqueUp', 1, 0.08, (st, d) => { st.single.spin += d; });
-  yield tween('roughneckPark', 2, { roughneck: 0, roughneckSwing: 0 });
+  yield tween('roughneckToMousehole', 2, { roughneck: 1, roughneckSwing: 1 }, GRIP);
+  yield spin('roughneckSpinMousehole', 2.5, 4.92, gripped((st, d) => { st.single.spin += d; st.roughneckSpin += d * 4; }));
+  yield spin('torqueUp', 1, 0.08, gripped((st, d) => { st.single.spin += d; }));
+  yield tween('roughneckPark', 2, { roughneck: 0, roughneckSwing: 0 }, GRIP);
 }
 
 /**

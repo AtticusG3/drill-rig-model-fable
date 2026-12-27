@@ -191,6 +191,32 @@ export const LAYOUT = Object.freeze({
   roughneckReach: 2.1,
   roughneckParkX: 4.0,
   roughneckWorkX: 2.1,
+  // Iron roughneck machine (stage 7 part B1, src/sim/roughneckShape.js). Model values from the stage 7
+  // roughneck study unless a source is given. Carriage frame: x back from the well along the boom, y up
+  // (world height), z across. Head frame: the same axes with its origin on the pipe it grips.
+  roughneckTravelEnd: 0.85,       // share of roughneck travel by which the carriage, slew and boom finish; the jaws close over the rest, assumption from the study
+  roughneckCarEnd: 0.6,           // mousehole move: share of that travel by which the carriage finishes, assumption from the study
+  roughneckSlewEnd: 0.6,          // mousehole move: share by which the slew finishes, assumption from the study
+  roughneckReachStart: 0.6,       // mousehole move: share at which the boom starts to extend, assumption from the study
+  roughneckJawOpen: 0.075,        // each jaw and spinner arm opens this far, assumption from the study (keeps 0.06 m from pipe in travel)
+  roughneckLowerY: [8.86, 9.08],  // backup wrench jaws, on the box of the joint at the stump (8.73 to 9.15 m), assumption
+  roughneckUpperY: [9.21, 9.41],  // torque wrench jaws, on the pin of the joint above (9.15 to 9.45 m), assumption
+  roughneckSpinY: [9.56, 9.80],   // spinner rollers, on the pipe body above the joint, assumption
+  roughneckRollerR: 0.05,         // spinner roller radius, assumption
+  roughneckRollerX: 0.054,        // each roller ahead of or behind the pipe centre along the boom, assumption
+  roughneckBase: { at: [0.05, 8.25], half: [0.5, 0.17, 0.42] },      // base on the floor track, assumption
+  roughneckPost: { at: [0.25, 8.72], half: [0.16, 0.32, 0.2] },      // slewing post on the base, assumption
+  roughneckBearingR: 0.15,        // slew bearing between the post top and the boom, assumption
+  roughneckBoomOuter: { at: [-0.45, 9.16], half: [0.85, 0.11, 0.13] }, // outer boom on the post, assumption
+  roughneckBoomInner: { at: [1.12, 9.16], half: [0.72, 0.075, 0.09] }, // inner boom in the head frame, slides in the outer one, assumption
+  roughneckBoomCyl: { foot: 0.3, mouth: -0.75, head: 0.62, y: 9.36, barrelR: 0.05, rodR: 0.026, rodLen: 1.70 }, // boom cylinder: barrel foot and mouth (carriage x), rod end pin (head x), height, sizes, assumption
+  roughneckHead: { at: [0.42, 9.32], half: [0.05, 0.52, 0.645] },     // head back plate that carries both wrenches and the spinner, assumption
+  roughneckWrenchSide: { x: 0.14, half: 0.26, z: 0.625, t: 0.02 },   // wrench frame side plates: centre x, half length, z, half thickness, assumption
+  roughneckJawCyl: { foot: 0.60, mouth: 0.36, barrelR: 0.045, rodR: 0.022, rodLen: 0.255, pin: 0.085 }, // jaw cylinders: barrel foot and mouth z, sizes, rod end pin beyond the die face, assumption
+  roughneckDie: 0.012,            // die thickness in each jaw, assumption
+  roughneckJawCarrier: 0.033,     // jaw carrier thickness behind the die, assumption
+  roughneckJawArc: 0.6,           // rad, half arc of each jaw carrier (the die is 0.1 rad shorter each side), assumption
+  roughneckBoomHoseSag: [0.45, 0.15], // boom hose loop rise at the well and at the mousehole reach, assumption
 
   // Standpipe: inside the mast on the drawworks (-X) face, behind well centre, so the rotary hose
   // hangs on the opposite side of the well from the setback and the tilted links

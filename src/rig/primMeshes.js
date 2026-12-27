@@ -160,6 +160,7 @@ export function groupParts(meshes, out = new Map()) {
  */
 export class RodChain {
   constructor(count, r, material, name) {
+    this.r = r;
     this.template = new THREE.CylinderGeometry(r, r, 1, ROD_SIDES, 1, true);
     const one = this.template.index ? this.template.toNonIndexed() : this.template;
     this.one = one;
@@ -178,7 +179,7 @@ export class RodChain {
     this._s = new THREE.Matrix4();
     this._nm = new THREE.Matrix3();
   }
-  /** rods: [{ a, b, r }] in world space, `count` of them. */
+  /** rods: [{ a, b, r }] in world space, `count` of them. A rod thinner or thicker than the chain's r is drawn at its own r. */
   update(rods) {
     const pos = this.mesh.geometry.attributes.position;
     const nor = this.mesh.geometry.attributes.normal;
@@ -187,7 +188,8 @@ export class RodChain {
     for (let i = 0; i < this.count; i++) {
       const pr = rods[i];
       primMatrix(pr, false, _m);
-      this._s.makeScale(1, pr.a.distanceTo(pr.b), 1);
+      const k = pr.r / this.r;
+      this._s.makeScale(k, pr.a.distanceTo(pr.b), k);
       _m.multiply(this._s);
       this._nm.getNormalMatrix(_m);
       for (let j = 0; j < this.per; j++) {

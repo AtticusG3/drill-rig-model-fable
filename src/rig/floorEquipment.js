@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { box, cyl, cylX, makeTubular, poseTubular, v3 } from '../geometry.js';
-import { SLOT_COUNT, STAND, slotPos, MOUSE_Z } from '../sim/rigState.js';
+import { box, makeTubular, poseTubular, v3 } from '../geometry.js';
+import { SLOT_COUNT, STAND, slotPos } from '../sim/rigState.js';
 import { mergeStatic } from '../merge.js';
 import { slipsShape } from '../sim/slipsShape.js';
+import { roughneckShape } from '../sim/roughneckShape.js';
 import { buildGroupMeshes, placeGroupMeshes, groupParts, RodChain } from './primMeshes.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -40,32 +41,17 @@ export function buildFloorEquipment() {
   roughneck.name = 'IronRoughneck';
   // floor track along X at z = 0
   for (const z of [-0.35, 0.35]) group.add(box(L.roughneckParkX + 0.9 - (L.roughneckWorkX - 0.6), 0.08, 0.12, MATERIALS.subSteel, (L.roughneckParkX + 0.9 + L.roughneckWorkX - 0.6) / 2, L.floorY + 0.04, z));
-  const carriage = new THREE.Group();
-  carriage.add(box(1.1, 0.4, 0.9, MATERIALS.topDriveYellow, 0, L.floorY + 0.28, 0));       // base on the track
-  carriage.add(box(0.4, 1.0, 0.45, MATERIALS.topDriveYellow, 0.25, L.floorY + 0.95, 0));   // column
-  const arm = box(1, 0.22, 0.32, MATERIALS.topDriveYellow, 0, L.floorY + 1.15, 0);                // telescoping arm (scaled in update)
-  carriage.add(arm);
-  carriage.add(cyl(0.3, 0.3, 0.16, MATERIALS.topDriveDark, 18, 0.25, L.floorY + 0.5, 0));           // slew ring
-  carriage.add(box(0.3, 0.5, 0.5, MATERIALS.motorGrey, 0.55, L.floorY + 0.75, 0));         // hydraulic power pack
-  // head: C-frame open toward -X, centred at x = -reach
-  const head = new THREE.Group();
-  head.position.set(-L.roughneckReach, 0, 0);
-  const hy = 8.45 + 0.7;                                                                    // connection height (stump top)
-  head.add(box(0.12, 0.85, 0.7, MATERIALS.topDriveDark, 0.36, hy, 0));                     // back plate
-  for (const sz of [-1, 1]) {
-    head.add(box(0.5, 0.22, 0.12, MATERIALS.topDriveYellow, 0.12, hy - 0.25, sz * 0.27));  // torque wrench (lower jaws, grip the box)
-    head.add(box(0.5, 0.2, 0.12, MATERIALS.topDriveYellow, 0.12, hy + 0.25, sz * 0.27));   // spinner frame (upper, grips the pin joint)
-  }
-  const rollers = [];
-  for (const sz of [-1, 1]) {
-    const r = cyl(0.07, 0.07, 0.22, MATERIALS.rubber, 14, 0, hy + 0.25, sz * 0.155);
-    const mark = box(0.02, 0.22, 0.08, MATERIALS.safetyRed, 0.06, 0, 0);
-    r.add(mark);
-    head.add(r);
-    rollers.push(r);
-  }
-  carriage.add(head);
-  roughneck.add(carriage);
+  // the machine from the shared shape (src/sim/roughneckShape.js): one mesh per moving group and
+  // material, built once and only moved; the hoses rewrite their vertices each frame
+  const RN_MAT = { yellow: MATERIALS.topDriveYellow, dark: MATERIALS.topDriveDark, steel: MATERIALS.drillCollar, roller: MATERIALS.rotaryHose, mark: MATERIALS.safetyRed };
+  const rn0 = roughneckShape({ roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 });
+  const rnBuilt = buildGroupMeshes(rn0, roughneck, { prefix: 'Roughneck', matFor: (part, pr) => RN_MAT[pr.mat || part.mat], skip: (part) => part.kind === 'hose' });
+  // all three hoses in one chain (one draw call), each hose a run of its rods
+  const rnHoseParts = (shape) => shape.parts.filter((q) => q.kind === 'hose');
+  const rnHoseRods = (shape) => rnHoseParts(shape).flatMap((q) => q.prims);
+  const rnHose = new RodChain(rnHoseRods(rn0).length, rnHoseParts(rn0)[0].prims[0].r, MATERIALS.hoseBlack, 'Roughneck_hoses');
+  rnHose.update(rnHoseRods(rn0));
+  roughneck.add(rnHose.mesh);
   group.add(roughneck);
 
   /* ---------------- Setback stands (one per fingerboard slot) ---------------- */
@@ -89,12 +75,9 @@ export function buildFloorEquipment() {
   for (const sx of [-1, 1]) group.add(box(padX1 - padX0, 0.05, padZ1 - padZ0, MATERIALS.rigMat, sx * (padX0 + padX1) / 2, L.floorY + 0.025, (padZ0 + padZ1) / 2));
   group.add(setback);
 
-  // The roughneck carriage and head, and each stand, merge inside themselves; the slips, arm and
-  // rollers move on their own.
-  mergeStatic(group, { owners: [carriage, head], keep: [slips, arm, ...rollers] });
+  // The slips and the roughneck move on their own; the track and the drip pans merge.
+  mergeStatic(group, { owners: [], keep: [slips, roughneck] });
 
-  const swingAngle = Math.atan2(MOUSE_Z, L.roughneckWorkX);
-  const mouseReach = Math.hypot(MOUSE_Z, L.roughneckWorkX);
   const _top = new THREE.Vector3();
   return {
     group,
@@ -108,21 +91,21 @@ export function buildFloorEquipment() {
       out.set('hose', [{ mesh: slipsHose.mesh, start: 0, count: slipsHose.mesh.geometry.attributes.position.count }]);
       return out;
     },
+    /** Drawn roughneck pieces by shape part name, each { mesh, start, count } (hoses: the whole mesh). */
+    roughneckParts() {
+      const out = groupParts(rnBuilt.meshes);
+      let at = 0;
+      for (const q of rnHoseParts(rn0)) { const n = q.prims.length * rnHose.per; out.set(q.name, [{ mesh: rnHose.mesh, start: at, count: n }]); at += n; }
+      return out;
+    },
     update(s) {
       // slips: the shared shape, set = wedged round the pipe in the bowl, pulled = slid up the taper
       const shape = slipsShape(s);
       placeGroupMeshes(shape, slipsBuilt);
       slipsHose.update(shape.parts.find((p) => p.kind === 'hose').prims);
-      // roughneck carriage
-      carriage.position.x = THREE.MathUtils.lerp(L.roughneckParkX, L.roughneckWorkX, s.roughneck);
-      // slew toward the mousehole and extend the arm to reach it
-      const sw = s.roughneckSwing || 0;
-      carriage.rotation.y = swingAngle * sw;
-      const reach = THREE.MathUtils.lerp(L.roughneckReach, mouseReach, sw);
-      head.position.x = -reach;
-      arm.scale.x = reach - 0.25;
-      arm.position.x = -(reach - 0.25) / 2 + 0.1;
-      for (const ro of rollers) ro.rotation.y = s.roughneckSpin;
+      const rn = roughneckShape(s);
+      placeGroupMeshes(rn, rnBuilt);
+      rnHose.update(rnHoseRods(rn));
       // setback stands
       for (let i = 0; i < SLOT_COUNT; i++) {
         const m = stands[i];

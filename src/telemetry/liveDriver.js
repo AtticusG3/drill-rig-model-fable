@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
+import { roughneckGripFor } from '../sim/roughneckShape.js';
 import {
   JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth, setStringTop, YAW_V_DOOR, YAW_WELL,
 } from '../sim/rigState.js';
@@ -69,6 +70,7 @@ export class LiveDriver {
   detach(s) {
     this.returnStand(s);
     this.attached = false;
+    s.roughneckGrip = roughneckGripFor(s.roughneck);
     if (s.stringInElevator) {
       s.elevator = 1;
       s.rpm = 0;
@@ -218,6 +220,7 @@ export class LiveDriver {
     const lined = this.stand && (this.stand.held || _up.fromArray(s.elevatorUp).dot(s.stand.axis) < -Math.cos(L.liveLatchAlign));
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, lined ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
+    s.roughneckGrip = roughneckGripFor(s.roughneck);   // the jaws open as it leaves the pipe
 
     /* ---- activity (rig-state) classification ---- */
     let a;

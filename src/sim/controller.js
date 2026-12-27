@@ -1,4 +1,5 @@
 import { LAYOUT as L } from '../layout.js';
+import { roughneckGripFor } from './roughneckShape.js';
 import { createState, deriveState, clearTripState, tickHandler, settleHandler, SAVER, STUMP_Y } from './rigState.js';
 import { Sequencer, tickRotation } from './sequencer.js';
 import {
@@ -258,6 +259,7 @@ export class ModeController {
     Object.keys(s).forEach((k) => delete s[k]);
     Object.assign(s, structuredClone(plain));
     for (const key of ['stand', 'single', 'build']) if (s[key]) throw new Error(`loadState: ${key} in hand is not a safe point`);
+    if (!Number.isFinite(s.roughneckGrip)) s.roughneckGrip = roughneckGripFor(s.roughneck);   // a copy saved before the jaw state existed
     deriveState(s);
     settleHandler(s);
     this.mode = 'idle';
