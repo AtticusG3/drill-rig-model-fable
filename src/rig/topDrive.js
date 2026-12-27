@@ -5,7 +5,7 @@ import { box, cyl, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } from '..
 import { elevatorPoint, YAW_WELL } from '../sim/rigState.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
-import { hoseInletFittings } from '../structure.js';
+import { hoseInletFittings, topDriveInletMount } from '../structure.js';
 
 /**
  * Hoisting assembly: integrated travelling block-hook + top drive. The group
@@ -47,7 +47,7 @@ export function buildHoistingAssembly(mast) {
   body.add(box(1.8, 0.2, 1.4, MATERIALS.topDriveYellow, 0, 2.35, 0));                // gearbox top flange
   body.add(cyl(0.68, 0.68, 2.3, MATERIALS.topDriveYellow, 32, 0, 3.55, 0));         // AC motor
   body.add(cyl(0.72, 0.72, 0.25, MATERIALS.topDriveDark, 32, 0, 2.5, 0));
-  body.add(cyl(0.5, 0.5, 0.3, MATERIALS.topDriveDark, 24, 0, 4.85, 0));             // swivel housing
+  body.add(cyl(L.swivelHousingR, L.swivelHousingR, 0.3, MATERIALS.topDriveDark, 24, 0, L.swivelHousingY, 0));   // swivel housing
   body.add(box(0.5, 0.6, 0.5, MATERIALS.topDriveDark, 0.85, 3.8, -0.3));             // cooling blower
   // bail: links the top drive to the block becket
   for (const sx of [-1, 1]) body.add(cyl(0.07, 0.07, 0.5, MATERIALS.drillCollar, 10, sx * 0.3, 4.95 + 0.0, 0));
@@ -71,10 +71,13 @@ export function buildHoistingAssembly(mast) {
   group.add(handlerGroup);
   // mud inlet gooseneck on top (rotary hose attaches here)
   const hoseInletLocal = v3(...L.hoseInlet);
-  // bare steel like the standpipe gooseneck, so the end of the rubber hose reads against it
-  const gooseneck = cyl(0.09, 0.09, 0.6, MATERIALS.standpipeSteel, 12, hoseInletLocal.x * 0.85, hoseInletLocal.y + 0.05, hoseInletLocal.z * 0.75);
-  gooseneck.rotation.set(-Math.sign(hoseInletLocal.z) * 0.4, 0, Math.sign(hoseInletLocal.x) * 0.4);   // leans out toward the hose
-  body.add(gooseneck);
+  // steel gooseneck pipe from the swivel housing into the inlet, and the bracket that carries the
+  // safety cable lug (src/structure.js, the same numbers the clearance check measures)
+  const mount = topDriveInletMount();
+  const inletSteel = new BeamBatch(MATERIALS.standpipeSteel, 'cyl');
+  for (const [a, b, r] of mount.pipe) inletSteel.add(v3(...a), v3(...b), r);
+  for (const [a, b, r] of mount.bracket) inletSteel.add(v3(...a), v3(...b), r);
+  body.add(inletSteel.build());
   // rotary hose end fittings at the inlet: coupling, hammer union, safety clamp and cable to a lug on
   // the swivel housing (src/structure.js, the same numbers the clearance check measures)
   const inletFit = hoseInletFittings();

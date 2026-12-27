@@ -141,7 +141,7 @@ export const LAYOUT = Object.freeze({
   standpipeTopY: 29.0,
   standpipeGooseneck: [0.45, 0.35, 0.25],   // gooseneck outlet from the standpipe top, turned toward well centre
   standpipeClampStep: 4.0,                   // clamps from the standpipe to the drawworks face every 4 m
-  hoseInlet: [-0.45, 5.0, -0.3],             // gooseneck on the top drive, local to the quill datum
+  hoseInlet: [-0.9, 5.0, -0.3],              // gooseneck on the top drive, local to the quill datum
   rotaryHoseLength: 26,                      // m, drawn rotary hose length, assumption; the sag rule is in src/hoseSag.js
   rotaryHoseMinSag: 2.0,                     // m, least sag of the drawn rotary hose, model value
   standpipeRiserDrop: 1.0,                   // m below the floor where the pump discharge riser jogs to the standpipe, model value
@@ -158,7 +158,15 @@ export const LAYOUT = Object.freeze({
   hoseClamp: [0.07, 0.125],    // m, safety clamp band length and radius, just past each coupling, assumed
   hoseClampCableR: 0.012,      // m, safety cable radius, assumed
   hoseClampAnchorDrop: 0.45,   // m, safety cable anchor on the standpipe, below its top, assumed
-  hoseInletAnchor: [-0.58, 4.6, -0.39],   // top drive safety cable anchor lug, local to the quill datum, assumed
+  hoseInletAnchor: [-1.03, 4.6, -0.39],   // top drive safety cable anchor lug, local to the quill datum, assumed
+  swivelHousingR: 0.5,         // m, swivel housing radius on the top drive, model value (src/rig/topDrive.js)
+  swivelHousingY: 4.85,        // m, swivel housing centre above the quill datum, model value
+  inletPipeR: 0.075,           // m, steel gooseneck pipe from the swivel housing to the hose inlet, assumed (about 6 in OD)
+  inletPipeReach: 0.5,         // m, level run out of the housing before the pipe arches, clears the block becket, assumed
+  inletPipeRise: 0.35,         // m, handle height of the arch above the inlet union, assumed
+  inletBracketStart: [-0.53, 4.6, -0.41],   // m, lug bracket root on the motor casing, local to the quill datum, assumed
+  inletBracketCorner: [-0.95, 4.6, -0.55],  // m, bend that takes the bracket behind the hose, assumed
+  inletBracketR: 0.03,         // m, bracket bar radius, assumed
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,

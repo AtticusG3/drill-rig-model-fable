@@ -169,3 +169,31 @@ export function hoseInletFittings() {
   // the hose runs down the side of the motor here, so the clamp goes round the coupling
   return hoseEndFittings(L.hoseInlet, L.hoseInletAnchor, { onCoupling: true });
 }
+
+/*
+ * Steel gooseneck pipe and the lug bracket at the top drive inlet, local to the quill datum. The pipe
+ * leaves the swivel housing level, runs out past the block becket, then arches over and comes down
+ * into the hammer union at the inlet. The bracket is a bent steel bar from the motor casing that runs
+ * behind the hose and carries the safety cable anchor lug. Plain segments [a, b, r] so the view draws
+ * and the clearance check measures the same parts. Sizes are the assumed values in src/layout.js.
+ */
+export function topDriveInletMount(n = 8) {
+  const [ix, iy, iz] = L.hoseInlet;
+  const d = Math.hypot(ix, iz), ux = ix / d, uz = iz / d;                  // outward toward the inlet
+  const r0 = L.swivelHousingR - 0.04;                                    // starts just inside the housing wall
+  const p0 = [ux * r0, L.swivelHousingY, uz * r0];
+  const p1 = [ux * (r0 + L.inletPipeReach), L.swivelHousingY, uz * (r0 + L.inletPipeReach)];
+  const p3 = [ix, iy + 0.02, iz];                                        // top of the hammer union nut
+  const p2 = [ix, iy + 0.02 + L.inletPipeRise, iz];
+  const at = (t) => p0.map((_, i) => (1 - t) ** 3 * p0[i] + 3 * (1 - t) ** 2 * t * p1[i] + 3 * (1 - t) * t * t * p2[i] + t ** 3 * p3[i]);
+  const pipe = [];
+  for (let i = 0; i < n; i++) pipe.push([at(i / n), at((i + 1) / n), L.inletPipeR]);
+  // flange collar where the pipe leaves the housing
+  pipe.push([p0, [ux * (r0 + 0.1), p0[1], uz * (r0 + 0.1)], L.inletPipeR + 0.03]);
+  const a = L.hoseInletAnchor;
+  const bracket = [L.inletBracketStart, L.inletBracketCorner, a].reduce((out, p, i, all) => {
+    if (i > 0) out.push([all[i - 1], p, L.inletBracketR]);
+    return out;
+  }, []);
+  return { pipe, bracket };
+}

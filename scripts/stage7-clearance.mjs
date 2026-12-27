@@ -2,7 +2,9 @@
 // at 30 ticks a second, the surface-to-surface clearance between handled pipe, links, elevator and top
 // drive and every obstacle the criterion names. Pipe is modelled at tool-joint diameter over its whole
 // length; overlapping boxes count as 0. Geometry comes from src/layout.js and the sizes the rig view
-// draws (noted inline). The only exemptions are contract inputs.clearance.
+// draws (noted inline). The links and elevator come from the shared shape src/sim/elevatorShape.js,
+// and handled pipe is also measured against the drawn elevator (stage 7 part B1, 0.010 m). The only
+// exemptions are contract inputs.clearance and, for that pair, the closed gripping faces (B1-01).
 //   node scripts/stage7-clearance.mjs [--json out.json]
 import fs from 'node:fs';
 import * as THREE from 'three';
@@ -10,10 +12,19 @@ import { makeRig, run, fmt, DT, L, RS } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
-import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings } from '../src/structure.js';
+import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings, topDriveInletMount } from '../src/structure.js';
 import { hoseSag } from '../src/hoseSag.js';
+import { elevatorShape, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.js';
+import { handledPipe, partPipeGap, primCover, primBound } from './lib/elevator-gap.mjs';
 
 const LIMIT = 0.03;
+// Handled pipe against the drawn elevator (contract B1-01 and B1-08): 0.010 m, and the named gripping
+// faces may overlap pipe by up to 0.002 m only while the elevator is at least 0.999 closed. Every
+// other pair keeps LIMIT.
+const ELEV_PIPE_LIMIT = 0.010;
+const GRIP_OVERLAP = 0.002;
+const CLOSED = 0.999;
+const PAIR_LIMIT = { 'handled pipe | elevator': ELEV_PIPE_LIMIT };
 // Clear centre lane between the tool-joint surfaces of racked stands either side of well centre (m,
 // contract S7-08). The handled stand, elevator and derrickman work along x = 0 from well centre to
 // the derrickman's position, so the lane is measured from x = 0 on each side.
@@ -78,9 +89,27 @@ function segTube(a, b, T) {
   return best;
 }
 const seg = (a, b, r) => ({ t: 'seg', a, b, r });
+/**
+ * Gap from an elevator shape primitive to an obstacle part. Far away, the gap of the primitive's
+ * bounding sphere; near, the least gap over a cover that holds the whole primitive surface. Both can
+ * only be smaller than the true gap.
+ */
+function primDist(pr, O) {
+  const bd = primBound(pr);
+  const far = dist(seg(bd.c, bd.c, bd.r), O);
+  if (far > 0.25) return far;          // well over every limit: the sphere's gap is enough
+  let best = Infinity;
+  for (const c of primCover(pr)) {
+    const d = dist(seg(c.a, c.b, c.r), O);
+    if (d < best) best = d;
+  }
+  return Math.max(best, far);
+}
 const box = (min, max) => ({ t: 'box', min, max });
 const tube = (x, z, r0, r1, y0, y1) => ({ t: 'tube', x, z, r0, r1, y0, y1, min: [x - r1, y0, z - r1], max: [x + r1, y1, z + r1] });
 function dist(A, B) {
+  if (A.t === 'prim') return primDist(A.pr, B);
+  if (B.t === 'prim') return primDist(B.pr, A);
   if (A.t === 'seg' && B.t === 'seg') return segSeg(A.a, A.b, B.a, B.b) - A.r - B.r;
   if (A.t === 'seg' && B.t === 'box') return segBox(A.a, A.b, B) - A.r;
   if (A.t === 'box' && B.t === 'seg') return segBox(B.a, B.b, A) - B.r;
@@ -181,7 +210,9 @@ function hoseSegs(q) {
 }
 const fitSegs = (f, dy = 0) => [...f.steel, ...f.cable].map(([a, b, r]) => seg(V(a[0], a[1] + dy, a[2]), V(b[0], b[1] + dy, b[2]), r));
 const HOSE_FIXED_FIT = fitSegs(hoseFixedEndFittings());
-const INLET_FIT = hoseInletFittings();
+const INLET_MOUNT = topDriveInletMount();
+// the inlet fittings plus the steel gooseneck pipe and lug bracket that hold them on the top drive
+const INLET_FIT = (() => { const f = hoseInletFittings(); return { steel: [...f.steel, ...INLET_MOUNT.pipe, ...INLET_MOUNT.bracket], cable: f.cable }; })();
 /** Top drive end fittings of the rotary hose at hoist position q (local to the quill datum, so they move with q). */
 const inletFittingSegs = (q) => fitSegs(INLET_FIT, q);
 function roughneckParts(s) {
@@ -209,14 +240,16 @@ function topDriveParts(q) {
     ...inletFittingSegs(q),             // the hose end fittings that ride on the top drive
   ];
 }
-function linkParts(s) {
-  getElevatorPoint(s, E);
-  return [-1, 1].map((sx) => seg(V(sx * 0.75, s.q + L.linkPivotLocal, 0), V(sx * 0.42, E.y, E.z), 0.045));
+// links and elevator from the shared shape (src/sim/elevatorShape.js), the same function the view
+// draws from: each link is a beam of LINK_RADIUS between linkEnds(s), and each elevator primitive is
+// measured through a cover of spheres and capsules that holds its whole surface (scripts/lib/elevator-gap.mjs)
+function linkParts(s, shape) {
+  return linkEnds(s, shape.frame).map(({ top, bottom }) => seg(top, bottom, LINK_RADIUS));
 }
-function elevatorParts(s) {
-  // topDrive.js: ring 0.2 + 0.075 tube, link ears at x +-0.34, body to z +0.3
-  getElevatorPoint(s, E);
-  return [box([E.x - 0.44, E.y - 0.14, E.z - 0.3], [E.x + 0.44, E.y + 0.1, E.z + 0.32])];
+function elevatorParts(shape) {
+  const out = [];
+  for (const part of shape.parts) for (const pr of part.prims) out.push({ t: 'prim', pr, part: part.name });
+  return out;
 }
 const _b = V();
 const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
@@ -229,7 +262,8 @@ function note(rec, mover, obst, d, label, q) {
   const k = `${mover} | ${obst}`;
   const p = rec.pairs[k];
   if (!p || d < p.d) rec.pairs[k] = { d, label, q };
-  if (d < LIMIT && rec.fails.length < 20) rec.fails.push(`${fmt(d)} m ${k} at q ${fmt(q, 2)} "${label}"`);
+  const lim = PAIR_LIMIT[k] ?? LIMIT;
+  if (d < lim && rec.fails.length < 20) rec.fails.push(`${fmt(d)} m ${k} (limit ${lim}) at q ${fmt(q, 2)} "${label}"`);
 }
 function measure(rec, s, label) {
   rec.ticks++;
@@ -268,7 +302,27 @@ function measure(rec, s, label) {
   };
   getElevatorPoint(s, E);
   const elevOverMouse = Math.hypot(E.x - mhx, E.z - mhz) < 0.05;
-  const movers = { links: linkParts(s), elevator: elevatorParts(s), 'top drive': topDriveParts(s.q) };
+  const shape = elevatorShape(s);
+  const movers = { links: linkParts(s, shape), elevator: elevatorParts(shape), 'top drive': topDriveParts(s.q) };
+  // handled pipe against the drawn elevator, pipe as makeTubular draws it (contract inputs.pipe),
+  // including the string above the rotary table
+  {
+    const pieces = handledPipe(s, L.rotaryTopY);
+    if (pieces.length) {
+      const closed = s.elevator >= CLOSED;
+      let best = Infinity;
+      for (const part of shape.parts) {
+        const { gap } = partPipeGap(part, pieces);
+        if (!Number.isFinite(gap)) { rec.fails.push(`non-finite distance handled pipe | elevator ${part.name} at "${label}"`); continue; }
+        if (part.kind === 'grip' && closed) {
+          if (gap < -GRIP_OVERLAP - 1e-9 && rec.fails.length < 20) rec.fails.push(`${fmt(gap)} m handled pipe | elevator ${part.name} overlaps by more than ${GRIP_OVERLAP} at q ${fmt(s.q, 2)} "${label}"`);
+          continue;                                                                          // gripping faces, closed
+        }
+        best = Math.min(best, gap);
+      }
+      if (best < Infinity) note(rec, 'handled pipe', 'elevator', best, label, s.q);
+    }
+  }
   const pipes = [];
   for (const key of ['stand', 'single', 'build']) {
     const t = s[key];
@@ -390,7 +444,7 @@ for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['
 /* ---------------- report ---------------- */
 let failed = 0;
 const lines = [];
-const needPairs = ['handled pipe | racked stands', 'handled pipe | fingerboard', 'links | rotary hose', 'elevator | mousehole scabbard and collar', 'links | mast bracing'];
+const needPairs = ['handled pipe | elevator', 'handled pipe | racked stands', 'handled pipe | fingerboard', 'links | rotary hose', 'elevator | mousehole scabbard and collar', 'links | mast bracing'];
 for (const rec of recs) {
   const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
   const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
