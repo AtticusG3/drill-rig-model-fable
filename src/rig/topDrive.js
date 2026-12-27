@@ -185,11 +185,17 @@ export function buildHoistingAssembly(mast) {
     if (!hydBuilt) {
       hydBuilt = buildGroupMeshes(shape, hydraulics, {
         prefix: 'Hydraulics',
-        matFor: (part, pr) => (pr.joint ? MATERIALS.forgedSteel : HYD_MAT[part.kind] || MATERIALS.topDriveDark),
+        // one material per rigid group: pins, ports and fittings take their part's material, so each
+        // group is one draw call (the draw call limits in scripts/stage7-browser-check.mjs)
+        matFor: (part) => HYD_MAT[part.kind] || MATERIALS.topDriveDark,
+        // the small cylinders, brackets and hoses are left out of the shadow pass (their shadows are a
+        // few centimetres across); the barrels still cast
         skip: (part) => part.kind === 'hose',
+        castShadow: (mat) => mat === HYD_MAT.barrel,
       });
       const rods = hydHoseRods(shape);
       hydHose = new RodChain(rods.length, rods[0].r, MATERIALS.hoseBlack, 'Hydraulics_hoses');
+      hydHose.mesh.castShadow = false;
       hydraulics.add(hydHose.mesh);
     }
     placeGroupMeshes(shape, hydBuilt);
