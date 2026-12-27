@@ -110,6 +110,7 @@ class Herd {
     this.centerTarget = this.center.clone();
     this.moveTimer = 20 + rnd() * 30;
     this.spook = 0;
+    this.held = false;           // true while something else directs the animals (see sendTo)
     for (let i = 0; i < count; i++) {
       const coats = COATS[kind];
       const coat = coats[Math.floor(rnd() * coats.length)];
@@ -153,11 +154,33 @@ class Herd {
     return c.clone();
   }
 
+  /** Send one animal to a point at up to `speed` m/s. Set `held` first so the herd does not wander off. */
+  sendTo(a, x, z, speed) {
+    a.tx = x;
+    a.tz = z;
+    a.state = 'walk';
+    a.run = 1;
+    a.topSpeed = speed;
+    a.timer = 0;
+  }
+
+  /** Hand the animals back to their own routine, from wherever they are. */
+  release() {
+    if (!this.held) return;
+    this.held = false;
+    for (const a of this.animals) {
+      a.topSpeed = 0;
+      if (a.state !== 'walk') continue;
+      a.tx = a.x;                 // pull up here and go back to grazing
+      a.tz = a.z;
+    }
+  }
+
   update(dt, t, particles, dustColor) {
     const rnd = this.rnd;
     const horse = this.kind === 'horse';
     // the herd centre drifts to a new spot every so often; horses sometimes canter there together
-    this.moveTimer -= dt;
+    if (!this.held) this.moveTimer -= dt;
     if (this.moveTimer <= 0) {
       const zn = this.zone;
       for (let k = 0; k < 30; k++) {
@@ -184,7 +207,7 @@ class Herd {
       a.timer -= dt;
       let wantSpeed = 0;
       if (a.state === 'graze' || a.state === 'idle') {
-        if (a.timer <= 0) {
+        if (a.timer <= 0 && !this.held) {
           const r = rnd();
           if (r < 0.45) {
             const p = this.pickNear(new THREE.Vector2(a.x, a.z).lerp(this.centerTarget, 0.35), 9);
@@ -211,7 +234,7 @@ class Herd {
           let dh = want - a.heading;
           dh = Math.atan2(Math.sin(dh), Math.cos(dh));
           a.heading += THREE.MathUtils.clamp(dh, -dt * (a.run ? 2.4 : 1.3), dt * (a.run ? 2.4 : 1.3));
-          const top = a.run ? 6.5 : horse ? 1.35 : 0.85;
+          const top = a.topSpeed ? a.topSpeed : a.run ? 6.5 : horse ? 1.35 : 0.85;
           wantSpeed = Math.min(top, 0.4 + dist * 0.8) * (Math.abs(dh) > 1 ? 0.35 : 1);
         }
       }
@@ -219,7 +242,7 @@ class Herd {
       if (a.speed > 0.01) {
         a.x += Math.sin(a.heading) * a.speed * dt;
         a.z += Math.cos(a.heading) * a.speed * dt;
-        a.phase += (a.speed * dt * 2.6) / a.legH * 0.72;
+        a.phase += (Math.min(a.speed, 7) * dt * 2.6) / a.legH * 0.72;      // a gallop is a longer stride, not a faster one
       }
 
       // pose
