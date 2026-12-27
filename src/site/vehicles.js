@@ -337,6 +337,8 @@ export function buildTraffic(particles) {
     nextAt: 4,
     status: 'No vehicles on site',
     trips: 0,
+    // another road user the trucks must allow for: { safeSpeed(position, heading) in m/s, clear(position) }
+    roadUser: null,
   };
 
   function start(kind, t, near = false) {
@@ -346,6 +348,7 @@ export function buildTraffic(particles) {
     if (near) {
       // begin part-way down the road so the arrival is quick
       while (s < route.length && pointAt(route, s, _a).z > 215) s += 5;
+      if (state.roadUser && !state.roadUser.clear(_a)) s = 0;      // someone is there: come from the far end
     }
     state.active = { truck, route, s, v: route.vmax[Math.floor(s / route.ds)], hold: 0, stopIdx: 0, lastWet: -1e9, spin: 0 };
     truck.group.visible = true;
@@ -401,7 +404,8 @@ export function buildTraffic(particles) {
 
     const a = state.active;
     if (!a) {
-      if (state.enabled && t >= state.nextAt) start(state.nextKind, t, state.trips === 0);
+      const clear = !state.roadUser || state.roadUser.clear(routes[state.nextKind].samples[0]);
+      if (state.enabled && t >= state.nextAt && clear) start(state.nextKind, t, state.trips === 0);
       return;
     }
     const { truck, route } = a;
@@ -415,9 +419,9 @@ export function buildTraffic(particles) {
       state.status = `${truck.name} unloading diesel (${Math.ceil(a.hold)} s)`;
       if (a.hold <= 0) hose.visible = false;
     } else {
-      const target = route.vmax[i];
+      const target = state.roadUser ? Math.min(route.vmax[i], state.roadUser.safeSpeed(truck.group.position, a.heading)) : route.vmax[i];
       a.v += THREE.MathUtils.clamp(target - a.v, -2.6 * dt, 1.1 * dt);
-      a.v = Math.max(a.v, 0.3);
+      a.v = Math.max(a.v, target < 0.3 ? 0 : 0.3);      // creep, unless giving way
       a.s += a.v * dt;
       const stop = route.stops[a.stopIdx];
       if (stop && a.s >= stop.index * route.ds) {
