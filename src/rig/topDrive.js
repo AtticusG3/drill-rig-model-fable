@@ -230,6 +230,9 @@ export function buildHoistingAssembly(mast) {
   let lastQ = NaN;
   // inputs of the shared elevator shape, filled from the rig state on every update
   const st = { q: 20, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: YAW_WELL };
+  // the values the elevator, links and hydraulics were last drawn for (q, linkTilt, elevator,
+  // handlerYaw, elevatorUp x, y, z); NaN never equals anything, so the first update always draws
+  const poseKey = [NaN, NaN, NaN, NaN, NaN, NaN, NaN];
 
   const api = {
     group,
@@ -281,6 +284,11 @@ export function buildHoistingAssembly(mast) {
       }
       if (pose && Number.isFinite(pose.handlerYaw)) st.handlerYaw = pose.handlerYaw;
       handlerGroup.rotation.y = st.handlerYaw;
+      // the elevator, links and hydraulics read only q, linkTilt, elevator, elevatorUp and handlerYaw:
+      // rebuild their shapes only when one of those changes, so a still frame makes no garbage
+      const k = poseKey, u = st.elevatorUp;
+      if (k[0] === st.q && k[1] === st.linkTilt && k[2] === st.elevator && k[3] === st.handlerYaw && k[4] === u[0] && k[5] === u[1] && k[6] === u[2] && elevatorMeshes.length) return;
+      k[0] = st.q; k[1] = st.linkTilt; k[2] = st.elevator; k[3] = st.handlerYaw; k[4] = u[0]; k[5] = u[1]; k[6] = u[2];
       const shape = elevatorShape(st);
       if (!elevatorMeshes.length) buildElevator(shape);
       placeGroups(shape);

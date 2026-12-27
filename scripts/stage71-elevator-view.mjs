@@ -315,6 +315,60 @@ crit(rMissing.size === 0 && rWorst <= TOL, `drawn roughneck parts match the shar
 crit(rScale <= SCALE_TOL, `no roughneck mesh changes its world scale by more than ${SCALE_TOL}: largest ${rScale} (${rScaleAt || '-'})`);
 crit(rRebuilt === 0 && rMerged === 0 && floor.roughneck.parent === floor.group, `roughneck geometry built once, moved by transforms and left out of the static merge: ${rRebuilt} new geometries, ${rMerged} merged meshes in the roughneck`);
 crit(rnMeshes.length > 0 && rnMeshes.length <= RN_MESH_MAX, `roughneck drawn in ${rnMeshes.length} meshes (no more than ${RN_MESH_MAX})`);
+
+/* ---------------- no stale pose: the views skip rebuilding only when nothing they read changed ---------------- */
+// The top drive and floor views rebuild a shape only when a value it reads changes (fix round 1, M4).
+// Drive one real rig through a drilling connection, then a reset, a mode switch to Trip out, a loaded
+// state (taken part way through the drilling run) and a few still frames, updating both views from the
+// rig state after every tick as src/animations.js does. After each update every drawn elevator,
+// hydraulics, slips and roughneck part must match the shape for that state within TOL, so a pose left
+// over from before a reset, switch or load fails. Still frames must not rebuild: every rebuild
+// rewrites the hose chain vertices, so their position attribute version must not move.
+{
+  const vh = buildHoistingAssembly(buildMast()), vf = buildFloorEquipment();
+  const vs = new THREE.Scene();
+  vs.add(vh.group, vh.linkGroup, vf.group);
+  const rig = makeRig();
+  let worstS = 0, worstSAt = '', checked = 0, saved = null;
+  const sMiss = new Set();
+  const view = (label) => {
+    const s = rig.state;
+    vh.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s);
+    vf.update(s);
+    vs.updateMatrixWorld(true);
+    checked++;
+    const groups = [
+      [shapeBoxes(elevatorShape(s)), vh.elevatorParts()],
+      [shapeBoxes(hydraulicsShape(s)), vh.hydraulicsParts()],
+      [shapeBoxes(slipsShape(s)), vf.slipsParts()],
+      [shapeBoxes(roughneckShape(s)), vf.roughneckParts()],
+    ];
+    for (const [want, got] of groups) for (const [name, wb] of want) {
+      const pieces = got.get(name);
+      if (!pieces) { sMiss.add(name); continue; }
+      const d = boxDiff(drawnBox(pieces), wb);
+      if (!(d <= worstS)) { worstS = Number.isFinite(d) ? d : Infinity; worstSAt = `${name}, ${label}`; }
+    }
+  };
+  const tick = (label, n) => { for (let i = 0; i < n; i++) { rig.update(1 / 30, 0); view(label); } };
+  rig.setMode('drilling');
+  for (let i = 0; i < 90 * 30; i++) {
+    rig.update(1 / 30, 0); view('drilling');
+    if (!saved && rig.state.slips >= 0.999 && !rig.state.connected && rig.state.q > 20 && !rig.state.stand && !rig.state.single && !rig.state.build) saved = structuredClone(rig.state);
+  }
+  rig.reset(); view('after reset'); tick('after reset', 3);
+  rig.setMode('drilling'); tick('drilling again', 400);
+  rig.setMode('hoisting'); view('after a mode switch to Trip out'); tick('trip out', 300);
+  if (saved) { rig.loadState(saved); view('after loadState'); tick('after loadState', 3); }
+  // still frames: nothing changes, so nothing may rebuild
+  const s = rig.state;
+  const posBefore = [];
+  vs.traverse((o) => { if (o.isMesh && o.geometry && /hose/i.test(o.name)) posBefore.push([o, o.geometry.attributes.position.version]); });
+  for (let i = 0; i < 5; i++) { vh.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s); vf.update(s); }
+  const moved = posBefore.filter(([o, v]) => o.geometry.attributes.position.version !== v).map(([o]) => o.name);
+  crit(sMiss.size === 0 && worstS <= TOL && !!saved, `no stale pose after a reset, a mode switch or a loaded state: ${checked} updates, every drawn elevator, hydraulics, slips and roughneck part within ${fmt(worstS, 4)} m of its shape (limit ${TOL}, ${worstSAt || '-'})${saved ? '' : '; no state was saved to load'}`, sMiss.size ? [`parts missing: ${[...sMiss].join(', ')}`] : []);
+  crit(moved.length === 0, `a still frame rebuilds no shape: hose vertices rewritten in 5 still frames: ${moved.length ? moved.join(', ') : 'none'}`);
+}
 console.log(out.join('\n'));
 const total = out.filter((l) => /^(PASS|FAIL)/.test(l)).length;
 console.log(`\n${total - failed}/${total} drawn elevator, slips and roughneck checks passed`);

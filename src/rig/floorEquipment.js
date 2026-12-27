@@ -83,6 +83,11 @@ export function buildFloorEquipment() {
   mergeStatic(group, { owners: [], keep: [slips, roughneck] });
 
   const _top = new THREE.Vector3();
+  // The shapes are rebuilt only when a value they read changes (slips: s.slips; roughneck: roughneck,
+  // roughneckSwing, roughneckGrip, roughneckSpin), so a still frame makes no garbage. The key is the
+  // exact values, so a reset, mode switch or loaded state that changes any of them redraws at once.
+  let slipsKey = null;
+  const rnKey = [null, null, null, null];
   return {
     group,
     slips,
@@ -104,12 +109,20 @@ export function buildFloorEquipment() {
     },
     update(s) {
       // slips: the shared shape, set = wedged round the pipe in the bowl, pulled = slid up the taper
-      const shape = slipsShape(s);
-      placeGroupMeshes(shape, slipsBuilt);
-      slipsHose.update(shape.parts.find((p) => p.kind === 'hose').prims);
-      const rn = roughneckShape(s);
-      placeGroupMeshes(rn, rnBuilt);
-      rnHose.update(rnHoseRods(rn));
+      const sk = s.slips;
+      if (sk !== slipsKey) {
+        slipsKey = sk;
+        const shape = slipsShape(s);
+        placeGroupMeshes(shape, slipsBuilt);
+        slipsHose.update(shape.parts.find((p) => p.kind === 'hose').prims);
+      }
+      const r = rnKey;
+      if (s.roughneck !== r[0] || s.roughneckSwing !== r[1] || s.roughneckGrip !== r[2] || s.roughneckSpin !== r[3]) {
+        r[0] = s.roughneck; r[1] = s.roughneckSwing; r[2] = s.roughneckGrip; r[3] = s.roughneckSpin;
+        const rn = roughneckShape(s);
+        placeGroupMeshes(rn, rnBuilt);
+        rnHose.update(rnHoseRods(rn));
+      }
       // setback stands
       for (let i = 0; i < SLOT_COUNT; i++) {
         const m = stands[i];
