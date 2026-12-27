@@ -127,7 +127,7 @@ export const LAYOUT = Object.freeze({
   slipsBowlOuter: 0.25,       // bowl outer radius below the flange, assumption
   slipsFlangeOuter: 0.56,     // bowl flange outer radius, over the rotary bore (0.5 m), assumption
   slipsArmHalf: [0.028, 0.022], // arm half width and half height, assumption
-  slipsCylR: 0.46,            // radius of the cylinder rod end pins when set, assumption
+  slipsCylR: 0.52,            // radius of the cylinder rod end pins when set, assumption
   slipsBarrelR: 0.042,        // lift cylinder barrel radius, assumption
   slipsRodR: 0.02,            // lift cylinder rod radius, assumption
   slipsBarrelLen: 0.47,       // barrel length, assumption
