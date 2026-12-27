@@ -205,6 +205,9 @@ export function createState() {
     q,                       // hoist position: quill-bottom elevation
     linkTilt: 0,             // rad, + toward V-door
     elevator: 0,             // 0 open .. 1 latched
+    handlerYaw: Math.PI,     // rad about the well centre: 0 elevator doors to the V-door, PI doors to the drawworks side
+    handlerGoal: Math.PI,    // yaw the steps want; the handler turns to it only while the links hang vertical
+    elevatorUp: [0, 1, 0],   // unit vector up the elevator bore, eased toward elevatorGoalUp on every tick
     quillAngle: 0,
     rpm: 0,                  // actual quill RPM
     rpmSet: 120,             // driller set-point
@@ -276,6 +279,88 @@ export function clearTripState(s, { keepShoe = false } = {}) {
   s.fiveChecked = false;
   s.shoeChecked = false;
   if (!keepShoe) s.shoeCirculated = false;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pipe handler turn and elevator lean                                */
+/* ------------------------------------------------------------------ */
+const HANDLED = ['stand', 'single', 'build'];
+const _gE = new THREE.Vector3();
+const _gB = new THREE.Vector3();
+const _gP = new THREE.Vector3();
+const _gA = new THREE.Vector3();
+const _gU = new THREE.Vector3();
+const _gW = new THREE.Vector3();
+const _gX = new THREE.Vector3();
+
+/** Distance from point p to the axis segment of a pipe from `top` along `axis` for `len`. */
+function axisDistance(p, top, axis, len) {
+  _gA.copy(axis).multiplyScalar(len);
+  const k = clamp01(_gP.subVectors(p, top).dot(_gA) / _gA.lengthSq());
+  return p.distanceTo(_gB.copy(top).addScaledVector(_gA, k));
+}
+
+/**
+ * Where the elevator bore should point (unit vector up the bore). Holding pipe, it follows the pipe
+ * axis. Empty, it hangs in line with the links and lines up with the nearest handled pipe (stand,
+ * single, build or the string above the rotary table) as the seat point comes within
+ * elevatorAlignFar of it, fully by elevatorAlignNear.
+ */
+export function elevatorGoalUp(s, out = new THREE.Vector3()) {
+  for (const k of HANDLED) { const t = s[k]; if (t && t.latched) return out.copy(t.axis).negate().normalize(); }
+  if (s.stringInElevator) return out.set(0, 1, 0);
+  const E = elevatorPoint(s.q, s.linkTilt, _gE);
+  out.set(0, s.q + L.linkPivotLocal - E.y, -E.z).normalize();
+  let best = null;
+  let bd = Infinity;
+  for (const k of HANDLED) {
+    const t = s[k];
+    if (!t) continue;
+    const d = axisDistance(E, t.top, t.axis, t.len);
+    if (d < bd) { bd = d; best = t.axis; }
+  }
+  if (s.stringTopY > L.rotaryTopY) {
+    const d = axisDistance(E, _gX.set(0, s.stringTopY, 0), _gW.set(0, -1, 0), s.stringTopY - L.rotaryTopY);
+    if (d < bd) { bd = d; best = _gW; }
+  }
+  if (!best) return out;
+  const w = smooth(clamp01((L.elevatorAlignFar - bd) / (L.elevatorAlignFar - L.elevatorAlignNear)));
+  _gU.copy(best).negate();
+  return out.lerp(_gU, w).normalize();
+}
+
+/**
+ * One tick of the pipe handler and elevator: the handler turns toward handlerGoal at
+ * handlerTurnRate while the links hang vertical, and the elevator bore leans toward
+ * elevatorGoalUp at no more than elevatorTurnRate. Runs on every tick in every mode.
+ */
+export function tickHandler(s, dt) {
+  if (!(dt > 0)) return;
+  if (Math.abs(s.linkTilt) <= L.handlerTurnTiltMax) {
+    const d = s.handlerGoal - s.handlerYaw;
+    s.handlerYaw += Math.sign(d) * Math.min(Math.abs(d), L.handlerTurnRate * dt);
+  }
+  const want = elevatorGoalUp(s, _gW);
+  const up = _gU.fromArray(s.elevatorUp || [0, 1, 0]).normalize();
+  const a = up.angleTo(want);
+  const max = L.elevatorTurnRate * dt;
+  if (a <= max) up.copy(want);
+  else {
+    _gX.crossVectors(up, want);
+    if (_gX.lengthSq() < 1e-12) _gX.set(1, 0, 0);
+    up.applyAxisAngle(_gX.normalize(), max);
+  }
+  s.elevatorUp = up.toArray();
+}
+
+/**
+ * Set the elevator straight to where it should be, after reset, a loaded state or Live hand-back
+ * (the ticks the contract exempts from the turn limit). The handler goes to its goal only while
+ * the links hang vertical, as it does when it turns.
+ */
+export function settleHandler(s) {
+  if (Math.abs(s.linkTilt) <= L.handlerTurnTiltMax) s.handlerYaw = s.handlerGoal;
+  s.elevatorUp = elevatorGoalUp(s, _gW).toArray();
 }
 
 const _E = new THREE.Vector3();

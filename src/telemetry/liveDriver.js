@@ -198,6 +198,11 @@ export class LiveDriver {
       const slot = nextFullSlot(s);
       if (slot >= 0 && s.q > this.latchQ(slot) - L.liveRackTiltBelowLatch) tiltGoal = RACK_TILT;
     }
+    // the pipe handler turns the elevator doors to the V-door for a stand, and away from it for the
+    // string at the well; the links stay vertical until it has turned and the doors are open
+    const wantV = !!this.stand || (!s.connected && !s.stringInElevator);
+    s.handlerGoal = wantV ? 0 : Math.PI;
+    if (!this.stand && tiltGoal !== 0 && (Math.abs(s.handlerYaw - s.handlerGoal) > 1e-6 || s.elevator > 0.01)) tiltGoal = 0;
     // a string hanging in the elevator moves only with the block: its links take the least tilt that
     // keeps the elevator off the floor at once, rather than easing (an eased tilt would lift and drop the
     // elevator, and the string, while the block moved near the floor)

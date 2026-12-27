@@ -351,6 +351,40 @@ function* mixSlug(s) {
 /** Slug settling rise of the trip tank (m3). */
 const SETTLE_RISE = L.slugVolume * (L.slugDensity / L.mudDensity - 1);
 
+/** Pipe handler yaw for each side: elevator doors to the V-door (stands, singles) or away from it (the string at the well). */
+const YAW_V_DOOR = 0;
+const YAW_WELL = Math.PI;
+/**
+ * Link tilt inside a step that also sets the handler goal. With no turn needed the links go from
+ * their start tilt to t1 over the step. When the handler must turn, the links come back to vertical
+ * over the first linkTiltTurnShare of the step, wait there while it turns, then tilt to t1 in what
+ * is left. The step keeps its own duration.
+ */
+function tiltTurn(goal) {
+  let t0 = 0;
+  let turn = false;
+  let f1 = -1;
+  return {
+    begin(s) { t0 = s.linkTilt; s.handlerGoal = goal; turn = Math.abs(s.handlerYaw - goal) > 1e-6; f1 = -1; },
+    at(s, t1, f) {
+      if (!turn) return lerp(t0, t1, f);
+      if (Math.abs(s.handlerYaw - goal) > 1e-6) return lerp(t0, 0, smooth(clamp01(f / L.linkTiltTurnShare)));
+      if (f1 < 0) f1 = f;
+      return f1 >= 1 ? t1 : lerp(0, t1, smooth(clamp01((f - f1) / (1 - f1))));
+    },
+  };
+}
+/** Open the elevator, then tilt the links to drill-down: doors over the first doorsOpenShare, links in the rest. */
+function tiltDrillDownStep() {
+  let t0 = 0;
+  let e0 = 0;
+  const share = L.doorsOpenShare;
+  return step('tiltDrillDown', 1.5, (s, k) => {
+    s.elevator = lerp(e0, 0, smooth(clamp01(k / share)));
+    s.linkTilt = lerp(t0, DRILL_TILT, smooth(clamp01((k - share) / (1 - share))));
+  }, { begin: (s) => { t0 = s.linkTilt; e0 = s.elevator; s.handlerGoal = YAW_WELL; } });
+}
+
 function breakOutTopDrive() {
   let q0 = 0;
   return spin('breakOutTopDrive', ACT.breakOut.screen, -3, (s, d) => { s.quillAngle += d; }, {
@@ -367,10 +401,10 @@ function breakOutTopDrive() {
 
 /** Free top drive onto the string held in the slips. */
 function* makeUpToString() {
-  let tilt0 = 0;
+  const tt = tiltTurn(YAW_WELL);
   yield move('lowerToString', (st) => st.stringTopY + SAVER, emptyLimit, {
-    begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; },
-    during: (st, f) => { st.linkTilt = lerp(tilt0, DRILL_TILT, f); },
+    begin: (st) => { tt.begin(st); st.elevator = 0; },
+    during: (st, f) => { st.linkTilt = tt.at(st, DRILL_TILT, f); },
   });
   yield spin('spinInSaver', ACT.makeUp.screen, 4, (st, d) => { st.quillAngle += d; }, { end: (st) => { st.connected = true; st.saverMadeUp = true; } });
 }
@@ -395,7 +429,7 @@ function* stabAndSpinIn(key) {
 
 /** Top drive comes down onto a made-up stand and spins the saver sub in; the stand joins the string. */
 function* makeUpTopDriveTo(key) {
-  yield tween('lowerTopDriveToStand', 0, { q: (st) => st[key].top.y + SAVER }, { speed: 1.2, minDur: 1.5 });
+  yield tween('lowerTopDriveToStand', 0, { q: (st) => st[key].top.y + SAVER }, { speed: 1.2, minDur: 1.5, begin: (st) => { st.handlerGoal = YAW_WELL; } });
   yield spin('spinInSaver', ACT.makeUp.screen, 4, (st, d) => { st.quillAngle += d; }, {
     end: (st) => {
       const t = st[key];
@@ -426,7 +460,7 @@ function* pickStandFromSetback(s, slot) {
   if (Math.abs(s.q - qLatch) < 1e-6 && Math.abs(s.linkTilt - RACK_TILT) < 1e-6) s.elevator = 0;
   else yield move('hoistToBoard', qLatch, emptyLimit, {
     minDur: 3,
-    begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; },
+    begin: (st) => { tilt0 = st.linkTilt; st.elevator = 0; st.handlerGoal = YAW_V_DOOR; },
     during: (st) => { st.linkTilt = tiltProfileUp(st.q, tilt0, qLatch); },
   });
   yield step('derrickmanPull', 3.5, (st, k) => {
@@ -503,7 +537,7 @@ function* addStandAndWashDown(s) {
   } else {
     yield* makeUpToString();
   }
-  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield tiltDrillDownStep();
   yield pullSlips();
   if (s.tripTankLinedUp) yield lineOffTripTank();
   yield* pumpsUp(s);
@@ -653,7 +687,7 @@ function* addStandToString(s) {
   yield* pickStandFromSetback(s, nextFullSlot(s));
   yield* stabAndSpinIn('stand');
   yield* makeUpTopDriveTo('stand');
-  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield tiltDrillDownStep();
   yield pullSlips();
   yield* pumpsUp(s);
   yield* startRotation();
@@ -674,7 +708,7 @@ function* drillingConnection(s) {
   yield* pickStandFromSetback(s, nextFullSlot(s));
   yield* stabAndSpinIn('stand');
   yield* makeUpTopDriveTo('stand');
-  yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+  yield tiltDrillDownStep();
   yield pullSlips();
   yield* pumpsUp(s);
   yield* startRotation();
@@ -708,7 +742,7 @@ export function* drillingProgram(s) {
     yield* addStandAndWashDown(s);
   } else {
     if (s.tripTankLinedUp) yield lineOffTripTank();
-    if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+    if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tiltDrillDownStep();
     if (s.slips > 0) yield pullSlips();
     yield* pumpsUp(s);
     // wash and ream down with rotation, then ease onto bottom (drilling manual practice)
@@ -800,7 +834,12 @@ function* tripOutPreparation(s) {
   if (midStand) {
     // slips under the lower connection; the iron roughneck breaks it out at the floor, so the stand
     // above it hangs from the saver sub (Varco TDS-11SA back-reaming order: stand first, then top drive)
-    yield tween('setSlipsMidStand', ACT.slips.screen, { slips: 1, elevator: 1, linkTilt: 0 });
+    let mt0 = 0;
+    yield tween('setSlipsMidStand', ACT.slips.screen, { slips: 1 }, {
+      begin: (st) => { mt0 = st.linkTilt; },
+      during: (st, k) => { st.linkTilt = lerp(mt0, 0, smooth(clamp01(k / 0.6))); st.elevator = smooth(clamp01((k - 0.6) / 0.4)); },
+      end: (st) => { st.handlerGoal = YAW_V_DOOR; },
+    });
     yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });
     yield spin('breakOutLower', 2.5, -5, (st, d) => { st.stand.spin += d; st.roughneckSpin += d * 4; }, {
       begin: (st) => {
@@ -945,7 +984,7 @@ export function* tripInProgram(s) {
       // bottom is within the block's reach: wash down and tag as Drilling does, no stand to run
       yield* stopRotation(s);
       if (s.tripTankLinedUp) yield lineOffTripTank();
-      if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tween('tiltDrillDown', 1.5, { elevator: 0, linkTilt: DRILL_TILT });
+      if (s.linkTilt < DRILL_TILT - 0.01 || s.elevator > 0) yield tiltDrillDownStep();
       if (s.slips > 0) yield pullSlips();
       yield* pumpsUp(s);
       yield* startRotation();
@@ -1003,7 +1042,8 @@ function* runStandIn(s, slot) {
     },
   });
   yield tween('pickUpRun', ACT.slips.screen, { q: (st) => st.q + 0.2, slips: 0 });
-  yield move('runStand', (st) => st.q - (st.stringTopY - STUMP_Y), stringLimit('running'), { minDur: ACT.running.screen });
+  yield move('runStand', (st) => st.q - (st.stringTopY - STUMP_Y), stringLimit('running'), { minDur: ACT.running.screen,
+    begin: (st) => { const b = st.bitDepth + (st.stringTopY - STUMP_Y); if (!st.shoeCirculated && b < L.shoeDepth && b + STAND > L.shoeDepth) st.handlerGoal = YAW_WELL; } });
   yield tween('slackOffRun', ACT.slips.screen, { slips: 1 });
   yield tween('openElevator', ACT.latch.screen, { elevator: 0, q: (st) => st.q + 0.3 }, {
     begin: (st) => { st.stringInElevator = false; },
@@ -1134,7 +1174,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
     yield tween('liftElevatorClear', 1.5, { q: (st) => qForElevatorY(st.build.top.y + L.mouseholeElevatorClear, st.linkTilt), elevator: 0 });
   }
   let q0 = 0;
-  let t0 = 0;
+  const ct = tiltTurn(YAW_V_DOOR);
   let sk0 = 0;
   yield {
     key: 'catwalkRaise',
@@ -1143,7 +1183,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
     duration: 6,
     begin(st) {
       q0 = st.q;
-      t0 = st.linkTilt;
+      ct.begin(st);
       sk0 = st.skateS;
       this.duration = Math.max(6, Math.abs(PICK.q - q0) / H);
     },
@@ -1153,7 +1193,7 @@ function* fetchJoint(s, { safePoint = false } = {}) {
       st.skateS = lerp(sk0, skateBehind(sTop0), e);
       st.q = lerp(q0, PICK.q, e);
       // the fingerboard, the V-door pick-up point and the mousehole are all on the same side: one tilt move
-      st.linkTilt = lerp(t0, PICK_TILT, e);
+      st.linkTilt = ct.at(st, PICK_TILT, e);
       st.elevator = 0;
     },
   };

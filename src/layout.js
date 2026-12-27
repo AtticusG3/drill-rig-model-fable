@@ -44,6 +44,14 @@ export const LAYOUT = Object.freeze({
   drillDownTiltDeg: 58,   // link-tilt "drill-down" position
   pickupTiltDeg: 50,      // link tilt to reach the V-door pick-up point
   rackTiltDeg: 50,        // link tilt toward the fingerboard (+ = toward the V-door, where the stands rack)
+  // Pipe handler and elevator turn (stage 7 part B1, owner-approved handler turn): model values
+  handlerTurnRate: Math.PI / 2,      // rad/s the pipe handler turns the links and elevator about the well centre, assumption
+  handlerTurnTiltMax: 0.01,          // rad, the handler turns only while the links hang within this of vertical, assumption
+  elevatorTurnRate: Math.PI / 2,     // rad/s of tick time the elevator leans toward its goal, assumption (study: 3 deg a tick at 30 ticks a second)
+  elevatorAlignFar: 1.5,             // m from the seat point to the nearest handled pipe where an empty elevator starts lining up with it, assumption
+  elevatorAlignNear: 0.6,            // m where it is fully lined up with that pipe, assumption
+  doorsOpenShare: 0.4,               // share of tiltDrillDown in which the elevator doors open before the links tilt, assumption
+  linkTiltTurnShare: 0.25,           // share of a step in which the links come back to vertical when the handler must turn first, assumption
 
   // Tubulars
   pipeOD: 0.127,

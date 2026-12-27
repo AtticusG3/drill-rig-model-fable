@@ -1,5 +1,5 @@
 import { LAYOUT as L } from '../layout.js';
-import { createState, deriveState, clearTripState, SAVER, STUMP_Y } from './rigState.js';
+import { createState, deriveState, clearTripState, tickHandler, settleHandler, SAVER, STUMP_Y } from './rigState.js';
 import { Sequencer, tickRotation } from './sequencer.js';
 import {
   idleProgram, drillingProgram, tripOutProgram, tripInProgram, buildStandsProgram, handOverProgram, needsHandOver, handOverBlocked,
@@ -84,6 +84,7 @@ export class ModeController {
   constructor() {
     this.state = createState();
     deriveState(this.state);
+    settleHandler(this.state);
     this.seq = new Sequencer(this.state);
     this.mode = 'idle';
     this.pending = null;
@@ -140,6 +141,8 @@ export class ModeController {
    */
   leaveLive() {
     if (this.live && this.live.attached) this.live.detach(this.state);
+    deriveState(this.state);
+    settleHandler(this.state);
     this.state.external = false;
     this.mode = 'idle';
     this.toManual();
@@ -238,6 +241,7 @@ export class ModeController {
     Object.keys(this.state).forEach((k) => delete this.state[k]);
     Object.assign(this.state, fresh, { rpmSet: fresh.rpmSet });
     deriveState(this.state);
+    settleHandler(this.state);
     this.state.label = 'Idle';
     this.state.activity = 'idle';
     this.mode = 'idle';
@@ -255,6 +259,7 @@ export class ModeController {
     Object.assign(s, structuredClone(plain));
     for (const key of ['stand', 'single', 'build']) if (s[key]) throw new Error(`loadState: ${key} in hand is not a safe point`);
     deriveState(s);
+    settleHandler(s);
     this.mode = 'idle';
     this.pending = null;
     this.hoistTarget = s.q;
@@ -327,6 +332,7 @@ export class ModeController {
       if (s.rpm < 1e-6 && !s.manualRotation) s.rpm = 0;
     }
     tickRotation(s, dt);
+    tickHandler(s, dt);
     deriveState(s);
   }
 
@@ -346,6 +352,7 @@ export class ModeController {
     const prevQ = s.q;
     const snap = this.live.update(s, dt, nowMs);
     tickRotation(s, dt);
+    tickHandler(s, dt);
     deriveState(s);
     const ch = snap && snap.channels;
     const live = snap && snap.link === 'live';
