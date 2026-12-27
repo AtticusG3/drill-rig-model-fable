@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LAYOUT as L } from '../layout.js';
 import {
-  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth, setStringTop,
+  JOINT, STAND, STUMP_Y, SAVER, DRILL_TILT, RACK_TILT, LINK_DROP, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot, makeTubularState, smooth, setStringTop, YAW_V_DOOR, YAW_WELL,
 } from '../sim/rigState.js';
 
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -201,7 +201,7 @@ export class LiveDriver {
     // the pipe handler turns the elevator doors to the V-door for a stand, and away from it for the
     // string at the well; the links stay vertical until it has turned and the doors are open
     const wantV = !!this.stand || (!s.connected && !s.stringInElevator);
-    s.handlerGoal = wantV ? 0 : Math.PI;
+    s.handlerGoal = wantV ? YAW_V_DOOR : YAW_WELL;
     if (!this.stand && tiltGoal !== 0 && (Math.abs(s.handlerYaw - s.handlerGoal) > 1e-6 || s.elevator > 0.01)) tiltGoal = 0;
     // a string hanging in the elevator moves only with the block: its links take the least tilt that
     // keeps the elevator off the floor at once, rather than easing (an eased tilt would lift and drop the

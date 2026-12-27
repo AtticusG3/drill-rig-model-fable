@@ -52,6 +52,8 @@ export const LAYOUT = Object.freeze({
   elevatorAlignNear: 0.6,            // m where it is fully lined up with that pipe, assumption
   doorsOpenShare: 0.4,               // share of tiltDrillDown in which the elevator doors open before the links tilt, assumption
   linkTiltTurnShare: 0.25,           // share of a step in which the links come back to vertical when the handler must turn first, assumption
+  midStandTiltShare: 0.6,            // share of setSlipsMidStand in which the links come back to vertical, assumption
+  midStandLatchShare: 0.4,           // share at the end of setSlipsMidStand in which the elevator closes, assumption
 
   // Tubulars
   pipeOD: 0.127,

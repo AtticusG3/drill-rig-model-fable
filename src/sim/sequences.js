@@ -4,7 +4,7 @@ import {
   TAU, JOINT, STAND, STUMP_Y, SAVER, Q_SLIPS, Q_TRIP_LATCH, Q_MID_STAND, DRILL_TILT, PICK_TILT, RACK_TILT, fingerExit,
   smooth, lerp, clamp01, elevatorPoint, linkTiltMin, qForElevatorY, slotPos, nextFullSlot, nextEmptySlot,
   RACK_PICK_LIST, rackPipeX, rackLayerY, troughFrame, troughPoint, PICK, makeTubularState, poseBottomFixed,
-  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop, clearTripState,
+  MOUSE_Z, MOUSE_TILT, MOUSE_TOP_Y, setStringTop, clearTripState, YAW_V_DOOR, YAW_WELL,
 } from './rigState.js';
 import { STEP_LABELS as S } from './stepLabels.js';
 
@@ -351,9 +351,6 @@ function* mixSlug(s) {
 /** Slug settling rise of the trip tank (m3). */
 const SETTLE_RISE = L.slugVolume * (L.slugDensity / L.mudDensity - 1);
 
-/** Pipe handler yaw for each side: elevator doors to the V-door (stands, singles) or away from it (the string at the well). */
-const YAW_V_DOOR = 0;
-const YAW_WELL = Math.PI;
 /**
  * Link tilt inside a step that also sets the handler goal. With no turn needed the links go from
  * their start tilt to t1 over the step. When the handler must turn, the links come back to vertical
@@ -837,7 +834,7 @@ function* tripOutPreparation(s) {
     let mt0 = 0;
     yield tween('setSlipsMidStand', ACT.slips.screen, { slips: 1 }, {
       begin: (st) => { mt0 = st.linkTilt; },
-      during: (st, k) => { st.linkTilt = lerp(mt0, 0, smooth(clamp01(k / 0.6))); st.elevator = smooth(clamp01((k - 0.6) / 0.4)); },
+      during: (st, k) => { st.linkTilt = lerp(mt0, 0, smooth(clamp01(k / L.midStandTiltShare))); st.elevator = smooth(clamp01((k - 1 + L.midStandLatchShare) / L.midStandLatchShare)); },
       end: (st) => { st.handlerGoal = YAW_V_DOOR; },
     });
     yield tween('roughneckIn', ACT.roughneck.screen, { roughneck: 1 });

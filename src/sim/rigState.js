@@ -8,6 +8,9 @@ import { LAYOUT as L } from '../layout.js';
 
 export const DEG = Math.PI / 180;
 export const TAU = Math.PI * 2;
+/** Pipe handler yaw for each side: elevator doors to the V-door (stands, singles) or away from it (the string at the well). */
+export const YAW_V_DOOR = 0;
+export const YAW_WELL = Math.PI;
 export const JOINT = L.pipeJointLength;
 export const STAND = JOINT * L.standJoints;
 export const STUMP_Y = L.rotaryTopY + L.stickup;            // top of the box tool joint held in the slips
@@ -205,8 +208,8 @@ export function createState() {
     q,                       // hoist position: quill-bottom elevation
     linkTilt: 0,             // rad, + toward V-door
     elevator: 0,             // 0 open .. 1 latched
-    handlerYaw: Math.PI,     // rad about the well centre: 0 elevator doors to the V-door, PI doors to the drawworks side
-    handlerGoal: Math.PI,    // yaw the steps want; the handler turns to it only while the links hang vertical
+    handlerYaw: YAW_WELL,    // rad about the well centre: 0 elevator doors to the V-door, PI doors to the drawworks side
+    handlerGoal: YAW_WELL,   // yaw the steps want; the handler turns to it only while the links hang vertical
     elevatorUp: [0, 1, 0],   // unit vector up the elevator bore, eased toward elevatorGoalUp on every tick
     quillAngle: 0,
     rpm: 0,                  // actual quill RPM
