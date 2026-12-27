@@ -1,0 +1,165 @@
+// Stage 7 part B1 drawn elevator check. Builds the top drive view (src/rig/topDrive.js) with DOM
+// stubs, poses it from real rig states and from set poses, and compares the world bounds of each
+// drawn elevator part with the bounds of the same part of the shared shape (src/sim/elevatorShape.js).
+// It also checks that each link meets the elevator's link ear and the pipe handler's link ear, that
+// the elevator geometry is built once, and that the moving parts are left out of the static merge.
+//
+//   node scripts/stage71-elevator-view.mjs
+import * as THREE from 'three';
+import { makeRig, run, fmt, L } from './lib/stage7-harness.mjs';
+import { elevatorShape, linkEnds } from '../src/sim/elevatorShape.js';
+import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
+
+const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
+const LINK_TOL = 0.002;     // m, link end to ear centre
+
+/* ---------------- DOM stubs, as the site smoke test uses ---------------- */
+const grad = { addColorStop() {} };
+const ctxStub = new Proxy({}, {
+  get(t, k) {
+    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
+    if (k === 'measureText') return () => ({ width: 10 });
+    if (k in t) return t[k];
+    return () => {};
+  },
+  set(t, k, v) { t[k] = v; return true; },
+});
+function makeEl(tag) {
+  return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
+}
+globalThis.document = { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
+globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+const { buildMast } = await import('../src/rig/mast.js');
+const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
+
+/* ---------------- shape part bounds ---------------- */
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const AX = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
+function primBox(pr, out) {
+  if (pr.type === 'box') {
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
+      out.expandByPoint(pr.centre.clone().addScaledVector(pr.axes[0], a * pr.half[0]).addScaledVector(pr.axes[1], b * pr.half[1]).addScaledVector(pr.axes[2], c * pr.half[2]));
+    }
+  } else if (pr.type === 'arc') {
+    // swept circle of radius tube in the plane normal to the centre line: its extent along axis e
+    // is tube * sqrt(1 - (t . e)^2) about the centre line point
+    const N = 720;
+    for (let i = 0; i <= N; i++) {
+      const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
+      const p = pr.centre.clone().addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
+      const t = V().addScaledVector(pr.u, -Math.sin(a)).addScaledVector(pr.v, Math.cos(a)).normalize();
+      const ext = AX.map((e) => pr.tube * Math.sqrt(Math.max(0, 1 - t.dot(e) ** 2)));
+      out.expandByPoint(V(p.x - ext[0], p.y - ext[1], p.z - ext[2]));
+      out.expandByPoint(V(p.x + ext[0], p.y + ext[1], p.z + ext[2]));
+    }
+  } else {
+    const N = 720;
+    for (let i = 0; i <= N; i++) {
+      const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
+      const d = V().addScaledVector(pr.u, Math.cos(a)).addScaledVector(pr.v, Math.sin(a));
+      for (const [r, h] of pr.profile) out.expandByPoint(pr.centre.clone().addScaledVector(d, r).addScaledVector(pr.n, h));
+    }
+  }
+  return out;
+}
+function shapeBoxes(shape) {
+  const m = new Map();
+  for (const p of shape.parts) {
+    const b = new THREE.Box3();
+    for (const pr of p.prims) primBox(pr, b);
+    m.set(p.name, b);
+  }
+  return m;
+}
+function boxDiff(a, b) {
+  return Math.max(...['x', 'y', 'z'].flatMap((k) => [Math.abs(a.min[k] - b.min[k]), Math.abs(a.max[k] - b.max[k])]));
+}
+
+/* ---------------- states ---------------- */
+const poses = [];
+const pose = (label, s) => poses.push({ label, s: structuredClone({ q: s.q, quillAngle: s.quillAngle || 0, linkTilt: s.linkTilt, elevator: s.elevator, elevatorUp: s.elevatorUp, handlerYaw: s.handlerYaw }) });
+// set poses: open, part open, closed, at both handler turns, at racking and drill-down tilt, leaning
+for (const yaw of [YAW_WELL, YAW_V_DOOR, Math.PI / 2, 2.3]) {
+  for (const [tilt, tn] of [[0, 'vertical'], [RACK_TILT, 'racking tilt'], [DRILL_TILT, 'drill-down tilt'], [-0.2, 'tilted back']]) {
+    for (const e of [0, 0.02, 0.5, 0.97, 1]) {
+      const lean = V(0.12 * Math.sin(yaw + tilt), 1, 0.2 * Math.cos(yaw) + tilt).normalize().toArray();
+      pose(`yaw ${fmt(yaw, 2)} ${tn} elevator ${e}`, { q: 20 + 5 * tilt, linkTilt: tilt, elevator: e, elevatorUp: lean, handlerYaw: yaw });
+    }
+  }
+}
+// real states from a drilling connection and a trip out, every 2 s
+const nSet = poses.length;
+for (const [mode, time] of [['drilling', 120], ['hoisting', 260]]) {
+  const rig = makeRig();
+  rig.setMode(mode);
+  let t = 0;
+  run(rig, { maxTime: time, stopWhenIdle: false, onTick: (r, g) => { t += 1 / 30; if (Math.round(t * 30) % 60 === 0) pose(`${mode} ${fmt(t, 0)} s "${r.label}"`, g.state); } });
+}
+
+/* ---------------- build and measure ---------------- */
+const mast = buildMast();
+const hoist = buildHoistingAssembly(mast);
+const scene = new THREE.Scene();
+scene.add(hoist.group, hoist.linkGroup);
+const geoms0 = new Set();
+hoist.linkGroup.traverse((o) => { if (o.geometry) geoms0.add(o.geometry); });
+const drawn = hoist.elevatorParts();
+const handler = hoist.group.getObjectByName('PipeHandler');
+const linkMeshes = ['ElevatorLinkLeft', 'ElevatorLinkRight'].map((n) => hoist.linkGroup.getObjectByName(n));
+const fails = [];
+let worst = 0, worstAt = '', worstLink = 0, worstLinkAt = '', worstTop = 0, worstTopAt = '';
+const missing = new Set();
+const _a = V(), _b = V(), _ax = V();
+for (const { label, s } of poses) {
+  hoist.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s);
+  scene.updateMatrixWorld(true);
+  const shape = elevatorShape(s);
+  const want = shapeBoxes(shape);
+  for (const [name, wb] of want) {
+    const meshes = drawn.get(name);
+    if (!meshes) { missing.add(name); continue; }
+    const db = new THREE.Box3();
+    for (const m of meshes) db.expandByObject(m, true);
+    const d = boxDiff(db, wb);
+    if (d > worst) { worst = d; worstAt = `${name}, ${label}`; }
+    if (d > TOL && fails.length < 12) fails.push(`${name} drawn bounds differ by ${fmt(d, 4)} m at ${label}`);
+  }
+  for (const name of drawn.keys()) if (!want.has(name)) missing.add(`${name} (drawn, not in the shape)`);
+  // links: each drawn beam runs from the handler's link ear to the elevator's link ear centre
+  const ends = linkEnds(s, shape.frame);
+  for (let i = 0; i < 2; i++) {
+    const m = linkMeshes[i];
+    _ax.set(0, 1, 0).applyQuaternion(m.quaternion);
+    _a.copy(m.position).addScaledVector(_ax, -m.scale.y / 2);
+    _b.copy(m.position).addScaledVector(_ax, m.scale.y / 2);
+    const d = Math.max(_a.distanceTo(ends[i].top), _b.distanceTo(ends[i].bottom));
+    const earC = shape.parts.find((p) => p.name === (i ? 'earRight' : 'earLeft')).prims[0].centre;
+    const dEar = _b.distanceTo(earC.clone().addScaledVector(shape.frame.y, 0));
+    const dd = Math.max(d, dEar);
+    if (dd > worstLink) { worstLink = dd; worstLinkAt = `${i ? 'right' : 'left'} link, ${label}`; }
+    // the handler's link ear: the top of the link sits at its centre
+    const ear = V(ends[i].sx * L.linkPivotX, L.linkPivotLocal, 0);
+    handler.localToWorld(ear);
+    const dt = ear.distanceTo(_a);
+    if (dt > worstTop) { worstTop = dt; worstTopAt = `${i ? 'right' : 'left'} link, ${label}`; }
+  }
+}
+const geoms1 = new Set();
+hoist.linkGroup.traverse((o) => { if (o.geometry) geoms1.add(o.geometry); });
+const rebuilt = [...geoms1].filter((g) => !geoms0.has(g)).length;
+// moving parts stay out of the merge: every elevator mesh and link is its own mesh, not MergedStatic
+let merged = 0;
+hoist.linkGroup.traverse((o) => { if (o.name === 'MergedStatic') merged++; });
+const handlerMerged = handler && handler.parent === hoist.group;
+
+const out = [];
+let failed = 0;
+const crit = (ok, text, more = []) => { if (!ok) failed++; out.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) out.push(`      ${m}`); };
+crit(missing.size === 0 && worst <= TOL, `drawn elevator parts match the shared shape within ${TOL} m in ${poses.length} states (${nSet} set poses, ${poses.length - nSet} from runs): largest bounds difference ${fmt(worst, 4)} m (${worstAt})`, [...(missing.size ? [`parts missing or extra: ${[...missing].join(', ')}`] : []), ...fails]);
+crit(worstLink <= LINK_TOL && worstTop <= LINK_TOL, `links meet the elevator's and the pipe handler's link ears at every tilt and yaw: worst ${fmt(worstLink, 4)} m at the elevator (${worstLinkAt}), ${fmt(worstTop, 4)} m at the handler (${worstTopAt})`);
+crit(rebuilt === 0, `elevator geometry built once and moved by transforms: ${rebuilt} new geometries after ${poses.length} updates`);
+crit(merged === 0 && !!handlerMerged, `moving parts left out of the static merge: ${merged} merged meshes among the links and elevator; pipe handler ${handler ? 'is its own group on the hoist' : 'missing'}`);
+console.log(out.join('\n'));
+console.log(`\n${4 - failed}/4 drawn elevator checks passed`);
+process.exit(failed ? 1 : 0);

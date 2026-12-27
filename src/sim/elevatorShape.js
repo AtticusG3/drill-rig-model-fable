@@ -4,23 +4,31 @@ import { getElevatorPoint, smooth, clamp01 } from './rigState.js';
 
 /**
  * Shape of the elevator for a rig state, in world space, as plain primitives that a view can draw
- * and a check can measure. Pure: no meshes, no browser APIs.
+ * and a check can measure. Pure: no meshes, no browser APIs. The view (src/rig/topDrive.js) builds
+ * one mesh per primitive once and moves it by the primitive's frame on every frame, so the drawn
+ * elevator is this shape; scripts/stage71-elevator-view.mjs compares the two.
  *
  * Local frame: origin at the seat point, +y up the bore (s.elevatorUp), turned by s.handlerYaw
  * about it. The body is the half ring on local -z; the two doors are hinged at its ends and swing
  * out to local +z as the elevator opens (s.elevator 0 open, 1 latched).
+ *
+ * Every primitive keeps its size and profile in every state; only its frame moves. The gripping
+ * faces keep the closed profile and draw back by sliding out along the middle of their arc.
  *
  * Primitives (all vectors are THREE.Vector3 in world space):
  *   box:  { type, centre, axes: [x, y, z] unit vectors, half: [hx, hy, hz] }
  *   arc:  { type, centre, u, v, a0, a1, radius, tube }  centre line centre + radius (cos a u + sin a v), a0..a1
  *   ring: { type, centre, u, v, n, a0, a1, profile }    profile [[r, h], ...] closed polygon swept about n,
  *                                                       r out from centre in the u,v plane, h along n
- * Parts: [{ name, kind: 'body' | 'door' | 'ear' | 'latch' | 'grip', prims }]
+ * Parts: [{ name, kind: 'body' | 'door' | 'ear' | 'latch' | 'hinge' | 'grip', prims }]
  */
 const R = L.elevatorRingRadius;
 const TUBE = L.elevatorRingTube;
-const _E = new THREE.Vector3();
 const _Y = new THREE.Vector3(0, 1, 0);
+const D = Math.PI / 180;
+
+/** Arcs (rad) of the gripping faces, in the u,v frame of the body or of their door. */
+const FACE_ARCS = { faceBodyLeft: [100 * D, 165 * D], faceBodyRight: [15 * D, 80 * D], faceDoor: [15 * D, 75 * D] };
 
 /** World frame of the elevator: origin and unit axes x, y (up the bore), z (door side). */
 export function elevatorFrame(s) {
@@ -56,7 +64,18 @@ function faceProfile(rb) {
   return [[rb, yb], [back, yb], [back, yt], [rt, yt], [rb, ys]];
 }
 
-/** Bore radius of the gripping faces: closed bore when latched, back inside the ring as it opens. */
+/** Hinge pin profile: shaft through the body and door knuckles, head resting on top of the ring. */
+function pinProfile() {
+  const r = L.elevatorPinRadius;
+  const rh = L.elevatorPinHeadRadius;
+  const [y0, y1, y2] = L.elevatorPinY;
+  return [[0, y0], [r, y0], [r, y1], [rh, y1], [rh, y2], [0, y2]];
+}
+
+/**
+ * Bore radius of the gripping faces at the middle of each face: closed bore when latched, back
+ * inside the ring as it opens.
+ */
 export function faceBoreRadius(elevator) {
   const f = smooth(clamp01((1 - elevator) / L.elevatorFaceRetractShare));
   const closed = L.elevatorBoreClosed / 2;
@@ -79,11 +98,19 @@ function doorLocal(sx, th) {
   };
 }
 
+/** A gripping face on the circle (centre, u, v), slid out by `out` along the middle of its arc. */
+function face(name, centre, u, v, n, arc, prof, out) {
+  const am = (arc[0] + arc[1]) / 2;
+  const c = centre.clone().addScaledVector(u, out * Math.cos(am)).addScaledVector(v, out * Math.sin(am));
+  return { name, kind: 'grip', prims: [{ type: 'ring', centre: c, u: u.clone(), v: v.clone(), n: n.clone(), a0: arc[0], a1: arc[1], profile: prof }] };
+}
+
 export function elevatorShape(s) {
   const f = elevatorFrame(s);
   const th = (1 - clamp01(s.elevator)) * L.elevatorDoorSwing;
-  const rb = faceBoreRadius(clamp01(s.elevator));
-  const prof = faceProfile(rb);
+  const closed = L.elevatorBoreClosed / 2;
+  const out = faceBoreRadius(clamp01(s.elevator)) - closed;
+  const prof = faceProfile(closed);
   const parts = [];
   const bodyU = dirWorld(f, 1, 0, 0);
   const bodyV = dirWorld(f, 0, 0, -1);
@@ -105,27 +132,47 @@ export function elevatorShape(s) {
   const ear = L.elevatorEarHalf;
   parts.push({ name: 'earLeft', kind: 'ear', prims: [box(f, -L.elevatorEarX, 0.01, 0, ear)] });
   parts.push({ name: 'earRight', kind: 'ear', prims: [box(f, L.elevatorEarX, 0.01, 0, ear)] });
-  // latch on the tip of the right door, just outside its ring centre line
+  // latch on the tip of the right door, just outside its ring centre line, and the latch handle
+  // standing out from it. Both boxes follow the door: along the door tip (u), up, out (v)
   {
     const { d } = doors[1];
-    const lx = d.cx + d.v[0] * (R + 0.03);
-    const lz = d.cz + d.v[1] * (R + 0.03);
-    const lat = L.elevatorLatchHalf;
-    // latch box axes follow the door: along the door tip (u), up, out (v)
     const ax = dirWorld(f, d.u[0], 0, d.u[1]);
     const az = dirWorld(f, d.v[0], 0, d.v[1]);
-    parts.push({ name: 'latch', kind: 'latch', prims: [{ type: 'box', centre: toWorld(f, lx, 0, lz), axes: [ax, f.y.clone(), az], half: [lat[0], lat[1], lat[2]] }] });
+    const at = (k) => toWorld(f, d.cx + d.v[0] * k, 0, d.cz + d.v[1] * k);
+    const latchOut = R + 0.03;
+    parts.push({ name: 'latch', kind: 'latch', prims: [{ type: 'box', centre: at(latchOut), axes: [ax, f.y.clone(), az], half: L.elevatorLatchHalf.slice() }] });
+    const handleOut = latchOut + L.elevatorLatchHalf[2] + L.elevatorHandleHalf[2];
+    parts.push({ name: 'latchHandle', kind: 'latch', prims: [{ type: 'box', centre: at(handleOut), axes: [ax.clone(), f.y.clone(), az.clone()], half: L.elevatorHandleHalf.slice() }] });
+  }
+  // hinge pins through the body and door knuckles at each end of the body, head on top of the ring
+  for (const [name, sx] of [['hingeLeft', -1], ['hingeRight', 1]]) {
+    parts.push({ name, kind: 'hinge', prims: [{ type: 'ring', centre: toWorld(f, sx * R, 0, 0), u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: pinProfile() }] });
   }
   // gripping faces: two on the body (they do not swing, so they draw back as the elevator opens)
   // and one on each door
-  const n = f.y.clone();
-  const D = Math.PI / 180;
-  parts.push({ name: 'faceBodyLeft', kind: 'grip', prims: [{ type: 'ring', centre: f.o.clone(), u: bodyU, v: bodyV, n, a0: 100 * D, a1: 165 * D, profile: prof }] });
-  parts.push({ name: 'faceBodyRight', kind: 'grip', prims: [{ type: 'ring', centre: f.o.clone(), u: bodyU, v: bodyV, n, a0: 15 * D, a1: 80 * D, profile: prof }] });
-  for (const { sx, centre, u, v } of doors) {
-    parts.push({ name: sx < 0 ? 'faceDoorLeft' : 'faceDoorRight', kind: 'grip', prims: [{ type: 'ring', centre, u, v, n: n.clone(), a0: 15 * D, a1: 75 * D, profile: prof }] });
-  }
+  const n = f.y;
+  parts.push(face('faceBodyLeft', f.o, bodyU, bodyV, n, FACE_ARCS.faceBodyLeft, prof, out));
+  parts.push(face('faceBodyRight', f.o, bodyU, bodyV, n, FACE_ARCS.faceBodyRight, prof, out));
+  for (const { sx, centre, u, v } of doors) parts.push(face(sx < 0 ? 'faceDoorLeft' : 'faceDoorRight', centre, u, v, n, FACE_ARCS.faceDoor, prof, out));
   return { frame: f, parts };
+}
+
+/** Radius the elevator links are drawn and measured with. */
+export const LINK_RADIUS = 0.045;
+
+/**
+ * The two elevator links for a rig state: from the link ear on the pipe handler, which turns with
+ * s.handlerYaw about the well centre, to the centre of the elevator's link ear on the same side,
+ * so they meet at every tilt and yaw. View and clearance check both use these ends.
+ * Returns [{ sx, top, bottom }] for handler sides sx -1 then +1.
+ */
+export function linkEnds(s, f = elevatorFrame(s)) {
+  const yaw = s.handlerYaw || 0;
+  return [-1, 1].map((sx) => ({
+    sx,
+    top: new THREE.Vector3(sx * L.linkPivotX, 0, 0).applyAxisAngle(_Y, yaw).setY(s.q + L.linkPivotLocal),
+    bottom: toWorld(f, sx * L.elevatorEarX, 0.01, 0),
+  }));
 }
 
 /** Parts the shape must always have (B1-01). */

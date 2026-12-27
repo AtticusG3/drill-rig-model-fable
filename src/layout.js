@@ -70,6 +70,11 @@ export const LAYOUT = Object.freeze({
   elevatorEarX: 0.33,                // m, link ear centres either side of the bore, assumption (main's links attach at 0.42 m)
   elevatorEarHalf: [0.07, 0.07, 0.06], // m, half sizes of each link ear, assumption
   elevatorLatchHalf: [0.05, 0.03, 0.03], // m, half sizes of the latch on the right door tip, assumption
+  elevatorHandleHalf: [0.015, 0.02, 0.03], // m, half sizes of the latch handle standing out from the latch, assumption
+  elevatorPinRadius: 0.03,           // m, hinge pin shaft through the body and door knuckles, assumption
+  elevatorPinHeadRadius: 0.04,       // m, hinge pin head, assumption
+  elevatorPinY: [-0.055, 0.06, 0.09], // m from the seat point along the bore: pin bottom, head bottom on the ring top, head top, assumption
+  linkPivotX: 0.75,                  // m, link ears on the pipe handler either side of the well centre, from the top drive drawing
 
   // Tubulars
   pipeOD: 0.127,

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } from '../geometry.js';
-import { elevatorPoint } from '../sim/rigState.js';
+import { elevatorPoint, YAW_WELL } from '../sim/rigState.js';
+import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
 import { hoseInletFittings } from '../structure.js';
 
@@ -51,20 +52,23 @@ export function buildHoistingAssembly(mast) {
   // bail: links the top drive to the block becket
   for (const sx of [-1, 1]) body.add(cyl(0.07, 0.07, 0.5, MATERIALS.drillCollar, 10, sx * 0.3, 4.95 + 0.0, 0));
   body.add(box(0.9, 0.12, 0.3, MATERIALS.topDriveDark, 0, 5.15, 0));
-  // pipe handler: rotating-head ring with backup-wrench jaws around the saver sub (non-rotating here)
+  // pipe handler: rotating-head ring with backup-wrench jaws around the saver sub, the link ears and
+  // the link-tilt cylinders. It turns with s.handlerYaw about the well centre; the body does not.
+  const handlerGroup = new THREE.Group();
+  handlerGroup.name = 'PipeHandler';
   const handler = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 10, 28), MATERIALS.topDriveYellow);
   handler.rotation.x = Math.PI / 2;
   handler.position.y = 0.75;
-  body.add(handler);
+  handlerGroup.add(handler);
   for (const sx of [-1, 1]) {
-    body.add(box(0.14, 0.75, 0.18, MATERIALS.topDriveDark, sx * 0.34, 0.15, 0));     // backup wrench legs
-    body.add(box(0.14, 0.12, 0.3, MATERIALS.topDriveDark, sx * 0.19, -0.18, 0));     // backup jaws at the saver sub
+    handlerGroup.add(box(0.14, 0.75, 0.18, MATERIALS.topDriveDark, sx * 0.34, 0.15, 0));     // backup wrench legs
+    handlerGroup.add(box(0.14, 0.12, 0.3, MATERIALS.topDriveDark, sx * 0.19, -0.18, 0));     // backup jaws at the saver sub
   }
-  // link-tilt actuators: from the gearbox to the link ears
   for (const sx of [-1, 1]) {
-    body.add(box(0.22, 0.45, 0.3, MATERIALS.topDriveDark, sx * 0.75, L.linkPivotLocal, 0));   // link ears
-    body.add(cylZ(0.05, 0.9, MATERIALS.drillCollar, 10, sx * 0.62, 1.55, 0.6));                // tilt cylinder
+    handlerGroup.add(box(0.22, 0.45, 0.3, MATERIALS.topDriveDark, sx * L.linkPivotX, L.linkPivotLocal, 0));   // link ears
+    handlerGroup.add(cylZ(0.05, 0.9, MATERIALS.drillCollar, 10, sx * 0.62, 1.55, 0.6));                      // link-tilt cylinder
   }
+  group.add(handlerGroup);
   // mud inlet gooseneck on top (rotary hose attaches here)
   const hoseInletLocal = v3(...L.hoseInlet);
   // bare steel like the standpipe gooseneck, so the end of the rubber hose reads against it
@@ -129,31 +133,79 @@ export function buildHoistingAssembly(mast) {
   /* ---------------- Elevator links + elevator (world space) ---------------- */
   const linkGroup = new THREE.Group();
   linkGroup.name = 'ElevatorLinks';
-  const links = [0, 1].map(() => {
-    const m = beamBetween(v3(0, 0, 0), v3(0, 1, 0), 0.045, MATERIALS.toolJoint);
+  const links = [0, 1].map((i) => {
+    const m = beamBetween(v3(0, 0, 0), v3(0, 1, 0), LINK_RADIUS, MATERIALS.toolJoint);
+    m.name = i === 0 ? 'ElevatorLinkLeft' : 'ElevatorLinkRight';
     linkGroup.add(m);
     return m;
   });
+  // The elevator is drawn from the shared shape (src/sim/elevatorShape.js): one mesh per primitive,
+  // built once from the primitive's fixed sizes and moved every frame by the primitive's frame. The
+  // meshes sit in world space in this group, which stays at the origin.
   const elevator = new THREE.Group();
   elevator.name = 'Elevator';
-  // local +Y = bore axis; ring in the local XZ plane; links attach at local x = +-0.42
-  const half = new THREE.TorusGeometry(0.2, 0.075, 10, 16, Math.PI);
-  const fixedHalf = new THREE.Mesh(half, MATERIALS.topDriveYellow);
-  fixedHalf.rotation.x = Math.PI / 2;           // arc in local XZ, spanning z >= 0
-  fixedHalf.castShadow = true;
-  elevator.add(fixedHalf);
-  const gate = new THREE.Group();               // hinged at local (-0.2, 0, 0)
-  gate.position.set(-0.2, 0, 0);
-  const gateHalf = new THREE.Mesh(half, MATERIALS.topDriveYellow);
-  gateHalf.rotation.x = -Math.PI / 2;           // arc in local XZ, spanning z <= 0 (the opening gate)
-  gateHalf.position.set(0.2, 0, 0);
-  gateHalf.castShadow = true;
-  gate.add(gateHalf);
-  gate.add(box(0.12, 0.12, 0.12, MATERIALS.topDriveDark, 0.4, 0, 0.02));              // latch block
-  elevator.add(gate);
-  for (const sx of [-1, 1]) elevator.add(box(0.2, 0.16, 0.14, MATERIALS.topDriveDark, sx * 0.34, 0.02, 0));   // link ears
-  elevator.add(box(0.36, 0.06, 0.2, MATERIALS.topDriveDark, 0, -0.1, 0.2));              // body on the fixed half
   linkGroup.add(elevator);
+  const elevatorMeshes = [];      // { mesh, part, j }
+  const ELEV_MAT = { body: MATERIALS.topDriveYellow, door: MATERIALS.topDriveYellow, ear: MATERIALS.topDriveDark, latch: MATERIALS.topDriveDark, hinge: MATERIALS.forgedSteel, grip: MATERIALS.drillCollar };
+  const SHADOW = { body: true, door: true, ear: true, latch: true, hinge: false, grip: false };
+  const _u = new THREE.Vector3();
+  const _v = new THREE.Vector3();
+  const _n = new THREE.Vector3();
+  const _c = new THREE.Vector3();
+  /** Mesh of one primitive and the rule that turns its frame into the mesh's basis. */
+  function primMesh(pr) {
+    let geom;
+    let flip = false;
+    if (pr.type === 'box') {
+      geom = new THREE.BoxGeometry(2 * pr.half[0], 2 * pr.half[1], 2 * pr.half[2]);
+    } else if (pr.type === 'arc') {
+      const segs = Math.max(8, Math.ceil((pr.a1 - pr.a0) / (Math.PI / 24)));
+      geom = new THREE.TorusGeometry(pr.radius, pr.tube, 12, segs, pr.a1 - pr.a0);
+    } else {
+      // lathe about local y: local x is v, local z is u. A ring whose u, v, n turn the other way
+      // (the right door) is swept over the mirrored angles with v reversed, so the basis stays right handed.
+      flip = _c.crossVectors(pr.v, pr.n).dot(pr.u) < 0;
+      const pts = pr.profile.map(([r, h]) => new THREE.Vector2(r, h));
+      pts.push(pts[0].clone());
+      const len = pr.a1 - pr.a0;
+      const segs = Math.max(8, Math.ceil(len / (Math.PI / 24)));
+      geom = new THREE.LatheGeometry(pts, segs, flip ? -pr.a1 : pr.a0, len);
+    }
+    return { geom, flip };
+  }
+  function placePrim(mesh, pr, flip) {
+    if (pr.type === 'box') {
+      _u.copy(pr.axes[0]); _v.copy(pr.axes[1]); _n.copy(pr.axes[2]);
+      if (_c.crossVectors(_u, _v).dot(_n) < 0) _u.negate();   // the box is symmetric: keep the basis right handed
+      _m.makeBasis(_u, _v, _n);
+    } else if (pr.type === 'arc') {
+      _u.copy(pr.u).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.v, Math.sin(pr.a0));
+      _v.copy(pr.v).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.u, -Math.sin(pr.a0));
+      _n.crossVectors(_u, _v);
+      _m.makeBasis(_u, _v, _n);
+    } else {
+      _v.copy(pr.v);
+      if (flip) _v.negate();
+      _m.makeBasis(_v, pr.n, pr.u);
+    }
+    mesh.quaternion.setFromRotationMatrix(_m);
+    mesh.position.copy(pr.centre);
+  }
+  /** Build the elevator meshes once, from the first shape. */
+  function buildElevator(shape) {
+    for (const part of shape.parts) {
+      part.prims.forEach((pr, j) => {
+        const { geom, flip } = primMesh(pr);
+        const mesh = new THREE.Mesh(geom, ELEV_MAT[part.kind] || MATERIALS.topDriveDark);
+        mesh.name = `Elevator_${part.name}_${j}`;
+        mesh.userData.elevatorPart = part.name;
+        mesh.castShadow = SHADOW[part.kind] !== false;
+        mesh.receiveShadow = true;
+        elevator.add(mesh);
+        elevatorMeshes.push({ mesh, part: part.name, j, flip });
+      });
+    }
+  }
 
   /* ---------------- Drilling line: 10 reeved runs between block and crown ---------------- */
   const lines = new THREE.Group();
@@ -178,10 +230,10 @@ export function buildHoistingAssembly(mast) {
   const _w = new THREE.Vector3();
   const _E = new THREE.Vector3();
   const _up = new THREE.Vector3();
-  const _x = new THREE.Vector3(1, 0, 0);
-  const _z = new THREE.Vector3();
   const _m = new THREE.Matrix4();
   let lastQ = NaN;
+  // inputs of the shared elevator shape, filled from the rig state on every update
+  const st = { q: 20, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: YAW_WELL };
 
   const api = {
     group,
@@ -199,8 +251,12 @@ export function buildHoistingAssembly(mast) {
     localQuillBottom: 0,
     hoseInletLocal,
 
-    /** Apply hoist position, quill angle, link tilt, elevator state; `boreAxis` = carried pipe axis (top->pin) or null. */
-    update(q, quillAngle, tilt, elevatorClosed, boreAxis) {
+    /**
+     * Apply hoist position, quill angle, link tilt and elevator state. `pose` gives the elevator bore
+     * (elevatorUp) and the pipe handler turn (handlerYaw), normally the rig state itself. Without
+     * it the elevator hangs in line with the links and the handler keeps its last turn.
+     */
+    update(q, quillAngle, tilt, elevatorClosed, pose = null) {
       if (q !== lastQ) {
         const dq = Number.isNaN(lastQ) ? 0 : q - lastQ;
         lastQ = q;
@@ -218,22 +274,33 @@ export function buildHoistingAssembly(mast) {
       }
       rotating.rotation.y = quillAngle;
 
-      // links from the ears to the elevator ears
-      elevatorPoint(q, tilt, _E);
-      for (let i = 0; i < 2; i++) {
-        const sx = i === 0 ? -1 : 1;
-        _a.set(sx * 0.75, q + L.linkPivotLocal, 0);
-        _b.set(sx * 0.42, _E.y, _E.z);
-        updateBeam(links[i], _a, _b, 0.045);
+      // elevator pose: the shared shape's inputs, from the rig state when given
+      st.q = q;
+      st.linkTilt = tilt;
+      st.elevator = elevatorClosed;
+      if (pose && pose.elevatorUp) st.elevatorUp = pose.elevatorUp;
+      else {
+        elevatorPoint(q, tilt, _E);
+        st.elevatorUp = _up.set(0, q + L.linkPivotLocal - _E.y, -_E.z).normalize().toArray();
       }
-      // elevator: bore axis follows the carried pipe, otherwise hangs in line with the links
-      if (boreAxis) _up.copy(boreAxis).negate();
-      else _up.set(0, q + L.linkPivotLocal - _E.y, -_E.z).normalize();
-      _z.crossVectors(_x, _up).normalize();
-      _m.makeBasis(_x, _up, _z);
-      elevator.quaternion.setFromRotationMatrix(_m);
-      elevator.position.copy(_E);
-      gate.rotation.y = (1 - elevatorClosed) * 1.9;
+      if (pose && Number.isFinite(pose.handlerYaw)) st.handlerYaw = pose.handlerYaw;
+      handlerGroup.rotation.y = st.handlerYaw;
+      const shape = elevatorShape(st);
+      if (!elevatorMeshes.length) buildElevator(shape);
+      const prims = new Map(shape.parts.map((p) => [p.name, p.prims]));
+      for (const e of elevatorMeshes) placePrim(e.mesh, prims.get(e.part)[e.j], e.flip);
+      // links from the handler's link ears to the elevator's link ears
+      for (const { sx, top, bottom } of linkEnds(st, shape.frame)) updateBeam(links[sx < 0 ? 0 : 1], top, bottom, LINK_RADIUS);
+    },
+
+    /** Elevator meshes by shape part name (for the drawn-against-shape check). */
+    elevatorParts() {
+      const out = new Map();
+      for (const e of elevatorMeshes) {
+        if (!out.has(e.part)) out.set(e.part, []);
+        out.get(e.part).push(e.mesh);
+      }
+      return out;
     },
 
     /** World-space hose inlet on the top drive. */
@@ -244,10 +311,10 @@ export function buildHoistingAssembly(mast) {
   };
 
   api.update(20, 0, 0, 0, null);
-  // Rigid parts merge inside each moving group (quill, top drive, block, elevator). The
-  // sheaves, links, elevator gate, line runs and service loop move on their own.
+  // Rigid parts merge inside each moving group (quill, top drive, pipe handler, block). The
+  // sheaves, links, elevator parts, line runs and service loop move on their own.
   // The body and block are measured by the start-up checks, so they keep their own parts.
-  mergeStatic(group, { owners: [rotating, body, block], keep: blockSheaves });
-  mergeStatic(linkGroup, { owners: [elevator], keep: [...links, gate] });
+  mergeStatic(group, { owners: [rotating, body, handlerGroup, block], keep: blockSheaves });
+  mergeStatic(linkGroup, { keep: [...links, elevator, ...elevatorMeshes.map((e) => e.mesh)] });
   return api;
 }
