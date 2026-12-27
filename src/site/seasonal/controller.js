@@ -12,7 +12,9 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
  * It reads two things from the rig: whether it is in Live telemetry mode, and whether site life is on.
  * An overlay day, such as World Suicide Prevention Day, runs alongside whatever else is on.
  * In Live, or with site life off, the day is stopped and taken out of the scene in the same frame.
- * Day modules are never given the rig state, so they cannot write to it.
+ * Day modules are not given the rig state. They do get the live traffic and wildlife objects, so a day
+ * that directs either must hand it back in `stop`, and must wrap any function it leaves there for site
+ * code to call in ctx.guard(fn, fallback), or a fault in it would stop the simulator.
  *
  * A day module (one file per day in ./days/) exports by default:
  *   id        the catalogue id
@@ -56,16 +58,24 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     if (state.running === id) state.running = null;
     state.overlays = state.overlays.filter((o) => o !== id);
     discard(group);
-    if (handle && handle.stop) handle.stop();
+    try { if (handle && handle.stop) handle.stop(); } catch (e) { fail(id, e); }
   }
 
   // an egg that breaks is dropped for the session: it must never take the simulator down with it
   function fail(id, e) {
+    if (!modules.has(id)) return;      // already dropped and reported
     state.error = `${id}: ${e.message}`;
     console.warn(`Easter egg stopped (${state.error})`);
     modules.delete(id);
-    try { stop(id); } catch { /* already out of the scene and reported */ }
+    stop(id);
   }
+
+  // Wraps a function that site code outside this controller will call. If it throws, the egg is dropped
+  // and the caller gets `fallback`, then and on every later call.
+  const guardFor = (id) => (fn, fallback) => (...args) => {
+    if (!modules.has(id)) return fallback;
+    try { return fn(...args); } catch (e) { fail(id, e); return fallback; }
+  };
 
   function start(id) {
     const group = new THREE.Group();
@@ -73,7 +83,7 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     const run = { group, handle: null };
     runs.set(id, run);
     try {
-      run.handle = modules.get(id).start({ group, clock, particles, wildlife, traffic });
+      run.handle = modules.get(id).start({ group, clock, particles, wildlife, traffic, guard: guardFor(id) });
       rig.scene.add(group);
       if (overlayId(id)) state.overlays.push(id); else state.running = id;
     } catch (e) { fail(id, e); }

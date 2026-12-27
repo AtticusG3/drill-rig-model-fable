@@ -42,10 +42,14 @@ export default {
     const ribbon = paint(0x274b7d, 0.55);
     const rx = 0.0, t = 0.003, rw = 0.034;
     group.add(mesh(new THREE.BoxGeometry(rw, H + 0.02, t), ribbon, rx, H / 2 + 0.01, D / 2 + 0.006));
+    group.add(mesh(new THREE.BoxGeometry(rw, H + 0.02, t), ribbon, rx, H / 2 + 0.01, -(D / 2 + 0.006)));
+    group.add(mesh(new THREE.BoxGeometry(rw, t, D + 0.012), ribbon, rx, 0.004, 0));            // under the bottom
     const over = mesh(new THREE.BoxGeometry(rw, 0.086, t), ribbon, rx, H + 0.054, 0.082);     // up the slope of the lid
     over.rotation.x = -0.82;
     group.add(over);
     group.add(mesh(new THREE.BoxGeometry(W + 0.012, rw, t), ribbon, 0, 0.1, D / 2 + 0.004));
+    group.add(mesh(new THREE.BoxGeometry(W + 0.012, rw, t), ribbon, 0, 0.1, -(D / 2 + 0.004)));
+    for (const s of [-1, 1]) group.add(mesh(new THREE.BoxGeometry(t, rw, D + 0.008), ribbon, s * (W / 2 + 0.004), 0.1, 0));
     for (const k of [-1, 1]) {
       const loop = mesh(new THREE.TorusGeometry(0.03, 0.009, 6, 20), ribbon, k * 0.038, 0.108, D / 2 + 0.018);
       loop.scale.set(1.15, 0.7, 0.8);

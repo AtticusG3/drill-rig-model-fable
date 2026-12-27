@@ -97,7 +97,8 @@ function fromQuery(search, names) {
   const q = new URLSearchParams(search || '');
   const out = { force: q.get(names.theme) || null, date: null, withOverlays: (q.get(names.overlay) || '').split(',').filter(Boolean) };
   const d = q.get(names.date);
-  if (d && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(d)) { const [Y, M, D] = d.slice(0, 10).split('-').map(Number), hh = d.length > 10 ? +d.slice(11, 13) : 12, mm = d.length > 10 ? +d.slice(14, 16) : 0; out.date = new Date(Y, M - 1, D, hh, mm); }
+  // a date that cannot exist (?egg_date=2026-13-45) is ignored rather than rolled into another month
+  if (d && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(d)) { const [Y, M, D] = d.slice(0, 10).split('-').map(Number), hh = d.length > 10 ? +d.slice(11, 13) : 12, mm = d.length > 10 ? +d.slice(14, 16) : 0; const date = new Date(Y, M - 1, D, hh, mm); if (date.getFullYear() === Y && date.getMonth() === M - 1 && date.getDate() === D) out.date = date; }
   return out;
 }
 

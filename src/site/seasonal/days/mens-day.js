@@ -30,6 +30,7 @@ export default {
     group.position.fromArray(AT);
     group.rotation.y = 0.09;
     const wood = [paint(0xa98658, 0.92), paint(0x9c7a4e, 0.92), paint(0xb39264, 0.92)];
+    const paper = paint(0xf3efe4, 0.8);
     // slatted sides, corner posts and top
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
       const y = 0.055 + i * 0.113;
@@ -51,12 +52,15 @@ export default {
     group.add(mug(0xeeeae0, 0.06, -0.07, 0.5), mug(0x33557f, 0.18, 0.03, -0.5));
     bake(group);
 
-    const card = new THREE.Group();
-    const front = face('mens-day', 0.17, 0.112, (x, w, h) => print(x, w, h, '#f3efe4', [["International Men's Day", 0.24, 0.13, '#2d5140', 700], ['Pull up a crate.', 0.52, 0.14], ['Have a yarn.', 0.74, 0.14]]));
-    front.rotation.x = -0.28;
-    card.add(front);
-    card.position.set(-0.04, H + 0.058, 0.125);
-    group.add(card);
+    // a folded card in a tent on the crate top: front and back lean on each other along the fold
+    const lean = 0.28, cw = 0.17, ch = 0.112, cx = -0.04, cz = 0.125, fy = H + ch * Math.cos(lean);   // m, apex of the fold
+    const front = face('mens-day', cw, ch, (x, w, h) => print(x, w, h, '#f3efe4', [["International Men's Day", 0.24, 0.13, '#2d5140', 700], ['Pull up a crate.', 0.52, 0.14], ['Have a yarn.', 0.74, 0.14]]));
+    front.position.set(cx, fy - (ch / 2) * Math.cos(lean), cz + (ch / 2) * Math.sin(lean));
+    front.rotation.x = -lean;
+    group.add(front);
+    const back = mesh(new THREE.BoxGeometry(cw, ch, 0.001), paper, cx, fy - (ch / 2) * Math.cos(lean), cz - (ch / 2) * Math.sin(lean));
+    back.rotation.x = lean;
+    group.add(back);
     return { active: true };
   },
 };

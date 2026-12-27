@@ -81,4 +81,23 @@ export default function ({ makeSite, check, eggGroups, DT }) {
   s.rig.animator.setMode('live');
   s.run(0.1);
   check('trucks go back to normal when the day stops', s.rig.traffic.state.roadUser === null);
+
+  // the trucks call into this egg from their own update: a fault there must drop the egg and nothing else
+  for (const name of ['clear', 'safeSpeed']) {
+    const f = makeSite({ search: '?egg=driftmas', hour: 10 });
+    const { rig } = f;
+    let armed = false;
+    f.run(12);
+    // break what the egg reads, so the fault is thrown inside its own function
+    const ute = eggGroups(rig)[0].children[0];
+    let threw = 0;
+    const user = rig.traffic.state.roadUser;
+    Object.defineProperty(ute, 'position', { get() { if (armed) { armed = false; throw new Error('test'); } return new THREE.Vector3(0, 0, 100); } });
+    armed = true;
+    let out;
+    try { out = name === 'clear' ? user.clear(new THREE.Vector3(0, 0, 80)) : user.safeSpeed(new THREE.Vector3(0, 0, 80), Math.PI); } catch { threw++; }
+    for (let i = 0; i < 90; i++) { try { rig.step(DT); } catch { threw++; } }
+    const st = rig.seasonal.state;
+    check(`a fault in ${name}() drops the egg and the site runs on`, threw === 0 && out === (name === 'clear' ? true : Infinity) && !!st.error && !st.running && rig.traffic.state.roadUser === null && !eggGroups(rig).length, `${threw} throws, error ${st.error}`);
+  }
 }

@@ -4,7 +4,7 @@
 
 > **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
 
-**Status: draft.** The owner set the direction on 2026-12-24. Crew positions and the response to each incident wait for stage 7 in [spec 0004](0004-drilling-accuracy.md), which moves equipment and the racking side. No code is written yet.
+**Status: partly built.** The owner set the direction on 2026-12-24. Site life is in: day and night, traffic, wildlife, weather and the calendar eggs run under the site switch, and the Driftmas road-user rule gives trucks way. Crew positions and the response to each incident wait for stage 7 in [spec 0004](0004-drilling-accuracy.md), which moves equipment and the racking side.
 
 ## Owner's direction
 

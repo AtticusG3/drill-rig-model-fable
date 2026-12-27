@@ -58,10 +58,16 @@ export default {
     }
     bake(group);
 
-    const card = face('kindness', 0.23, 0.15, (x, w, h) => print(x, w, h, '#f6f1df', [['Help yourself', 0.3, 0.2, '#2c5f7a', 700], ['and leave a few', 0.58, 0.13], ['for the next crew', 0.76, 0.13]]));
-    card.position.set(0.155, H + 0.072, 0.06);
-    card.rotation.x = -0.3;
+    // a folded card in a tent on the esky lid: front and back lean on each other along the fold
+    const paper = paint(0xf6f1df, 0.8);
+    const lean = 0.3, cw = 0.23, ch = 0.15, cx = 0.155, cz = 0.06, fy = H + ch * Math.cos(lean);   // m, apex of the fold
+    const card = face('kindness', cw, ch, (x, w, h) => print(x, w, h, '#f6f1df', [['Help yourself', 0.3, 0.2, '#2c5f7a', 700], ['and leave a few', 0.58, 0.13], ['for the next crew', 0.76, 0.13]]));
+    card.position.set(cx, fy - (ch / 2) * Math.cos(lean), cz + (ch / 2) * Math.sin(lean));
+    card.rotation.x = -lean;
     group.add(card);
+    const back = mesh(new THREE.BoxGeometry(cw, ch, 0.001), paper, cx, fy - (ch / 2) * Math.cos(lean), cz - (ch / 2) * Math.sin(lean));
+    back.rotation.x = lean;
+    group.add(back);
     return { active: true };
   },
 };

@@ -7,9 +7,9 @@ import { paint, once, mesh, bake } from '../kit.js';
  * directional driller's office, and a small tree in a pot between two office windows. The lights stay
  * steady and come on with the site lights. They are painted to look lit and cast no light.
  */
-const OFFICE = { x0: -31.9, x1: -20.1, y: 3.06, z: 25.6 };       // toolpusher's office, front eave, m
-const OFFICE_END = { z0: 25.6, z1: 22.4, x: -19.9 };             // and round its rig end
-const DD_OFFICE = { x0: -22.95, x1: -14.05, y: 3.17, z: 16.66 }; // directional driller's office, front eave
+const OFFICE = { x0: -31.9, x1: -20.1, y: 3.06, z: 25.6, wall: 25.5 };       // toolpusher's office, front eave, m
+const OFFICE_END = { z0: 25.4, z1: 22.6, x: -19.9, wall: -20 };              // and round its rig end
+const DD_OFFICE = { x0: -22.95, x1: -14.05, y: 3.17, z: 16.66, wall: 16.5 }; // directional driller's office, under the roof edge
 const HOOK_STEP = 1.95;             // m between hooks
 const SAG = 0.16;                   // m, dip of the wire between hooks
 const BULB_STEP = 0.3;              // m along the wire
@@ -29,7 +29,8 @@ export default {
     const bulbs = [];
 
     /* ---- strings of lights: wire in short straight lengths, bulbs hanging just under it ---- */
-    const hang = (from, to) => {
+    // `back` runs from the wire to the wall behind it: each hook is on a bracket that long
+    const hang = (from, to, back) => {
       const spans = Math.max(1, Math.round(from.distanceTo(to) / HOOK_STEP));
       const at = (f) => {
         const k = (f * spans) % 1;
@@ -42,6 +43,7 @@ export default {
       for (let i = 0; i <= spans; i++) {
         const h = from.clone().lerp(to, i / spans);
         group.add(mesh(new THREE.BoxGeometry(0.02, 0.05, 0.02), wire, h.x, h.y + 0.02, h.z));
+        group.add(mesh(new THREE.BoxGeometry(Math.abs(back.x) + 0.016, 0.016, Math.abs(back.z) + 0.016), wire, h.x + back.x / 2, h.y + 0.035, h.z + back.z / 2));
       }
       const n = Math.round(from.distanceTo(to) / BULB_STEP);
       for (let i = 0; i < n; i++) {
@@ -50,9 +52,9 @@ export default {
         bulbs.push({ p: p.setY(p.y - 0.06), c: COLOURS[i % COLOURS.length], r: BULB_R });
       }
     };
-    hang(new THREE.Vector3(OFFICE.x0, OFFICE.y, OFFICE.z), new THREE.Vector3(OFFICE.x1, OFFICE.y, OFFICE.z));
-    hang(new THREE.Vector3(OFFICE_END.x, OFFICE.y, OFFICE_END.z0), new THREE.Vector3(OFFICE_END.x, OFFICE.y, OFFICE_END.z1));
-    hang(new THREE.Vector3(DD_OFFICE.x0, DD_OFFICE.y, DD_OFFICE.z), new THREE.Vector3(DD_OFFICE.x1, DD_OFFICE.y, DD_OFFICE.z));
+    hang(new THREE.Vector3(OFFICE.x0, OFFICE.y, OFFICE.z), new THREE.Vector3(OFFICE.x1, OFFICE.y, OFFICE.z), new THREE.Vector3(0, 0, OFFICE.wall - OFFICE.z));
+    hang(new THREE.Vector3(OFFICE_END.x, OFFICE.y, OFFICE_END.z0), new THREE.Vector3(OFFICE_END.x, OFFICE.y, OFFICE_END.z1), new THREE.Vector3(OFFICE_END.wall - OFFICE_END.x, 0, 0));
+    hang(new THREE.Vector3(DD_OFFICE.x0, DD_OFFICE.y, DD_OFFICE.z), new THREE.Vector3(DD_OFFICE.x1, DD_OFFICE.y, DD_OFFICE.z), new THREE.Vector3(0, 0, DD_OFFICE.wall - DD_OFFICE.z));
 
     /* ---- tree: whorls of drooping branches, each a flat spray of needles ---- */
     const [tx, ty, tz] = TREE_AT;

@@ -232,7 +232,7 @@ function buildRoute() {
 export default {
   id: 'driftmas',
   check: { date: '2026-09-25', hour: 10, seconds: 150, event: true, onRoad: true },
-  start({ group, clock, particles, traffic }) {
+  start({ group, clock, particles, traffic, guard }) {
     const route = buildRoute();
     const ute = buildUte();
     const trailer = buildTrailer();
@@ -333,7 +333,8 @@ export default {
       head.visible = tail.visible = clock.lights > 0.3;
     }
 
-    traffic.state.roadUser = { safeSpeed: truckSpeed, clear };
+    // the trucks call these from their own update, so a fault here must drop the egg, not stop the site
+    traffic.state.roadUser = { safeSpeed: guard(truckSpeed, Infinity), clear: guard(clear, true) };
     return {
       get active() { return running; },
       vehicles: { ute, trailer },

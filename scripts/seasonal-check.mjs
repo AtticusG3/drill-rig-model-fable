@@ -2,7 +2,7 @@
 // whole site in Node, with no browser:
 //   calendar   the skill's calendar test passes on the port, and Friday the 13th is left out
 //              and a day with no egg of its own does not hide one that has
-//   ordinary   an ordinary day adds nothing to the scene, and ?egg= / &egg_date= preview works
+//   ordinary   an ordinary day adds nothing to the scene, and trucks and animals do what they did before the eggs
 //   per day    it starts, shows something, finishes, and leaves the scene as it found it
 //              it stays within 8 extra draw calls, off the drill floor and clear of the truck routes
 //              nothing shows in Live telemetry mode or with site life off, and it comes back after
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { buildRigScene } from './lib/rig-scene.mjs';
 import { Report } from './lib/stage7-harness.mjs';
+import { siteTrace } from './lib/site-trace.mjs';
 import { createSeasonal } from '../src/site/seasonal/controller.js';
 import { SITE_DAYS } from '../src/site/seasonal/catalogue.js';
 import { routeClearance } from '../src/site/vehicles.js';
@@ -26,6 +27,9 @@ import { LAYOUT as L } from '../src/layout.js';
 const DT = 1 / 30;
 const MAX_CALLS = 8;
 const ORDINARY = '2026-06-03';
+// What the trucks and animals do in the session in scripts/lib/site-trace.mjs, recorded on main at be17ff7,
+// before the eggs. If you change the trucks or animals on purpose, record the new value from the failure line.
+const SITE_TRACE = '32a0f061c39f6f91f1621c938c5feeb20cee3fab7209d50efc43da334e4b6832';
 const root = new URL('../', import.meta.url);
 const daysDir = new URL('src/site/seasonal/days/', root);
 const files = fs.existsSync(daysDir) ? fs.readdirSync(daysDir).filter((f) => f.endsWith('.js')).sort() : [];
@@ -163,6 +167,8 @@ for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day']
   const before = uuids(s.rig);
   s.run(30);
   report.check('ORD', `an ordinary day (${ORDINARY}) adds nothing to the scene`, uuids(s.rig) === before && !s.rig.seasonal.state.running && !s.rig.seasonal.state.error);
+  const trace = siteTrace(makeSite().rig);
+  report.check('ORD', 'trucks and animals run an ordinary day exactly as they did before the eggs', trace.hash === SITE_TRACE && trace.trips > 0, `${trace.ticks} ticks, ${trace.trips} truck trips, ${trace.hash}`);
 }
 
 /* ---------------- each day ---------------- */
@@ -191,7 +197,13 @@ for (const day of days) {
   const err = rig.seasonal.state.error;
   report.check(id, `starts on ${date} at ${hour}:00 site time and shows something`, first !== null && !err, err || `first seen after ${first === null ? 'never' : first.toFixed(1)} s`);
   if (event) report.check(id, 'finishes by itself and waits for its next turn', ended !== null, ended === null ? `still going after ${seconds} s` : `finished after ${ended.toFixed(1)} s`);
-  report.check(id, `at most ${MAX_CALLS} extra draw calls, shadow pass included`, calls <= MAX_CALLS, `${calls} at most`);
+  let night = 0;
+  {
+    const p = makeSite({ search: `?egg=${id}`, date, hour: 20 });
+    p.run((first === null ? 1 : first) + 2);
+    for (const g of eggGroups(p.rig)) night = Math.max(night, drawCalls(g));
+  }
+  report.check(id, `at most ${MAX_CALLS} extra draw calls at ${hour}:00 and 20:00, shadow pass included`, calls <= MAX_CALLS && night <= MAX_CALLS, `${calls} by day, ${night} at 20:00`);
   report.check(id, onRoad ? 'off the drill floor (road user: see its own check for traffic)' : 'off the drill floor and at least 0.3 m clear of both truck routes', floorHits === 0 && clear > 0.3, clear === Infinity ? 'nothing in reach of the trucks' : `closest ${clear.toFixed(2)} m`);
 
   // the day ends on a page that is still open

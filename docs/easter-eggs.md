@@ -55,7 +55,7 @@ The catalogue has 33 days. 29 are built and 4 are waiting for crew.
 
 ### Draw calls
 
-Draw calls are the most the egg can add with shadows on, counted by the seasonal check in daylight. The limit is 8 for any one day. An ordinary day adds none. Driftmas was also counted in a browser at 20:00 with its lamps on: 5 at most.
+Draw calls are the most the egg can add with shadows on. The seasonal check counts each day twice, at its own hour and at 20:00, so a lamp that only lights after dusk is counted too. The limit is 8 for any one day. An ordinary day adds none.
 
 ## How a day is picked
 
@@ -73,7 +73,7 @@ flowchart TD
 
 - The date is checked again every 30 s, so a page left open changes day by itself.
 - Switching to Live telemetry, or turning site life off, removes the egg in the same frame.
-- An egg that throws an error is dropped for the session with a console warning. The simulator carries on.
+- An egg that throws an error is dropped for the session with a console warning. The simulator carries on. This covers its `start`, `update` and `stop`, and any function the egg leaves in site code (the Driftmas traffic hooks) through the controller's `guard`: a fault there drops the egg and the trucks fall back to driving as normal.
 - Friday the 13th is left out on purpose. See [spec 0003](specs/0003-site-life-and-safety.md).
 
 One base day runs at a time. The order is:
