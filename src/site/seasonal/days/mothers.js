@@ -73,7 +73,8 @@ export default {
       l.rotation.set(0.95 - rnd() * 0.5, Math.PI / 2 - a, 0);
       group.add(l);
     }
-    group.add(mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.2, 5), paint(0xb0a080, 0.9), 0.135, 0.25, 0.11));
+    // card stake: planted in the pot, inside the paper, leaning out to the card
+    group.add(tube([[0.05, POT_H - 0.01, 0.045], [0.0925, 0.2475, 0.0775], [0.135, 0.335, 0.11]], 0.0018, paint(0xb0a080, 0.9), { sides: 5 }));
     bake(group);
 
     const card = face('mothers', 0.085, 0.058, (x, w, h) => print(x, w, h, '#fbf8f0', [['For Mum', 0.5, 0.34, '#5a3f74', 600]]), { px: 256 });

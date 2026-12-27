@@ -30,7 +30,8 @@ export default {
     }
     group.add(mesh(new THREE.BoxGeometry(W - 0.01, 0.012, D - 0.01), oak[1], 0, 0.008, 0));
     for (const x of [-0.15, 0.15]) {
-      group.add(mesh(new THREE.BoxGeometry(0.03, H + 0.002, D + 0.006), iron, x, H / 2, 0));
+      // front and back only, so nothing crosses the open top
+      for (const s of [-1, 1]) group.add(mesh(new THREE.BoxGeometry(0.03, H, 0.004), iron, x, H / 2, s * (D / 2 + 0.001)));
       for (const y of [0.03, 0.1, 0.17]) group.add(mesh(new THREE.SphereGeometry(0.0055, 8, 6), brass[1], x, y, D / 2 + 0.004));
     }
     group.add(mesh(new THREE.BoxGeometry(0.06, 0.07, 0.008), brass[1], 0, H - 0.04, D / 2 + 0.004));

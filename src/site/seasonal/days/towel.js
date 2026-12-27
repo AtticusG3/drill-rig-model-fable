@@ -47,7 +47,7 @@ export default {
 
     // hung by two loops: it sags between the pegs and falls in soft folds
     const cloth = once('towel', () => new THREE.MeshStandardMaterial({ map: stripes(), roughness: 1 }));
-    const [a, b] = [PEGS[1], PEGS[3]];
+    const [a, b] = [PEGS[1], PEGS[2]];         // the high points sit a quarter of the width in from each side
     const towel = mesh(sheet((u, v) => {
       const s = u * 2 - 1;
       const d = 1 - v;                                     // 0 at the top edge, 1 at the hem

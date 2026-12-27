@@ -55,7 +55,7 @@ export default {
       ring.rotation.x = Math.PI / 2;
       bat.add(ring);
     }
-    bat.position.set(0.235, 0.0, 0.17);
+    bat.position.set(0.235, 0.0078, 0.1406);     // toe on the gravel, handle resting on the right-hand stump
     bat.rotation.order = 'YXZ';
     bat.rotation.set(-0.2, 0.25, 0.17);
     group.add(bat);

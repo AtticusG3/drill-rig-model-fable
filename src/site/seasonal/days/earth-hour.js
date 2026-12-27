@@ -12,7 +12,7 @@ const FROM = 20.5, TO = 21.5;       // site time, hours
 const WINDOWS = [
   ...[-30, -27, -24, -21].map((x) => [x, 2.02, 25.561, 1.2, 1.0]),              // toolpusher's office: x, y, z, width, height, m
   // directional driller's office: the first two sit partly behind its name board, so those panes stop below it
-  [-21.167, 1.9625, 16.561, 1.1, 0.525], [-19.3, 1.9625, 16.561, 1.1, 0.525], [-18.87, 2.3625, 16.561, 0.24, 0.275],
+  [-21.167, 1.9625, 16.561, 1.1, 0.525], [-19.3, 1.9625, 16.561, 1.1, 0.525], [-18.872, 2.3625, 16.561, 0.244, 0.275],
   [-17.433, 2.1, 16.561, 1.1, 0.8], [-15.3, 2.1, 16.571, 0.3, 0.4],
 ];
 const NOTICE = [-25.5, 1.62, 25.52];     // m, on the wall between two windows
@@ -21,10 +21,12 @@ export default {
   id: 'earth-hour',
   check: { date: '2026-03-28', hour: 20.6, seconds: 20 },
   start({ group, clock }) {
-    const glass = once('window-dimmed', () => new THREE.MeshStandardMaterial({ color: 0x0f1a22, roughness: 0.12, metalness: 0.9, emissive: 0xffc878, emissiveIntensity: 0 }));
+    // the depth offset stops a hairline of the lit window behind showing at the cover's corners
+    const glass = once('window-dimmed', () => new THREE.MeshStandardMaterial({ color: 0x0f1a22, roughness: 0.12, metalness: 0.9, emissive: 0xffc878, emissiveIntensity: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
     const panes = new THREE.Group();
     for (const [x, y, z, w, h] of WINDOWS) {
-      const p = mesh(new THREE.PlaneGeometry(w, h), glass, x, y, z);
+      // a shallow box, not a flat pane: the windows stand proud of the wall and their sides glow too
+      const p = mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, 0.06), glass, x, y, z - 0.03);
       p.castShadow = false;
       panes.add(p);
     }
