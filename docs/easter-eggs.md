@@ -6,17 +6,54 @@
 
 On certain days of the year something small changes on site. The eggs reward people who look around. They never move the camera, make a sound, show a message or touch the rig.
 
-## What is built
+## Every day in the catalogue
+
+The catalogue has 33 days. 29 are built and 4 are waiting for crew.
+
+### Built
 
 | Day | Preview id | Dates | What you see | When, on the site clock | Extra draw calls |
 |---|---|---|---|---|---|
-| Melbourne Cup | `melbourne-cup` | First Tuesday in November | The four paddock horses race along the fence, then go back to grazing. Rests of 70 to 80 s | 06:30 to 17:30 | 0 |
-| New Year | `newyear` | 31 December and 1 January | Fireworks low on the horizon, about 690 m from the well. No red, which could pass for a distress flare. Each burst opens with one short flash and outshines the stars. Bursts are at least 1.4 s apart, so it never strobes. 32 s shows, 40 to 70 s of dark between | Night only | 1 |
-| Christmas | `christmas` | 18 to 30 December | Light strings on two site offices and a 1.55 m tree in a pot | All day | 3 |
+| Australia Day | `australia` | 26 January | Cricket stumps, bat and ball beside the car park | All day | 2 |
+| Valentine's Day | `valentine` | 14 February | A red rose in a drink bottle and an envelope on the directional driller's landing | All day | 2 |
+| Lunar New Year | `lunar` | The day, and a day each side. Dates are listed to 2037 | Two red lanterns by the toolpusher's door, with a soft steady glow at night | All day | 4 |
+| Leap Day | `leapday` | 29 February | A life-size green tree frog on the wall by the directional driller's door | All day | 2 |
+| International Women's Day | `womens-day` | 8 March | Purple, white and green cloth pennants under the toolpusher's office eave | All day | 2 |
+| Pi Day | `pi` | 14 March | A pie with the Greek letter in pastry, on a folding table | All day | 2 |
+| St Patrick's Day | `stpatrick` | 17 March | A bucket of shamrock beside the MWD unit's landing | All day | 2 |
+| Earth Hour | `earth-hour` | Usually the last Saturday in March, except at Easter | Windows of the toolpusher's and directional driller's offices go dim, and a notice says so. No other light changes | Windows 20:30 to 21:30, notice all day | 3 |
 | Easter | `easter` | Good Friday to Easter Monday | A bilby comes out of its burrow, 7 m outside the front fence | Dusk, 17:21 to 19:42 | 7 |
-| Halloween | `halloween` | 25 to 31 October | A carved pumpkin on the directional driller's office landing. Battery light, no flame | All day | 6 |
-| Driftmas | `driftmas` | 23 to 27 September | A ute tows a sports coupe up the access road, turns outside the gate and leaves. No skids | Any time, 150 s between passes | 5 |
+| April Fools' Day | `aprilfools` | 1 April, except at Easter | A plastic lawn flamingo against the toolpusher's office | All day | 2 |
 | Anzac Day | `anzac` | 25 April | Flag at half mast until midday, then raised slowly to full mast. Rosemary at the base | All day | 4 |
+| May the 4th | `may4` | 4 May | A bin with a domed lid, feet and one round window. Our own shape | All day | 4 |
+| Mother's Day | `mothers` | Second Sunday in May | A wrapped pot of white chrysanthemums by the toolpusher's steps | All day | 3 |
+| Towel Day | `towel` | 25 May | A striped towel on a peg rail on the MWD unit | All day | 4 |
+| Men's Health Week | `mens-health-week` | Monday to the third Sunday in June | A folding sign about booking a check-up, near the toolpusher's steps | All day | 3 |
+| Father's Day | `fathers` | First Sunday in September | A red toolbox with a ribbon and tag beside the MWD unit's landing | All day | 3 |
+| World Suicide Prevention Day | `suicide-prevention` | 10 September, as an overlay | One small steady yellow light and a plain line on the toolpusher's office: "How are you going? Come in for a talk, any time." | All day | 4 |
+| Programmers' Day | `programmers` | Day 256: 13 September, or 12 in a leap year | A rubber duck and a card on a shelf under the MWD unit's window | All day | 3 |
+| Talk Like a Pirate Day | `pirate` | 19 September | A small chest of brass coins under the directional driller's window. No skull, which means poison on site | All day | 2 |
+| Driftmas | `driftmas` | 23 to 27 September | A ute tows a sports coupe up the access road, turns outside the gate and leaves. No skids | Any time, 150 s between passes | 5 |
+| Grandparents Day | `grandparents` | Last Sunday in October, except 31 October | An old timber chair with a crochet rug, against the toolpusher's office | All day | 4 |
+| Halloween | `halloween` | 25 to 31 October | A carved pumpkin on the directional driller's office landing. Battery light, no flame | All day | 6 |
+| Melbourne Cup | `melbourne-cup` | First Tuesday in November | The four paddock horses race along the fence, then go back to grazing. Rests of 70 to 80 s | 06:30 to 17:30 | 0 |
+| Remembrance Day | `remembrance` | 11 November | One red poppy on the toolpusher's office door. No words | All day | 2 |
+| World Kindness Day | `kindness` | 13 November | An open tin of biscuits on an esky, with a card saying to help yourself | All day | 3 |
+| International Men's Day | `mens-day` | 19 November | A flask, two mugs and a card on a crate by the toolpusher's office | All day | 3 |
+| International Day of People with Disability | `disability` | 3 December | An accessible parking sign at the free bay beside the utes | All day | 3 |
+| Christmas | `christmas` | 18 to 30 December | Light strings on two site offices and a 1.55 m tree in a pot | All day | 3 |
+| New Year | `newyear` | 31 December and 1 January | Fireworks low on the horizon, about 690 m from the well. No red, which could pass for a distress flare. Each burst opens with one short flash and outshines the stars. Bursts are at least 1.4 s apart, so it never strobes. 32 s shows, 40 to 70 s of dark between | Night only | 1 |
+
+### Waiting for crew
+
+| Day | Id | Dates | Why it waits |
+|---|---|---|---|
+| R U OK? Day | `ruok` | Second Thursday in September | Two workers share a cuppa and a talk |
+| World Mental Health Day | `mental-health` | 10 October | Two workers share a cuppa and a talk |
+| Movember | `movember` | November, as an overlay | Moustaches grow through the month |
+| Remembrance Day's minute | `remembrance-minute` | 11 November, 11:00 to 11:01 | Crew who are not on a task stand still |
+
+### Draw calls
 
 Draw calls are the most the egg can add with shadows on, counted by the seasonal check in daylight. The limit is 8 for any one day. An ordinary day adds none. Driftmas was also counted in a browser at 20:00 with its lamps on: 5 at most.
 
@@ -42,7 +79,7 @@ flowchart TD
 One base day runs at a time. The order is:
 
 1. Anzac Day and Driftmas come first.
-2. Halloween keeps 31 October, and Easter keeps Good Friday to Easter Monday, whatever else falls on them. For example, 31 October 2027 is also Grandparents Day, 27 March 2027 is also Earth Hour and 1 April 2029 is also April Fools' Day.
+2. Halloween keeps 31 October, and Easter keeps Good Friday to Easter Monday, whatever other day falls on them. For example, 31 October 2027 is also Grandparents Day, 27 March 2027 is also Earth Hour and 1 April 2029 is also April Fools' Day.
 3. Any other single day beats a longer season. Grandparents Day takes the last Sunday in October in other years.
 
 Easter Sunday falls on Anzac Day in 2038, and Anzac Day wins. Catalogue days with no egg yet are ignored, so they cannot hide one that has.
@@ -77,16 +114,16 @@ It does not draw a picture. Look at the egg in a browser before you merge it.
 ## Adding a day
 
 1. Find the day's id in `src/site/seasonal/holidays.js`.
-2. Add `src/site/seasonal/days/<id>.js`. Copy the shape of `halloween.js` for a still prop, or `easter.js` for something that moves. The interface is described at the top of `controller.js`.
+2. Add `src/site/seasonal/days/<id>.js`. Copy the shape of `kindness.js` for a still prop, or `easter.js` for something that moves. The interface is described at the top of `controller.js`.
 3. If the day has rules of its own, add `scripts/seasonal/<id>.mjs`.
 4. Run `npm run check:eggs -- <id>`, then preview it in a browser.
-5. Add it to the table on this page.
+5. Move it to the built table on this page.
 
-The page picks up new files by itself, so there is no list to edit. Never add a light: it makes the renderer rebuild every shader on site. Use a glowing material instead.
+The page picks up new files by itself, so there is no list to edit. Never add a light: it makes the renderer rebuild every shader on site. Use a glowing material instead. `kit.js` has helpers for painted parts, signs, petals, cloth and wire.
 
 ## Where the sizes live
 
-`src/layout.js` holds the rig's sizes and positions. Egg sizes and positions do not go there. Each day keeps its own as named constants at the top of its module, because they matter to nothing else and the day can then be added or removed in one piece. If an office, fence or road moves in the layout, check the constants in the day modules that stand beside it. The Christmas lights, tree, pumpkin, flagpole, bilby and Driftmas turning loop all use fixed positions.
+`src/layout.js` holds the rig's sizes and positions. Egg sizes and positions do not go there. Each day keeps its own as named constants at the top of its module, because they matter to nothing else and the day can then be added or removed in one piece. If an office, fence or road moves in the layout, check the constants in the day modules that stand beside it. All the office props, the bilby and the Driftmas turning loop use fixed positions, and the Earth Hour panes match the size of each office window.
 
 ## Code the eggs share with site life
 
@@ -98,6 +135,8 @@ The page picks up new files by itself, so there is no list to edit. Never add a 
 ## Limitations
 
 - No people. Crew, two-up and the other crew scenes in spec 0003 come later.
+- The site has no crib hut yet, so props the spec puts there are at the offices.
+- Earth Hour dates can move. The organiser picks them, so check the date in `holidays.js` each year. The Lunar New Year table ends in 2037.
 - The flag starts at half mast if the page is opened before midday, and at full mast after it. There is no lowering ceremony.
 - Phones and other browsers have not been tested with the eggs.
 

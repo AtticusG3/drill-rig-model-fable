@@ -78,7 +78,7 @@ The scene tells the story by itself. An optional caption can name the unsafe act
 
 The date engine and tone rules are in the [calendar-easter-eggs skill](../../.agents/skills/calendar-easter-eggs/SKILL.md). It uses the Australian catalogue without Friday the 13th, because bad luck is the wrong lesson about safety.
 
-Seven days are built so far, without crew: Christmas, New Year, Easter, Anzac Day, Melbourne Cup, Halloween and Driftmas. The table below is the full target, so some of its props are still to come. [Calendar easter eggs](../easter-eggs.md) lists what each built day shows.
+29 of the 33 days are built, without crew. R U OK? Day, World Mental Health Day, Movember and Remembrance Day's minute wait for crew. The table below is the full target, so some of its props are still to come, and props for the crib hut sit at the offices until there is one. [Calendar easter eggs](../easter-eggs.md) lists what each day shows.
 
 | Day | On site |
 |---|---|
