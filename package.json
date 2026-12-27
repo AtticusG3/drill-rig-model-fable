@@ -11,7 +11,7 @@
     "check": "node scripts/check.mjs && node scripts/telemetry-check.mjs && node scripts/stage7-check.mjs && node scripts/time-factor-check.mjs && node scripts/frame-tick-check.mjs && node scripts/stage7-tank-check.mjs && node scripts/time-factor-starts.mjs && node scripts/stage7-handback.mjs && node scripts/stage7-string-speed.mjs && node scripts/stage7-handmade.mjs && node scripts/stage7-livefeed.mjs && node scripts/stage71-elevator-view.mjs",
     "check:switches": "node scripts/stage7-switches.mjs && node scripts/stage7-switches3.mjs && node scripts/stage7-livefeed.mjs --cases 200 --seed 20261227",
     "check:elevator": "node scripts/stage71-elevator.mjs",
-    "check:slips": "node scripts/stage71-slips.mjs",
+    "check:slips": "node --max-old-space-size=2048 scripts/stage71-slips.mjs",
     "check:roughneck": "node scripts/stage71-roughneck.mjs",
     "check:hydraulics": "node scripts/stage71-hydraulics.mjs",
     "check:clearance": "node scripts/stage7-clearance.mjs && npm run check:elevator && npm run check:slips && npm run check:roughneck && npm run check:hydraulics",
