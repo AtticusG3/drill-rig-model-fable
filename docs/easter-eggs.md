@@ -30,7 +30,7 @@ The catalogue has 33 days. 29 are built and 4 are waiting for crew.
 | Towel Day | `towel` | 25 May | A striped towel on a peg rail on the MWD unit | All day | 4 |
 | Men's Health Week | `mens-health-week` | Monday to the third Sunday in June | A folding sign about booking a check-up, near the toolpusher's steps | All day | 3 |
 | Father's Day | `fathers` | First Sunday in September | A red toolbox with a ribbon and tag beside the MWD unit's landing | All day | 3 |
-| World Suicide Prevention Day | `suicide-prevention` | 10 September, as an overlay | One small steady yellow light and a plain line on the toolpusher's office: "How are you going? Come in for a talk, any time." | All day | 4 |
+| World Suicide Prevention Day | `suicide-prevention` | 10 September, as an overlay | One small steady yellow light and a plain line on the toolpusher's office: "Worried about a mate? Just check in on him." Lifeline's number, 13 11 14, is under it | All day | 4 |
 | Programmers' Day | `programmers` | Day 256: 13 September, or 12 in a leap year | A rubber duck and a card on a shelf under the MWD unit's window | All day | 3 |
 | Talk Like a Pirate Day | `pirate` | 19 September | A small chest of brass coins under the directional driller's window. No skull, which means poison on site | All day | 2 |
 | Driftmas | `driftmas` | 23 to 27 September | A ute tows a sports coupe up the access road, turns outside the gate and leaves. No skids | Any time, 150 s between passes | 5 |

@@ -3,11 +3,13 @@ import { paint, once, mesh, bake, face, print } from '../kit.js';
 
 /*
  * World Suicide Prevention Day, 10 September: one small yellow light on the wall of the toolpusher's
- * office and a plain line asking how people are going. It stays on and steady all day. It is an
- * overlay, so it runs alongside any other day.
+ * office, a plain line about checking in on a mate, and Lifeline's number. It stays on and steady all
+ * day. It is an overlay, so it runs alongside any other day.
+ *
+ * 13 11 14 is Lifeline's 24 hour crisis line (lifeline.org.au, checked 27 December 2026).
  */
 const AT = [-25.5, 1.64, 25.505];   // m, on the wall between two windows, at eye height
-const W = 0.46, H = 0.2;            // m, sign
+const W = 0.54, H = 0.26;           // m, sign
 
 export default {
   id: 'suicide-prevention',
@@ -27,7 +29,7 @@ export default {
     lamp.scale.y = 0.75;
     lamp.castShadow = false;
     group.add(lamp);
-    const sign = face('suicide-prevention', W, H, (x, w, h) => print(x, w, h, '#f4f2ea', [['How are you going?', 0.36, 0.24, '#22282c', 600], ['Come in for a talk, any time.', 0.7, 0.14, '#22282c', 500]]));
+    const sign = face('suicide-prevention', W, H, (x, w, h) => print(x, w, h, '#f4f2ea', [['Worried about a mate?', 0.2, 0.15, '#22282c', 600], ['Just check in on him.', 0.41, 0.15, '#22282c', 500], ['Lifeline 13 11 14', 0.66, 0.165, '#22282c', 700], ['24 hours a day', 0.86, 0.12, '#22282c', 500]]));
     sign.position.z = 0.0115;
     group.add(sign);
     return { active: true, update() { glow.emissiveIntensity = 0.7 + 1.1 * clock.lights; } };
