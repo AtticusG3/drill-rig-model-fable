@@ -102,10 +102,10 @@ export const LAYOUT = Object.freeze({
   // local frame: x across, y up the bore, z to the door side; angles are from local x toward the body
   // (-z) for the foot and from the door's hinge for points on the door.
   elevatorDoorCyl: {
-    y: 0.14,              // m, cylinder centre line above the seat point, over the door tops (0.06) and link eyes (0.098)
+    y: 0.18,              // m, cylinder centre line above the seat point, on pedestals well over the door tops (0.06) and link eyes (0.098), so it shows past the pipe
     foot: [0.29, 53],     // foot pin over the body back rib: radius from the bore, degrees
     rodEnd: [0.235, 8],   // rod end pin on the door: radius from the door circle centre, degrees from its hinge
-    barrelR: 0.03, rodR: 0.016, barrelLen: 0.175, rodLen: 0.18,    // 0.075 m stroke over the 1.9 rad door swing
+    barrelR: 0.034, rodR: 0.018, barrelLen: 0.175, rodLen: 0.18,   // 0.075 m stroke over the 1.9 rad door swing
     eyeR: 0.026,          // cylinder end eye radius round its pin
     lug: 0.016,           // half size of the foot block and the door pedestal under the rod end pin
     hoseFit: [0.28, 85],  // hose fitting on the body back rib: radius, degrees

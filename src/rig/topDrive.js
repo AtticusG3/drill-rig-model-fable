@@ -177,8 +177,9 @@ export function buildHoistingAssembly(mast) {
   const hydraulics = new THREE.Group();
   hydraulics.name = 'Hydraulics';
   linkGroup.add(hydraulics);
-  // dark barrels against the bright machined rods, so the rod length that changes reads in pictures
-  const HYD_MAT = { barrel: MATERIALS.topDriveDark, rod: MATERIALS.drillCollar, mount: MATERIALS.topDriveYellow, bracket: MATERIALS.topDriveYellow };
+  // mid grey barrels: lighter than the navy top drive and the shade under the elevator, darker than
+  // the bright machined rods, so barrel, rod and the rod length that changes all read in pictures
+  const HYD_MAT = { barrel: MATERIALS.subSteelLight, rod: MATERIALS.drillCollar, mount: MATERIALS.topDriveYellow, bracket: MATERIALS.topDriveYellow };
   let hydBuilt = null, hydHose = null;
   const hydHoseRods = (shape) => shape.parts.filter((p) => p.kind === 'hose').flatMap((p) => p.prims);
   function placeHydraulics(shape) {
