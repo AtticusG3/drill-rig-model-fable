@@ -7,9 +7,10 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
 
 /**
  * Runs the calendar easter eggs. The visitor's local date picks the day; the simulator's own clock
- * sets the time of day. Only one day runs at a time and an ordinary day adds nothing to the scene.
+ * sets the time of day. One base day runs at a time and an ordinary day adds nothing to the scene.
  *
  * It reads two things from the rig: whether it is in Live telemetry mode, and whether site life is on.
+ * An overlay day, such as World Suicide Prevention Day, runs alongside whatever else is on.
  * In Live, or with site life off, the day is stopped and taken out of the scene in the same frame.
  * Day modules are never given the rig state, so they cannot write to it.
  *
@@ -20,7 +21,8 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
  *             controller takes the group away and frees it.
  *   check     what scripts/seasonal-check.mjs runs: { date, hour, seconds, event, onRoad }
  *
- * Preview: ?egg=<id> or ?egg=off, and &egg_date=YYYY-MM-DD (with THH:MM if wanted).
+ * Preview: ?egg=<id> or ?egg=off, &egg_date=YYYY-MM-DD (with THH:MM if wanted), and
+ * &egg_overlay=<id> to add an overlay day to whatever is on.
  */
 export function createSeasonal({ rig, particles, days, search = '', now = () => new Date() }) {
   const modules = new Map(days.map((d) => [d.id, d]));
@@ -28,12 +30,16 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
   // Only days with an egg compete, so one without cannot hide one that has. The list is fixed here: an egg
   // that breaks later leaves its day empty. A previewed id stays in, so ?egg=<id with no egg> shows nothing.
   const candidates = SITE_DAYS.filter((h) => modules.has(h.id) || h.id === preview.force);
+  // an overlay previewed by itself: ?egg=<overlay id> shows that and no base day
+  const overlayId = (id) => candidates.some((h) => h.id === id && h.kind === 'overlay' && modules.has(id));
+  const force = overlayId(preview.force) ? 'off' : preview.force;
+  const asked = [...preview.withOverlays, preview.force].filter(overlayId);
   const opened = now().getTime();
   // a previewed date runs on from there, like a real clock
   const today = () => (preview.date ? new Date(preview.date.getTime() + now().getTime() - opened) : now());
-  const state = { day: null, running: null, active: false, error: null };
+  const state = { day: null, overlayDays: [], running: null, overlays: [], active: false, error: null };
   let checkedAt = -Infinity;
-  let run = null;              // { id, group, handle }
+  const runs = new Map();      // id -> { group, handle }
   let time = 0;
 
   const { wildlife, traffic, dayNight } = rig;
@@ -43,12 +49,12 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     get lights() { return dayNight.state.lights; },
   };
 
-  function stop() {
-    if (!run) return;
-    const { group, handle } = run;
-    run = null;
-    state.running = null;
-    state.active = false;
+  function stop(id) {
+    if (!runs.has(id)) return;
+    const { group, handle } = runs.get(id);
+    runs.delete(id);
+    if (state.running === id) state.running = null;
+    state.overlays = state.overlays.filter((o) => o !== id);
     discard(group);
     if (handle && handle.stop) handle.stop();
   }
@@ -58,17 +64,18 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     state.error = `${id}: ${e.message}`;
     console.warn(`Easter egg stopped (${state.error})`);
     modules.delete(id);
-    try { stop(); } catch { /* already out of the scene and reported */ }
+    try { stop(id); } catch { /* already out of the scene and reported */ }
   }
 
   function start(id) {
     const group = new THREE.Group();
     group.name = `Seasonal:${id}`;
-    run = { id, group, handle: null };
+    const run = { group, handle: null };
+    runs.set(id, run);
     try {
       run.handle = modules.get(id).start({ group, clock, particles, wildlife, traffic });
       rig.scene.add(group);
-      state.running = id;
+      if (overlayId(id)) state.overlays.push(id); else state.running = id;
     } catch (e) { fail(id, e); }
   }
 
@@ -77,17 +84,21 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     const ms = now().getTime();
     if (Math.abs(ms - checkedAt) >= RECHECK_MS) {
       checkedAt = ms;
-      const { base } = resolve(today(), candidates, { force: preview.force });
+      const { base, overlays } = resolve(today(), candidates, { force });
       state.day = base ? base.id : null;
+      state.overlayDays = [...new Set([...overlays.map((h) => h.id), ...asked])];
     }
-    const want = rig.site.enabled && rig.animator.mode !== 'live' && modules.has(state.day) ? state.day : null;
-    if (run && run.id !== want) stop();
-    if (want && !run) start(want);
-    if (!run) return;
-    try {
-      if (run.handle.update) run.handle.update(dt, time);
-      state.active = !!run.handle.active;
-    } catch (e) { fail(run.id, e); }
+    const allowed = rig.site.enabled && rig.animator.mode !== 'live';
+    const want = allowed ? [state.day, ...state.overlayDays].filter((id) => modules.has(id)) : [];
+    for (const id of [...runs.keys()]) if (!want.includes(id)) stop(id);
+    for (const id of want) if (!runs.has(id)) start(id);
+    state.active = false;
+    for (const [id, run] of [...runs]) {
+      try {
+        if (run.handle.update) run.handle.update(dt, time);
+        if (run.handle.active) state.active = true;
+      } catch (e) { fail(id, e); }
+    }
   }
 
   return { state, update };

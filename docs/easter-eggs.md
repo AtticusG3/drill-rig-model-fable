@@ -39,9 +39,15 @@ flowchart TD
 - An egg that throws an error is dropped for the session with a console warning. The simulator carries on.
 - Friday the 13th is left out on purpose. See [spec 0003](specs/0003-site-life-and-safety.md).
 
-Only one day runs at a time. Where two days with eggs overlap, a single day beats a longer season.
+One base day runs at a time. The order is:
 
-Catalogue days with no egg yet are ignored, so they cannot hide one that has. For example, the pumpkin shows on 31 October 2027 although that is also Grandparents Day, and the bilby shows on 27 March 2027 (Earth Hour) and 1 April 2029 (April Fools' Day). Building an egg for one of those days gives that day back its place, and it will then win on the dates they share.
+1. Anzac Day and Driftmas come first.
+2. Halloween keeps 31 October, and Easter keeps Good Friday to Easter Monday, whatever else falls on them. For example, 31 October 2027 is also Grandparents Day, 27 March 2027 is also Earth Hour and 1 April 2029 is also April Fools' Day.
+3. Any other single day beats a longer season. Grandparents Day takes the last Sunday in October in other years.
+
+Easter Sunday falls on Anzac Day in 2038, and Anzac Day wins. Catalogue days with no egg yet are ignored, so they cannot hide one that has.
+
+An overlay day runs alongside the base day instead of competing with it. World Suicide Prevention Day is the only one built.
 
 ## Previewing a day
 
@@ -51,6 +57,7 @@ Add these to the page address:
 |---|---|
 | `?egg=easter` | Runs that egg today |
 | `?egg=off` | Runs no egg |
+| `?egg_overlay=suicide-prevention` | Adds that overlay to whatever is on |
 | `?egg_date=2026-04-25` | Treats that as today's date, from midday |
 | `?egg_date=2026-12-31T21:30` | The same, with a time |
 

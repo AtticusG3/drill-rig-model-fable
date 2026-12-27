@@ -28,6 +28,78 @@ export function mesh(geometry, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
+/** A tube along `points` ([x, y, z] each), for wire, rope, stems and handles. */
+export function tube(points, radius, material, { closed = false, sides = 6, steps = points.length * 6 } = {}) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), closed);
+  return mesh(new THREE.TubeGeometry(curve, steps, radius, sides, closed), material);
+}
+
+/**
+ * A thin sheet seen from both sides, for petals, leaves and cloth. `shape(u, v)` gives [x, y, z] for u
+ * and v from 0 to 1; the front faces the side where u runs right as v runs up.
+ */
+export function sheet(shape, nu = 6, nv = 6) {
+  const pos = [];
+  const uv = [];
+  const idx = [];
+  const count = (nu + 1) * (nv + 1);
+  for (const back of [0, 1]) {
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      pos.push(...shape(i / nu, j / nv));
+      uv.push(i / nu, j / nv);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = back * count + j * (nu + 1) + i;
+      const [b, c, d] = [a + 1, a + nu + 1, a + nu + 2];
+      if (back) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A petal growing along +Y from the origin, facing +Z and cupped toward it. `ruffle` waves the tip. */
+export const petal = (length, width, cup = 0.2, ruffle = 0, nu = 6, nv = 5) => sheet((u, v) => {
+  const s = u * 2 - 1;
+  const half = (width / 2) * Math.sin(Math.PI * Math.min(1, 0.12 + v * 0.8)) ** 0.7;
+  const tip = v * length * (1 - 0.16 * s * s * v);
+  return [s * half, tip, cup * length * (v * v * 0.7 + s * s * 0.35 * v) + ruffle * length * Math.sin(s * 7) * v * v];
+}, nu, nv);
+
+/** A flat printed or painted face, `w` by `h` m, drawn in code. `draw(ctx, width, height)` works in pixels. */
+export function face(key, w, h, draw, { px = 512, roughness = 0.75 } = {}) {
+  const material = once(`face|${key}`, () => {
+    const c = document.createElement('canvas');
+    c.width = px;
+    c.height = Math.round((px * h) / w);
+    draw(c.getContext('2d'), c.width, c.height);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map, roughness });
+  });
+  const m = mesh(new THREE.PlaneGeometry(w, h), material);
+  m.castShadow = false;
+  return m;
+}
+
+/** Centred lines of text for `face`. Each row is [text, height as a share of the face, size likewise, colour, weight]. */
+export function print(x, width, height, background, rows) {
+  x.fillStyle = background;
+  x.fillRect(0, 0, width, height);
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  for (const [text, y, size, colour = '#1c2226', weight = 600] of rows) {
+    x.font = `${weight} ${Math.round(size * height)}px "Segoe UI", Arial, sans-serif`;
+    x.fillStyle = colour;
+    x.fillText(text, width / 2, y * height, width * 0.9);
+  }
+}
+
 /** Bake the still parts of `group` into one mesh per finish. `keep` lists the parts that move. */
 export function bake(group, keep = []) {
   mergeStatic(group, { keep });

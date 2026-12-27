@@ -45,12 +45,15 @@ const uuids = (rig, id) => {
   return out.join();
 };
 
+/** Whether day `id` is running, as the base day or an overlay. */
+const running = (rig, id) => rig.seasonal.state.running === id || rig.seasonal.state.overlays.includes(id);
+
 /** A site with the eggs wired in and a calendar the check can move. */
-function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true } = {}) {
+function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true, days: modules = allDays } = {}) {
   const rig = buildRigScene();
   rig.dayNight.setTime(hour);
   const calendar = { date: dateOf(date) };
-  if (eggs) rig.seasonal = createSeasonal({ rig, particles: rig.particles, days: allDays, search, now: () => calendar.date });
+  if (eggs) rig.seasonal = createSeasonal({ rig, particles: rig.particles, days: modules, search, now: () => calendar.date });
   return { rig, calendar, run(seconds, each) { for (let i = 0; i < Math.round(seconds / DT); i++) { rig.step(DT); if (each && each(i * DT) === false) break; } } };
 }
 
@@ -108,15 +111,50 @@ function rigTrace({ search, hour }) {
 const skill = new URL('.agents/skills/calendar-easter-eggs/scripts/', root);
 const cal = spawnSync(process.execPath, [fileURLToPath(new URL('test_holidays.mjs', skill)), fileURLToPath(new URL('src/site/seasonal/holidays.js', root))], { encoding: 'utf8' });
 report.check('CAL', "the skill's calendar test passes on the port", cal.status === 0, (cal.stdout + (cal.status ? cal.stderr : '')).trim());
-report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${SITE_DAYS.length} entries`);
+report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${new Set(SITE_DAYS.map((h) => h.id)).size} days`);
 report.check('CAL', 'every day module is in the catalogue, once', allDays.every((d) => SITE_DAYS.some((h) => h.id === d.id)) && new Set(allDays.map((d) => d.id)).size === allDays.length, allDays.map((d) => d.id).join(', ') || 'no day modules');
 
-// a catalogue day with no egg of its own must not hide one that has
-for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day'], ['2027-03-27', 'easter', 'Earth Hour'], ['2029-04-01', 'easter', "April Fools' Day"]]) {
+// a catalogue day with no egg of its own must not hide one that has, and Halloween itself and the whole
+// of Easter are kept even once the other day has one
+for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day'], ['2027-03-27', 'easter', 'Earth Hour'], ['2029-04-01', 'easter', "April Fools' Day"], ['2029-03-31', 'easter', 'Earth Hour']]) {
   if (!allDays.some((d) => d.id === id)) continue;       // that egg is not on this branch
   const s = makeSite({ date });
   s.run(1);
-  report.check('CAL', `${date} runs ${id}: ${hider} has no egg and does not hide it`, s.rig.seasonal.state.running === id, `running ${s.rig.seasonal.state.running}`);
+  report.check('CAL', `${date} runs ${id}: ${hider} does not hide it, built or not`, s.rig.seasonal.state.running === id, `running ${s.rig.seasonal.state.running}`);
+}
+
+/* ---------------- priority and overlays, with stand-in eggs for every day so the order cannot depend on what is built ---------------- */
+{
+  const stand = [...new Set(SITE_DAYS.map((h) => h.id))].filter((id) => id !== 'remembrance-minute').map((id) => ({ id, start: ({ group }) => { group.add(new THREE.Object3D()); return { active: true }; } }));
+  const at = (date, search = '', eggs = stand) => {
+    const s = makeSite({ date, search, days: eggs });
+    s.run(1);
+    return s;
+  };
+  const on = (s) => [s.rig.seasonal.state.running, ...s.rig.seasonal.state.overlays].join(' + ');
+  const cases = [
+    ['2027-10-31', 'halloween', 'Halloween keeps 31 October from Grandparents Day'], ['2026-10-25', 'grandparents', 'Grandparents Day keeps the other Sundays'],
+    ['2027-03-26', 'easter', 'Good Friday'], ['2027-03-27', 'easter', 'Easter Saturday beats Earth Hour'], ['2029-04-01', 'easter', "Easter Sunday beats April Fools' Day"], ['2027-03-29', 'easter', 'Easter Monday'],
+    ['2038-04-25', 'anzac', 'Anzac Day still beats Easter Sunday'], ['2026-03-28', 'earth-hour', 'Earth Hour outside Easter'], ['2026-04-01', 'aprilfools', "April Fools' Day outside Easter"],
+    ['2026-09-10', 'ruok + suicide-prevention', 'an overlay runs alongside a base day'], ['2025-09-10', ' + suicide-prevention', 'and by itself'],
+  ];
+  for (const [date, want, why] of cases) { const got = on(at(date)); report.check('PRI', `${date}: ${why}`, got === want, `running ${got}`); }
+  for (const [search, want] of [['?egg=towel&egg_overlay=suicide-prevention', 'towel + suicide-prevention'], ['?egg=suicide-prevention', ' + suicide-prevention'], ['?egg_overlay=suicide-prevention', ' + suicide-prevention'], ['?egg=off', '']]) {
+    const got = on(at(ORDINARY, search));
+    report.check('PRI', `preview ${search}`, got === want, `running ${got || 'nothing'}`);
+  }
+  const s = at('2026-09-10');
+  const both = eggGroups(s.rig).length;
+  s.rig.site.enabled = false;
+  s.run(1);
+  const off = eggGroups(s.rig).length;
+  s.rig.site.enabled = true;
+  s.run(1);
+  s.calendar.date = dateOf('2026-09-11');
+  s.run(1);
+  report.check('PRI', 'base and overlay are both removed with site life off, and when the day ends', both === 2 && off === 0 && eggGroups(s.rig).length === 0, `${both}, ${off}, ${eggGroups(s.rig).length} in the scene`);
+  const broken = at('2026-09-10', '', stand.map((d) => (d.id === 'suicide-prevention' ? { id: d.id, start() { throw new Error('test'); } } : d)));
+  report.check('PRI', 'a broken overlay does not take the base day with it', on(broken) === 'ruok', broken.rig.seasonal.state.error);
 }
 
 /* ---------------- ordinary day and preview ---------------- */
@@ -163,7 +201,7 @@ for (const day of days) {
   const inDay = (d) => entry.rule(d.getFullYear() - 1).concat(entry.rule(d.getFullYear())).some(([a, b]) => { const n = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); return n >= a && n <= b; });
   while (inDay(s.calendar.date)) s.calendar.date = dayAfter(s.calendar.date);
   s.run(1);
-  report.check(id, 'cleans up when the day ends', uuids(rig, id) === before && rig.seasonal.state.running !== id && freed >= owned, `${freed} of ${owned} geometries freed, scene back to what it was`);
+  report.check(id, 'cleans up when the day ends', uuids(rig, id) === before && !running(rig, id) && freed >= owned, `${freed} of ${owned} geometries freed, scene back to what it was`);
 
   // Live telemetry mode and the site life switch
   for (const [name, off, on] of [
@@ -173,15 +211,15 @@ for (const day of days) {
     const p = makeSite({ search: `?egg=${id}`, hour });
     const clean = uuids(p.rig);
     p.run(first === null ? 1 : first + 2);
-    const was = p.rig.seasonal.state.running === id;
+    const was = running(p.rig, id);
     off(p.rig);
     let seen = 0;
-    p.run(Math.min(seconds, 90), () => { if (eggGroups(p.rig).length || p.rig.seasonal.state.running) seen++; });
+    p.run(Math.min(seconds, 90), () => { if (eggGroups(p.rig).length || running(p.rig, id)) seen++; });
     const same = uuids(p.rig) === clean;
     const really = name.startsWith('Live') ? p.rig.animator.mode === 'live' : !p.rig.site.enabled;
     on(p.rig);
     p.run(5);
-    report.check(id, `nothing shows with ${name}, and it comes back after`, was && really && seen === 0 && same && p.rig.seasonal.state.running === id, `${seen} frames with something showing`);
+    report.check(id, `nothing shows with ${name}, and it comes back after`, was && really && seen === 0 && same && running(p.rig, id), `${seen} frames with something showing`);
   }
 
   // preview switch
@@ -189,7 +227,7 @@ for (const day of days) {
   offSite.run(3);
   const dated = makeSite({ search: `?egg_date=${date}`, hour });
   dated.run(3);
-  report.check(id, `?egg=off hides it on its own date, ?egg_date=${date} shows it on any other`, !offSite.rig.seasonal.state.running && dated.rig.seasonal.state.running === id);
+  report.check(id, `?egg=off hides it on its own date, ?egg_date=${date} shows it on any other`, !running(offSite.rig, id) && running(dated.rig, id));
 
   // the rig cannot tell
   const a = rigTrace({ hour });
