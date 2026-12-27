@@ -8,6 +8,8 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const reportedRpm = (d) => (d.snap ? d.snap.rpmReported : 0);
 const approach = (v, target, rate, dt) => v + Math.sign(target - v) * Math.min(Math.abs(target - v), rate * dt);
 
+const _up = new THREE.Vector3();
+
 /**
  * Drives the rig simulation state from validated live telemetry.
  *
@@ -98,13 +100,17 @@ export class LiveDriver {
     const ez = L.linkLength * Math.sin(RACK_TILT);           // elevator plan position at racking tilt (x = 0)
     const dx = p.x;
     const dz = p.z - ez;
-    const h = Math.sqrt(STAND * STAND - dx * dx - dz * dz);
-    return { topY: L.setbackY + h, lean: new THREE.Vector3(dx, -h, dz).divideScalar(STAND) };
+    // the seat point, elevatorSeat below the box end, is what sits in the elevator, not the top of the stand
+    const R = STAND - L.elevatorSeat;
+    const h = Math.sqrt(R * R - dx * dx - dz * dz);
+    const lean = new THREE.Vector3(dx, -h, dz).divideScalar(R);
+    const seat = new THREE.Vector3(0, L.setbackY + h, ez);
+    return { seat, lean, top: seat.clone().addScaledVector(lean, -L.elevatorSeat) };
   }
 
   /** Block height at which the elevator, tilted toward the fingerboard, can latch the stand in slot `slot`. */
   latchQ(slot) {
-    return qForElevatorY(this.leanTo(slot).topY - L.elevatorSeat, RACK_TILT);
+    return qForElevatorY(this.leanTo(slot).seat.y, RACK_TILT);
   }
 
   update(s, dt, now) {
@@ -208,7 +214,9 @@ export class LiveDriver {
     // elevator, and the string, while the block moved near the floor)
     if (s.stringInElevator && !this.stand && tiltGoal === 0) s.linkTilt = 0;
     else s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
-    s.elevator = s.stringInElevator ? 1 : approach(s.elevator, this.stand ? 1 : 0, 2, dt);
+    // the doors close on a stand only once the elevator has lined up with it
+    const lined = this.stand && (this.stand.held || _up.fromArray(s.elevatorUp).dot(s.stand.axis) < -Math.cos(L.liveLatchAlign));
+    s.elevator = s.stringInElevator ? 1 : approach(s.elevator, lined ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
 
     /* ---- activity (rig-state) classification ---- */
@@ -293,15 +301,25 @@ export class LiveDriver {
           s.setback[slot] = false;
           const t = makeTubularState(STAND, new THREE.Vector3(), DOWN);
           t.slot = slot;
-          t.attach = 'elevator';
-          t.latched = true;
-          this.stand = { slot, plumb: 0, plumbed: false, stabbed: false, lean: this.leanTo(slot).lean, latchQ: this.latchQ(slot) };
-          t.axis.copy(this.stand.lean);
+          // the pin stays on the setback, with the top pulled into the open elevator, until the doors close
+          const { top, lean } = this.leanTo(slot);
+          this.stand = { slot, held: false, plumb: 0, plumbed: false, stabbed: false, lean, latchQ: this.latchQ(slot) };
+          t.axis.copy(lean);
+          t.top.copy(top);
           s.stand = t;
+          return Math.min(goal, this.stand.latchQ);
         }
       }
     } else {
       const t = s.stand;
+      if (!st.held) {
+        // the block waits at the latch height while the doors close; only then does the elevator take the stand
+        if (goal < st.latchQ - 0.25) { this.returnStand(s); return Math.max(goal, stump + SAVER); }
+        if (s.elevator < 0.999) return st.latchQ;
+        st.held = true;
+        t.attach = 'elevator';
+        t.latched = true;
+      }
       const E = elevatorPoint(s.q, s.linkTilt);
       const plumbBottom = E.y + L.elevatorSeat - STAND;
       if (!st.stabbed) {
