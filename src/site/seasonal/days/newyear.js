@@ -24,7 +24,7 @@ const GAP = [1.4, 2.6];             // s between shells, so between flashes: lea
 const SHOW = 32;                    // s, one display
 const REST = [40, 30];              // s of dark between displays: least, and random extra
 const DARK = 0.05;                  // daylight below this counts as night
-const TINTS = [0xffc86a, 0xfff0d0, 0xff6a4a, 0x7ad08a, 0x7fb0ff].map((c) => new THREE.Color(c));
+const TINTS = [0xffc86a, 0xfff0d0, 0x7ad08a, 0x7fb0ff, 0xc9a6ff].map((c) => new THREE.Color(c));      // no red: it could pass for a distress flare
 
 function sparkGeometry(rnd) {
   const dir = [];
