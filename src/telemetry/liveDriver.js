@@ -110,9 +110,17 @@ export class LiveDriver {
     return { seat, lean, top: seat.clone().addScaledVector(lean, -L.elevatorSeat) };
   }
 
-  /** Block height at which the elevator, tilted toward the fingerboard, can latch the stand in slot `slot`. */
+  /**
+   * Block height at which the elevator, tilted toward the fingerboard, picks up the stand in slot
+   * `slot`. Part A's rule, kept as it was: it sets when the block takes a stand, and the contract keeps
+   * the Live hoist path as in part A (scripts/stage71-live-hoist.mjs compares it with main). It differs
+   * from leanTo's seat height by about 0.001 m.
+   */
   latchQ(slot) {
-    return qForElevatorY(this.leanTo(slot).seat.y, RACK_TILT);
+    const p = slotPos(slot);
+    const ez = L.linkLength * Math.sin(RACK_TILT);
+    const h = Math.sqrt(STAND * STAND - p.x * p.x - (p.z - ez) * (p.z - ez));
+    return qForElevatorY(L.setbackY + h - L.elevatorSeat, RACK_TILT);
   }
 
   update(s, dt, now) {
@@ -304,23 +312,22 @@ export class LiveDriver {
           s.setback[slot] = false;
           const t = makeTubularState(STAND, new THREE.Vector3(), DOWN);
           t.slot = slot;
-          // the pin stays on the setback, with the top pulled into the open elevator, until the doors close
+          // the stand top rides in the open elevator (attached, not latched: it carries no weight yet)
+          // until the doors close. The block keeps to part A's path (the contract keeps the hoist path),
+          // so it does not wait here.
           const { top, lean } = this.leanTo(slot);
           this.stand = { slot, held: false, plumb: 0, plumbed: false, stabbed: false, lean, latchQ: this.latchQ(slot) };
           t.axis.copy(lean);
           t.top.copy(top);
+          t.attach = 'elevator';
           s.stand = t;
-          return Math.min(goal, this.stand.latchQ);
         }
       }
     } else {
       const t = s.stand;
-      if (!st.held) {
-        // the block waits at the latch height while the doors close; only then does the elevator take the stand
-        if (goal < st.latchQ - 0.25) { this.returnStand(s); return Math.max(goal, stump + SAVER); }
-        if (s.elevator < 0.999) return st.latchQ;
+      if (!st.held && s.elevator >= 0.999) {
+        // the doors have closed round it: only now does the elevator take its weight
         st.held = true;
-        t.attach = 'elevator';
         t.latched = true;
       }
       const E = elevatorPoint(s.q, s.linkTilt);
@@ -329,7 +336,8 @@ export class LiveDriver {
         if (!st.plumbed) {
           // pin still on (or just off) the setback; it is swung to well centre once it can clear the stump
           if (s.q < st.latchQ - 0.25) { this.returnStand(s); return Math.max(goal, stump + SAVER); }
-          const can = plumbBottom >= stump + 0.05;
+          // it swings to well centre only once the elevator holds it
+          const can = st.held && plumbBottom >= stump + 0.05;
           st.plumb = approach(st.plumb, can ? 1 : 0, 0.6, dt);
           t.axis.copy(st.lean).lerp(DOWN, smooth(st.plumb)).normalize();
           if (st.plumb >= 0.999) st.plumbed = true;
