@@ -16,7 +16,11 @@ export const SLIPS = {
   cylR: L.slipsCylR, mountSide: L.slipsMountSide, barrelR: L.slipsBarrelR, rodR: L.slipsRodR, barrelLen: L.slipsBarrelLen, rodLen: L.slipsRodLen,
   headY: L.slipsHeadY, riserIn: L.slipsRiserIn, riserHalf: L.slipsRiserHalf, crossHalf: L.slipsCrossHalf, headHalf: L.slipsHeadHalf,
   hoseFitOut: L.slipsHoseFitOut, hoseFitHalf: L.slipsHoseFitHalf, hoseBase: L.slipsHoseBase, hoseBaseHalf: L.slipsHoseBaseHalf,
-  hoseRise: L.slipsHoseRise, hoseReach: L.slipsHoseReach, hoseSag: L.slipsHoseSag, hoseR: L.slipsHoseR,
+  hoseRise: L.slipsHoseRise, hoseReach: L.slipsHoseReach, hoseSag: L.slipsHoseSag, hoseR: L.slipsHoseR, hoseSegs: L.slipsHoseSegs,
+  dieT: L.slipsDieT, dieArcIn: L.slipsDieArcIn, dieInset: L.slipsDieInset, handleR: L.slipsHandleR, handleSpan: L.slipsHandleSpan,
+  handleBarR: L.slipsHandleBarR, handleFoot: L.slipsHandleFoot, armGap: L.slipsArmGap, armIn: L.slipsArmIn, armPast: L.slipsArmPast,
+  riserTrim: L.slipsRiserTrim, barrelGap: L.slipsBarrelGap, flangeT: L.slipsFlangeT, mountHalf: L.slipsMountHalf, strapT: L.slipsStrapT,
+  strapHalfW: L.slipsStrapHalfW, strapBelow: L.slipsStrapBelow, bowlFootIn: L.slipsBowlFootIn, bowlShoulder: L.slipsBowlShoulder, flangeIn: L.slipsFlangeIn,
 };
 /** Parts every slips shape must have (the checks fail if one is missing). */
 export const SLIPS_REQUIRED_KINDS = ['segment', 'die', 'handle', 'arm', 'rod', 'barrel', 'mount', 'bowl', 'hose'];
@@ -33,39 +37,40 @@ export function slipsShape(s) {
     const at = (r, y, t = 0) => V(0, y, 0).addScaledVector(e, r).addScaledVector(w, t);
     const ring = (c, half, profile) => ({ type: 'ring', centre: c, u: e.clone(), v: w.clone(), n: Y.clone(), a0: -half * D, a1: half * D, profile });
     const bt = G.setTop - G.handleDrop, c = at(out, up), group = `segment${i}`;
-    const die = G.pipeR + 0.014;
+    const die = G.pipeR + G.dieT;
     parts.push({ name: `segment${i}`, kind: 'segment', group, prims: [ring(c, G.halfArc, [[die, bottom], [backR(bottom), bottom], [backR(bt), bt], [die, bt]])] });
-    parts.push({ name: `die${i}`, kind: 'die', group, prims: [ring(c.clone(), G.halfArc - 1, [[G.pipeR, bottom + 0.02], [die, bottom + 0.02], [die, bt - 0.01], [G.pipeR, bt - 0.01]])] });
-    const hr = out + 0.112, hy = G.setTop - 0.009 + up;
+    parts.push({ name: `die${i}`, kind: 'die', group, prims: [ring(c.clone(), G.halfArc - G.dieArcIn, [[G.pipeR, bottom + G.dieInset[0]], [die, bottom + G.dieInset[0]], [die, bt - G.dieInset[1]], [G.pipeR, bt - G.dieInset[1]]])] });
+    const hr = out + G.handleR, hy = G.setTop - G.handleBarR + up, [hs0, hs1] = G.handleSpan, hb = G.handleBarR, hf = bt + up - G.handleFoot;
     parts.push({ name: `handle${i}`, kind: 'handle', group, prims: [-1, 1].flatMap((q) => [
-      rod(at(hr, hy, q * 0.05), at(hr, hy, q * 0.105), 0.009), rod(at(hr, hy, q * 0.05), at(hr, bt + up - 0.005, q * 0.05), 0.009), rod(at(hr, hy, q * 0.105), at(hr, bt + up - 0.005, q * 0.105), 0.009)]) });
+      rod(at(hr, hy, q * hs0), at(hr, hy, q * hs1), hb), rod(at(hr, hy, q * hs0), at(hr, hf, q * hs0), hb), rod(at(hr, hy, q * hs1), at(hr, hf, q * hs1), hb)]) });
     // arm out through the bowl slot, a riser up from its outer end and a crosshead out to the rod
     // end pin, so the rod works above the table where it can be seen
-    const ay = G.setTop - G.armHalf[1] - 0.002 + up, r0 = backR(bt) - 0.03 + out, r1 = G.cylR - G.riserIn + 0.02 + out;
+    const ay = G.setTop - G.armHalf[1] - G.armGap + up, r0 = backR(bt) - G.armIn + out, r1 = G.cylR - G.riserIn + G.armPast + out;
     const pin = at(G.cylR + out, G.headY + up), setPin = at(G.cylR, G.headY), rr = G.cylR - G.riserIn + out;
     parts.push({ name: `arm${i}`, kind: 'arm', group, prims: [
       { type: 'box', centre: at((r0 + r1) / 2, ay), axes: [e.clone(), Y.clone(), w.clone()], half: [(r1 - r0) / 2, G.armHalf[1], G.armHalf[0]] },
-      { type: 'box', centre: at(rr, (ay + pin.y) / 2), axes: [e.clone(), Y.clone(), w.clone()], half: [G.riserHalf, (pin.y - ay) / 2 + G.armHalf[1] - 0.002, G.armHalf[0]] },
+      { type: 'box', centre: at(rr, (ay + pin.y) / 2), axes: [e.clone(), Y.clone(), w.clone()], half: [G.riserHalf, (pin.y - ay) / 2 + G.armHalf[1] - G.riserTrim, G.armHalf[0]] },
       { type: 'box', centre: at(rr + G.riserIn / 2, pin.y), axes: [e.clone(), Y.clone(), w.clone()], half: [G.riserIn / 2, G.crossHalf, G.armHalf[0]] },
       { type: 'box', centre: pin.clone(), axes: [e.clone(), Y.clone(), w.clone()], half: [...G.headHalf], joint: 'pin' }] });
     const dir = V(0, 1, 0).addScaledVector(e, T).normalize();
-    const base = setPin.clone().addScaledVector(dir, -G.barrelLen - 0.03);
+    const base = setPin.clone().addScaledVector(dir, -G.barrelLen - G.barrelGap);
     parts.push({ name: `rod${i}`, kind: 'rod', group, prims: [rod(pin.clone().addScaledVector(dir, -G.rodLen), pin.clone(), G.rodR)] });
     parts.push({ name: `barrel${i}`, kind: 'barrel', group: 'fixed', prims: [rod(base, base.clone().addScaledVector(dir, G.barrelLen), G.barrelR)] });
     // barrel mount: a cross pin through the barrel foot, carried by two straps from the bowl flange
-    const strapR = Math.hypot(base.x, base.z), side = G.mountSide, flangeLow = L.rotaryTopY - 0.04;
+    const strapR = Math.hypot(base.x, base.z), side = G.mountSide, flangeLow = L.rotaryTopY - G.flangeT;
     const strapTop = Math.sqrt(strapR * strapR + side * side) < G.flangeOuter ? flangeLow : base.y;
     parts.push({ name: `mount${i}`, kind: 'mount', group: 'fixed', prims: [
-      { type: 'box', centre: base.clone(), axes: [e.clone(), Y.clone(), w.clone()], half: [0.018, 0.018, side + 0.012], joint: 'pin' },
-      ...[-1, 1].map((q) => ({ type: 'box', centre: at(strapR, (strapTop + base.y - 0.03) / 2, q * side), axes: [e.clone(), Y.clone(), w.clone()], half: [0.03, (strapTop - base.y + 0.03) / 2, 0.012] }))] });
+      { type: 'box', centre: base.clone(), axes: [e.clone(), Y.clone(), w.clone()], half: [G.mountHalf, G.mountHalf, side + G.strapT], joint: 'pin' },
+      ...[-1, 1].map((q) => ({ type: 'box', centre: at(strapR, (strapTop + base.y - G.strapBelow) / 2, q * side), axes: [e.clone(), Y.clone(), w.clone()], half: [G.strapHalfW, (strapTop - base.y + G.strapBelow) / 2, G.strapT] }))] });
   });
   // fixed bowl: three tapered pads between the arm slots, on a flange with a well for each cylinder
-  for (let i = 0; i < 3; i++) {
-    const a = (G.mids[i] + 60) * D, u = V(Math.cos(a), 0, Math.sin(a)), v = V(-Math.sin(a), 0, Math.cos(a)), o = V(0, 0, 0), top = L.rotaryTopY;
+  const padHalf = 180 / G.mids.length;   // the bowl pads sit between the segments
+  for (let i = 0; i < G.mids.length; i++) {
+    const a = (G.mids[i] + padHalf) * D, u = V(Math.cos(a), 0, Math.sin(a)), v = V(-Math.sin(a), 0, Math.cos(a)), o = V(0, 0, 0), top = L.rotaryTopY;
     const pad = (half, profile) => ({ type: 'ring', centre: o.clone(), u: u.clone(), v: v.clone(), n: Y.clone(), a0: -half * D, a1: half * D, profile });
     parts.push({ name: `bowl${i}`, kind: 'bowl', group: 'fixed', prims: [
-      pad(60 - G.slotHalf, [[backR(G.bowlBottom), G.bowlBottom], [G.bowlOuter - 0.05, G.bowlBottom], [G.bowlOuter, top - 0.2], [G.bowlOuter, top], [backR(top), top]]),
-      pad(60 - G.wellHalf, [[G.bowlOuter - 0.005, top - 0.04], [G.flangeOuter, top - 0.04], [G.flangeOuter, top], [G.bowlOuter - 0.005, top]])] });
+      pad(padHalf - G.slotHalf, [[backR(G.bowlBottom), G.bowlBottom], [G.bowlOuter - G.bowlFootIn, G.bowlBottom], [G.bowlOuter, top - G.bowlShoulder], [G.bowlOuter, top], [backR(top), top]]),
+      pad(padHalf - G.wellHalf, [[G.bowlOuter - G.flangeIn, top - G.flangeT], [G.flangeOuter, top - G.flangeT], [G.flangeOuter, top], [G.bowlOuter - G.flangeIn, top]])] });
   }
   // hose above the table: a fitting block on the bowl flange to a fitting on the first crosshead
   const arm = parts.find((q) => q.name === 'arm0'), a = G.mids[0] * D, e = V(Math.cos(a), 0, Math.sin(a)), w = V(-Math.sin(a), 0, Math.cos(a));
@@ -77,7 +82,7 @@ export function slipsShape(s) {
   bowl.prims.push({ type: 'box', centre: h0.clone(), axes: [e.clone(), Y.clone(), w.clone()], half: [...G.hoseBaseHalf], joint: 'fitting' });
   const pts = [];
   const curve = new THREE.CubicBezierCurve3(h0, h0.clone().add(V(0, G.hoseRise, 0)), h1.clone().addScaledVector(w, G.hoseReach).add(V(0, G.hoseSag * (1 - k), 0)), h1);
-  for (let n = 0; n <= 16; n++) pts.push(curve.getPoint(n / 16));
+  for (let n = 0; n <= G.hoseSegs; n++) pts.push(curve.getPoint(n / G.hoseSegs));
   parts.push({ name: 'hose', kind: 'hose', group: 'hose', ends: [h0.clone(), h1.clone()], prims: pts.slice(1).map((p, i) => rod(pts[i], p, G.hoseR)) });
   return { parts };
 }

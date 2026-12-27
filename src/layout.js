@@ -91,6 +91,14 @@ export const LAYOUT = Object.freeze({
   elevatorPinRadius: 0.03,           // m, hinge pin shaft through the body and door knuckles, assumption
   elevatorPinHeadRadius: 0.04,       // m, hinge pin head, assumption
   elevatorPinY: [-0.058, 0.055, 0.075], // m from the seat point along the bore: pin bottom, head bottom on the top knuckle, head top, assumption
+  elevatorShoulderH: 0.012,          // m, the 18 degree shoulder starts this far below the top of each gripping face, assumption
+  elevatorShoulderGap: 0.002,        // m, shoulder top stops at least this far inside the face back, assumption
+  elevatorFaceArcs: { faceBodyLeft: [100, 165], faceBodyRight: [15, 80], faceDoor: [15, 75] }, // deg, arcs of the gripping faces in the body or door frame, assumption
+  elevatorKnuckleChamfer: 0.006,     // m, chamfer on the hinge knuckles, pins and retainer collars, assumption
+  elevatorTrunnionChamfer: 0.008,    // m, chamfer on the ear trunnions, assumption
+  elevatorLatchInset: 0.01,          // m, latch block sinks this far into the door's outer face, assumption
+  elevatorHandleOffset: 0.5,         // share of the latch half length the handle sits off the split, assumption
+  linkBarR: 0.045,                   // m, elevator link bar radius, drawn and measured, assumption (same as the ear trunnion)
   linkPivotX: 0.75,                  // m, link ears on the pipe handler either side of the well centre, from the top drive drawing
   handlerEarCheek: [0.04, 0.34, 0.24], // m, each cheek of a pipe handler link ear: thickness, height, depth, assumption
   handlerEarCheekX: 0.05,            // m, cheek centres either side of the link eye plane, assumption (clears the 0.028 m eye half thickness)
@@ -110,6 +118,31 @@ export const LAYOUT = Object.freeze({
     lug: 0.016,           // half size of the foot block and the door pedestal under the rod end pin
     hoseFit: [0.28, 85],  // hose fitting on the body back rib: radius, degrees
     hoseR: 0.008,         // hose radius
+    // detail, all assumptions from the job 4 look pass
+    footSink: 0.002,      // foot block sinks this far into the body top
+    footReach: 0.006,     // foot block reaches this far up into its cap plate
+    plateT: 0.006,        // half thickness of the plate under the barrel eye
+    plateOver: 0.004,     // that plate overhangs the foot block by this much each side
+    pinOver: 0.012,       // each pin runs this far past its eye
+    pinR: 0.01,           // pin radius
+    pedSink: 0.002,       // door pedestal sinks this far into the door top
+    capT: 0.005,          // half thickness of the cap plate under the rod eye
+    capOver: 0.005,       // that cap overhangs the pedestal by this much each side
+    portAlong: 0.05,      // barrel port this far along the barrel from the foot pin
+    portUp: 0.006,        // port stands this far off the barrel surface
+    portHalf: [0.012, 0.008, 0.012],
+    eyeHalf: 0.55,        // share of the eye radius: half width of each end eye along its pin
+    hoseFitUp: 0.004,     // hose fitting centre above the body top
+    hoseFitHalf: [0.014, 0.012, 0.014],
+    hoseLoop: [0.07, 0.06], // hose handle lengths up the bore at the fitting and at the port
+  },
+  // Shared detail of the door and link tilt cylinders, all assumptions from the job 4 look pass.
+  hydraulicsDetail: {
+    glandLen: 0.012,      // gland ring at the barrel mouth: length
+    glandPad: 0.006,      // and how far it stands off the barrel
+    rodEyeShare: 0.8,     // rod end eye radius as a share of the cylinder's eyeR
+    neck: [0.4, 0.5],     // neck block behind a rod eye: half length and half width as shares of eyeR
+    hoseSegs: 12,         // straight pieces each hose curve is drawn and measured with
   },
   // Link tilt cylinders: one each side, from a bracket on the pipe handler ring below and outboard of
   // each link ear (under the gearbox, inside the rotary hose as the handler turns) to a stub pin on a
@@ -123,6 +156,33 @@ export const LAYOUT = Object.freeze({
     eyeR: 0.042,          // cylinder end eye radius round its pin
     clampR: 0.062,        // link clamp collar radius (the link bar is 0.045)
     hoseR: 0.011,         // hose radius
+    // detail, all assumptions from the job 4 look pass
+    eyeHalf: 0.7,         // share of the eye radius: half width of each end eye along its pin
+    cheekGap: 0.012,      // foot cheeks stand this far past the barrel eye
+    cheekT: 0.008,        // cheek half thickness
+    cheekOver: [0.035, 0.012], // cheek reach past the eye radius: up and down, and across
+    cheekUp: 0.02,        // cheek centre above the foot pin
+    hangerTop: 0.06,      // with hangerDrop sets the hanger plate: it runs from the foot pin height up to
+    hangerDrop: 0.04,     // the ear pin height less hangerTop plus twice hangerDrop (0.02 m over the ear pin)
+    plateT: 0.012,        // hanger plate half thickness
+    plateIn: 0.02,        // hanger plate sits this far inboard of the inner cheek
+    plateOver: 0.02,      // hanger plate half depth past the eye radius
+    fitOut: 0.046,        // hose fitting this far inboard of the inner cheek
+    fitUp: 0.1,           // and this far above the foot pin
+    fitHalf: [0.014, 0.016, 0.016],
+    pinOver: 0.018,       // foot pin runs this far past each cheek
+    pinR: 0.014,          // foot and stub pin radius
+    clampCore: [0.03, 0.6], // frame block inside the collar: half length, half width as a share of clampR
+    clampHalfLen: 0.05,   // collar half length along the link
+    bossOut: 0.01,        // clamp boss this far past the collar
+    bossHalf: [0.012, 0.05, 0.035],
+    stubR: 0.026,         // stub bar radius
+    stubGap: 0.004,       // stub bar stops this far short of the rod eye
+    stubPinOver: 0.01,    // stub pin runs this far past the rod eye
+    portAlong: 0.07,      // barrel port this far along the barrel from the foot pin
+    portUp: 0.008,        // port stands this far off the barrel surface
+    portHalf: [0.014, 0.01, 0.014],
+    hoseLoop: [0.08, 0.1], // hose handle lengths: inboard at the fitting, out from the barrel at the port
   },
 
 
@@ -175,6 +235,28 @@ export const LAYOUT = Object.freeze({
   slipsHoseReach: 0.16,       // hose loop sideways reach before the crosshead fitting, assumption
   slipsHoseSag: 0.08,         // extra rise of the loop near the crosshead fitting while the slips are set, assumption
   slipsHoseR: 0.012,          // hose radius, assumption
+  slipsHoseSegs: 16,          // straight pieces the hose curve is drawn and measured with, assumption
+  // Slips detail (the job 4 slips look pass), all assumptions: no maker's drawing is followed.
+  slipsDieT: 0.014,           // die thickness between the pipe body and the segment, assumption
+  slipsDieArcIn: 1,           // deg, each die stops this far short of its segment's arc ends, assumption
+  slipsDieInset: [0.02, 0.01], // die starts this far above the segment bottom and stops this far below the handle line, assumption
+  slipsHandleR: 0.112,        // handle bars this far out from the well centre when set, assumption (on the segment top face)
+  slipsHandleSpan: [0.05, 0.105], // each handle's two legs this far either side of the segment centre line, assumption
+  slipsHandleBarR: 0.009,     // handle bar radius; the bar top sits at the segment top, assumption
+  slipsHandleFoot: 0.005,     // handle legs run this far below the handle line into the segment, assumption
+  slipsArmGap: 0.002,         // arm top this far under the segment top, assumption
+  slipsArmIn: 0.03,           // arm starts this far inside the segment back at the handle line, assumption
+  slipsArmPast: 0.02,         // arm runs this far past the riser, assumption
+  slipsRiserTrim: 0.002,      // riser stops this far short of the arm top, assumption
+  slipsBarrelGap: 0.03,       // barrel mouth this far below the rod end pin when set (rod showing), assumption
+  slipsFlangeT: 0.04,         // bowl flange thickness under the table top, assumption
+  slipsMountHalf: 0.018,      // barrel foot cross pin block half size, assumption
+  slipsStrapT: 0.012,         // mount strap half thickness (and the pin block's reach past each strap), assumption
+  slipsStrapHalfW: 0.03,      // mount strap half width, assumption
+  slipsStrapBelow: 0.03,      // straps run this far below the barrel foot pin, assumption
+  slipsBowlFootIn: 0.05,      // bowl outer wall steps in this far at its bottom, assumption
+  slipsBowlShoulder: 0.2,     // bowl outer wall is straight this far below the table top, assumption
+  slipsFlangeIn: 0.005,       // flange starts this far inside the bowl outer wall, assumption
 
   // Setback and fingerboard on the V-door side, either side of a clear centre lane (stage 7 layout study).
   // Fingers run along X with their tips at the lane; each finger row holds one row of stands.
@@ -247,7 +329,8 @@ export const LAYOUT = Object.freeze({
   // head frame that carries both wrenches and the spinner: a fabricated frame, not a solid plate. Front
   // and back faces (head x), height range, outer stiles (z range), inner posts (z centre and half
   // width), girts (centre heights and half height), flange half thickness, assumption
-  roughneckHeadFrame: { x: [0.37, 0.47], y: [8.80, 9.84], stileZ: [0.525, 0.645], postZ: 0.30, postHalf: 0.02, girtY: [8.835, 9.145, 9.48, 9.805], girtHalf: 0.035, flange: 0.0075 },
+  roughneckHeadFrame: { x: [0.37, 0.47], y: [8.80, 9.84], stileZ: [0.525, 0.645], postZ: 0.30, postHalf: 0.02, girtY: [8.835, 9.145, 9.48, 9.805], girtHalf: 0.035, flange: 0.0075, hoseTopY: 9.6 },
+  // hoseTopY: world height of the boom hose fitting on the head frame back, assumption
   // spinner slide: two round guide rails across the head frame front, and a carrier on each spinner
   // arm riding them through the whole jaw travel. Rail x, rail heights, radius, half span; carrier x
   // range and half width, assumption
@@ -259,6 +342,48 @@ export const LAYOUT = Object.freeze({
   roughneckJawCarrier: 0.033,     // jaw carrier thickness behind the die, assumption
   roughneckJawArc: 0.6,           // rad, half arc of each jaw carrier (the die is 0.1 rad shorter each side), assumption
   roughneckBoomHoseSag: [0.45, 0.15], // boom hose loop rise at the well and at the mousehole reach, assumption
+  // Roughneck detail from the job 4 look pass (bolts, pins, gussets, glands, fittings, hose handles).
+  // All assumptions: no maker's drawing is followed. Lengths in m, in the carriage or head frame.
+  roughneckDetail: {
+    pinR: 0.014, pinYR: 0.012,            // cross pins (along z) and jaw pins (along y), radius
+    fitHalf: 0.02,                        // hose fitting block half size; fittings sit flush on their part
+    postGusset: [0.12, 0.1, 0.015],       // gussets up each side of the post: half sizes (bottom on the post bottom)
+    bearingCoreOver: 0.001,               // bearing core runs this far into each race
+    bearingBolt: { up: 0.005, len: 0.012, r: 0.009 }, // bolt heads on the outer race
+    boomCollar: { half: 0.05, pad: 0.015 },          // collar at the outer boom mouth
+    boomStiffener: { t: 0.008, inset: 0.12, half: 0.03 }, // side stiffeners on the outer boom
+    clevis: { over: 0.02, half: 0.05, pinOver: 0.012, headLen: 0.012, headR: 0.024 }, // plates stop `over` above the pin
+    eyeBore: 0.015,                       // bore of each cylinder end eye
+    footClevis: { z: 0.07, t: 0.012 },    // boom cylinder foot clevis plates
+    footEye: { r: 0.058, half: 0.05 },    // boom barrel foot eye
+    gland: { len: 0.03, pad: 0.012 },     // boom barrel gland at the mouth
+    valveFit: { up: 0.03, out: 0.02 },    // valve block hose fitting above and out from the block face
+    valveShelf: { t: 0.01, d: 0.045 },    // shelf under the valve block: half thickness and half depth
+    valveBolt: { inset: 0.015, out: 0.004, len: 0.008, r: 0.008 },
+    valveSpool: { pitch: 0.035, down: 0.02, len: 0.012, r: 0.011 },
+    flangeGusset: { x: 0.055, up: 0.045, z: 0.06, half: [0.08, 0.006, 0.01], underT: 0.012 }, // boom flange gussets
+    flangeCheek: { x: 0.05, t: 0.01 },    // side cheeks on the inner boom behind the flange
+    flangeBolt: { out: 0.007, inset: 0.025, len: 0.014, r: 0.014 },
+    headClevis: { z: 0.045, t: 0.012 },   // boom rod clevis on the head
+    rodEye: { r: 0.05, half: 0.03 },      // boom rod eye
+    stileWeb: 0.008,                      // head frame stile web half thickness
+    frameBolt: { len: 0.01, inset: 0.012, r: 0.009 },
+    frameGusset: { in: 0.035, back: 0.01, half: [0.008, 0.012, 0.05] },
+    railBlock: { in: 0.02, over: 0.002, half: [0.025, 0.02] }, // spinner rail stand-off blocks
+    jawFoot: { half: 0.035, pinHalf: 0.05, headY: 0.055, headLen: 0.012, headR: 0.02 },
+    jawGland: { len: 0.025, pad: 0.01 },
+    jawBlock: { in: 0.009, half: [0.075, 0.0175] }, // pusher block on each jaw: sunk into the carrier, half length and thickness
+    jawPinBlock: [0.03, 0.035, 0.02],
+    jawFitX: 0.095,                       // jaw hose fitting along the boom from the pipe centre
+    dieTrim: { arc: 0.1, y: 0.015, proud: 0.001 }, // die shorter than its jaw at each end and edge, and proud of the carrier
+    spinArm: { out: 0.03, past: 0.04, back: 0.07, half: [0.025, 0.05] },
+    spinCarrier: { t: 0.0125, pad: 0.065, sleevePad: 0.011, armOver: 0.002, armHalf: 0.018, armIn: 0.01 },
+    spinAxle: { past: 0.065, r: 0.016, motorTop: 0.175, motorR: 0.035 },
+    stripe: { half: 0.006, trim: 0.004 }, // red roller stripes: half size, shorter than the roller at each end
+    boomHose: { side: 0.12, up: 0.25, back: 0.25, r: 0.018 }, // boom hose handles and radius
+    jawHose: { up0: 0.1, back0: 0.06, up1: 0.08, back1: 0.1, r: 0.01 },
+    hoseSegs: 16,                         // straight pieces each hose curve is drawn and measured with
+  },
 
   // Standpipe: inside the mast on the drawworks (-X) face, behind well centre, so the rotary hose
   // hangs on the opposite side of the well from the setback and the tilted links

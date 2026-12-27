@@ -30,7 +30,7 @@ const _Y = new THREE.Vector3(0, 1, 0);
 const D = Math.PI / 180;
 
 /** Arcs (rad) of the gripping faces, in the u,v frame of the body or of their door. */
-const FACE_ARCS = { faceBodyLeft: [100 * D, 165 * D], faceBodyRight: [15 * D, 80 * D], faceDoor: [15 * D, 75 * D] };
+const FACE_ARCS = Object.fromEntries(Object.entries(L.elevatorFaceArcs).map(([k, [a0, a1]]) => [k, [a0 * D, a1 * D]]));
 
 /** World frame of the elevator: origin and unit axes x, y (up the bore), z (door side). */
 export function elevatorFrame(s) {
@@ -60,9 +60,9 @@ function box(f, cx, cy, cz, half) {
 function faceProfile(rb) {
   const yb = L.elevatorFaceBottom;
   const yt = L.elevatorFaceTop;
-  const ys = yt - 0.012;   // shoulder starts this far below the top of the face
+  const ys = yt - L.elevatorShoulderH;   // shoulder starts this far below the top of the face
   const back = L.elevatorFaceBack;
-  const rt = Math.min(back - 0.002, rb + (yt - ys) * Math.tan(L.elevatorShoulderDeg * Math.PI / 180));
+  const rt = Math.min(back - L.elevatorShoulderGap, rb + (yt - ys) * Math.tan(L.elevatorShoulderDeg * Math.PI / 180));
   return [[rb, yb], [back, yb], [back, yt], [rt, yt], [rb, ys]];
 }
 
@@ -172,7 +172,7 @@ export function elevatorShape(s) {
     parts.push({
       name, kind: 'door', group: name, prims: [
         { type: 'ring', centre, u, v, n: n.clone(), a0: gapA, a1: Math.PI / 2 - gapA, profile: bp },
-        { type: 'ring', centre: hinge, u: u.clone(), v: v.clone(), n: n.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k0, k1, 0.006) },
+        { type: 'ring', centre: hinge, u: u.clone(), v: v.clone(), n: n.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k0, k1, L.elevatorKnuckleChamfer) },
       ],
     });
   }
@@ -189,9 +189,9 @@ export function elevatorShape(s) {
     parts.push({
       name, kind: 'ear', group: 'body', prims: [
         // trunnion first: its centre is the link ear centre the links hang from
-        { type: 'ring', centre: c, u: f.y.clone(), v: new THREE.Vector3().crossVectors(axis, f.y).normalize(), n: axis, a0: 0, a1: 2 * Math.PI, profile: barProfile(tr, tx0 - L.elevatorEarX, tx1 - L.elevatorEarX, 0.008) },
+        { type: 'ring', centre: c, u: f.y.clone(), v: new THREE.Vector3().crossVectors(axis, f.y).normalize(), n: axis, a0: 0, a1: 2 * Math.PI, profile: barProfile(tr, tx0 - L.elevatorEarX, tx1 - L.elevatorEarX, L.elevatorTrunnionChamfer) },
         box(f, sx * (bx0 + bx1) / 2, L.elevatorEarY, 0, [(bx1 - bx0) / 2, bhy, bhz]),
-        { finish: 'steel', ...fullRing(c.clone(), f.y, axis, barProfile(rr, rx0 - L.elevatorEarX, rx1 - L.elevatorEarX, 0.006)) },
+        { finish: 'steel', ...fullRing(c.clone(), f.y, axis, barProfile(rr, rx0 - L.elevatorEarX, rx1 - L.elevatorEarX, L.elevatorKnuckleChamfer)) },
       ],
     });
   }
@@ -220,15 +220,15 @@ export function elevatorShape(s) {
     const tip = L.elevatorSplitGap / 2;
     const at = (k, t = 0) => toWorld(f, d.cx + d.v[0] * k - d.u[0] * t, 0, d.cz + d.v[1] * k - d.u[1] * t);
     const lh = L.elevatorLatchHalf;
-    const latchOut = L.elevatorBodyR[1] + lh[2] - 0.01;
+    const latchOut = L.elevatorBodyR[1] + lh[2] - L.elevatorLatchInset;
     parts.push({ name: 'latch', kind: 'latch', group: 'doorRight', prims: [{ type: 'box', centre: at(latchOut, tip), axes: [ax, f.y.clone(), az], half: lh.slice() }] });
     const hh = L.elevatorHandleHalf;
     const handleOut = latchOut + lh[2] + hh[2];
     const gh = L.elevatorHandleGripHalf;
     parts.push({
       name: 'latchHandle', kind: 'latch', group: 'doorRight', prims: [
-        { finish: 'steel', type: 'box', centre: at(handleOut, -lh[0] * 0.5), axes: [ax.clone(), f.y.clone(), az.clone()], half: hh.slice() },
-        { finish: 'steel', type: 'box', centre: at(handleOut + hh[2] - gh[2], -lh[0] * 0.5), axes: [ax.clone(), f.y.clone(), az.clone()], half: gh.slice() },
+        { finish: 'steel', type: 'box', centre: at(handleOut, -lh[0] * L.elevatorHandleOffset), axes: [ax.clone(), f.y.clone(), az.clone()], half: hh.slice() },
+        { finish: 'steel', type: 'box', centre: at(handleOut + hh[2] - gh[2], -lh[0] * L.elevatorHandleOffset), axes: [ax.clone(), f.y.clone(), az.clone()], half: gh.slice() },
       ],
     });
   }
@@ -239,8 +239,8 @@ export function elevatorShape(s) {
     const c = toWorld(f, sx * R, 0, 0);
     parts.push({
       name, kind: 'hinge', group: 'body', prims: [
-        { type: 'ring', centre: c, u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k0, k1, 0.006) },
-        { type: 'ring', centre: c.clone(), u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k2, k3, 0.006) },
+        { type: 'ring', centre: c, u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k0, k1, L.elevatorKnuckleChamfer) },
+        { type: 'ring', centre: c.clone(), u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: barProfile(L.elevatorKnuckleR, k2, k3, L.elevatorKnuckleChamfer) },
         { finish: 'steel', type: 'ring', centre: c.clone(), u: bodyU.clone(), v: bodyV.clone(), n: f.y.clone(), a0: 0, a1: 2 * Math.PI, profile: pinProfile() },
       ],
     });
@@ -256,7 +256,7 @@ export function elevatorShape(s) {
 }
 
 /** Radius the elevator links are drawn and measured with. */
-export const LINK_RADIUS = 0.045;
+export const LINK_RADIUS = L.linkBarR;
 
 /**
  * The two elevator links for a rig state. Each link is a forged bar with an eye at each end: the

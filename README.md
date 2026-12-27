@@ -205,11 +205,14 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 
 ### Floor tools and hydraulics
 
-The floor tools are drawn from the pure shapes in `src/sim/`. Every size is in `src/layout.js`, and
-most are assumptions marked as such there.
+The floor tools are drawn from the pure shapes in `src/sim/`. Every size, position and speed they use
+is in `src/layout.js`, down to bolt heads, pins and hose handle lengths, and each has a source or is
+marked as an assumption there. Values that follow from another size (the door top from the elevator
+section, the link bar radius) are worked out from it, not copied. Only plain maths factors (halves,
+angle conversions) stay in the shape files.
 
-- **Power slips.** Three tapered segments with dies in a bowl in the rotary. Two lift cylinders raise
-  and lower them on arms, and a hose runs to one cylinder.
+- **Power slips.** Three tapered segments with dies in a bowl in the rotary. Three lift cylinders, one
+  behind each segment, raise and lower them on arms, and a hose runs to the first cylinder's crosshead.
 - **Iron roughneck.** It runs on a floor track and has a slewing post with a bolted slew bearing, a
   telescoping boom with its cylinder pinned in clevises, and a fabricated head frame. The frame
   carries a lower backup wrench and an upper torque wrench, each with die-lined jaws closed by
