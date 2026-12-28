@@ -80,7 +80,8 @@ const STAR_VERTEX = /* glsl */ `
     float nearMoon = exp(-(1.0 - dot(v, uMoonDir)) / 0.03);
     float lim = uLimit - 2.2 * uMoonWash * nearMoon;
     float clear = 1.0 - cover;
-    float vis = smoothstep(lim + 0.25, lim - 1.1, m) * clear * clear * step(0.0, v.y) * uNight;
+    // a short fade at the limit: a long one leaves the faint stars, which are most of them, too dim to see
+    float vis = smoothstep(lim + 0.25, lim - 0.2, m) * clear * clear * step(0.0, v.y) * uNight;
     // brightness: half the real magnitude scale (a display cannot show 100 to 1), so a first
     // magnitude star is 6 times a fifth magnitude one; the brightest also spread wider
     // the core stops at 0.9 so bright stars keep their colour; brighter ones grow wider instead
@@ -220,9 +221,10 @@ export function createNightSky({ scene, skyMat, search = '' }) {
     const wash = sm.illuminated * sm.illuminated * smooth(moonAlt, -1, 12);
 
     // limiting magnitude: twilight from the model sun (it sets the sky colour), then the rig's
-    // floodlights, then the moon
-    const twilight = THREE.MathUtils.lerp(0.5, 5.5, smooth(-elevation, 4, 17));
-    const limit = Math.min(twilight, 5.5 - 0.1 * lights) - 1.3 * wash;
+    // floodlights, then the moon. The dark-sky limit is 6.3 so that the whole catalogue (to 5.5) still
+    // shows low down, where the air dims it by up to 0.64. A high full moon brings it down to 4.2
+    const twilight = THREE.MathUtils.lerp(0.5, 6.3, smooth(-elevation, 4, 17));
+    const limit = Math.min(twilight, 6.3 - 0.1 * lights) - 2.1 * wash;
     state.limit = limit;
     const u = mat.uniforms;
     u.uLimit.value = limit;
