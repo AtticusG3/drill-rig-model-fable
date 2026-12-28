@@ -9,7 +9,7 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const reportedRpm = (d) => (d.snap ? d.snap.rpmReported : 0);
 const approach = (v, target, rate, dt) => v + Math.sign(target - v) * Math.min(Math.abs(target - v), rate * dt);
 
-const _up = new THREE.Vector3();
+const _up = new THREE.Vector3(), _seat = new THREE.Vector3();
 
 /**
  * Drives the rig simulation state from validated live telemetry.
@@ -225,7 +225,10 @@ export class LiveDriver {
     if (s.stringInElevator && !this.stand && tiltGoal === 0) s.linkTilt = 0;
     else s.linkTilt = approach(s.linkTilt, tiltGoal, this.stand && !this.stand.plumbed ? L.liveStandSwingTiltRate : 0.7, dt);
     // the doors close on a stand only once the elevator has lined up with it
-    const lined = this.stand && (this.stand.held || _up.fromArray(s.elevatorUp).dot(s.stand.axis) < -Math.cos(L.liveLatchAlign));
+    // and with the elevator seat at the stand's seat: a stand standing on the setback is not lifted or
+    // pushed down by doors closing on it somewhere else
+    const lined = this.stand && (this.stand.held || (_up.fromArray(s.elevatorUp).dot(s.stand.axis) < -Math.cos(L.liveLatchAlign)
+      && elevatorPoint(s.q, s.linkTilt, _seat).distanceTo(this.stand.seat) <= L.liveLatchSeatTol));
     s.elevator = s.stringInElevator ? 1 : approach(s.elevator, lined ? 1 : 0, 2, dt);
     s.roughneck = approach(s.roughneck, 0, 1, dt);
     s.roughneckGrip = roughneckGripFor(s.roughneck);   // the jaws open as it leaves the pipe
@@ -312,25 +315,31 @@ export class LiveDriver {
           s.setback[slot] = false;
           const t = makeTubularState(STAND, new THREE.Vector3(), DOWN);
           t.slot = slot;
-          // the stand top rides in the open elevator (attached, not latched: it carries no weight yet)
-          // until the doors close. The block keeps to part A's path (the contract keeps the hoist path),
-          // so it does not wait here.
-          const { top, lean } = this.leanTo(slot);
-          this.stand = { slot, held: false, plumb: 0, plumbed: false, stabbed: false, lean, latchQ: this.latchQ(slot) };
+          // the stand leans with its top in the open elevator and its pin on the setback. It stays
+          // standing there, not carried, until the doors close on it: the block keeps to part A's
+          // path (the contract keeps the hoist path), so it does not wait, and an open elevator does
+          // not lift a stand or push it into the setback.
+          const { top, lean, seat } = this.leanTo(slot);
+          this.stand = { slot, held: false, plumb: 0, plumbed: false, stabbed: false, lean, seat, latchQ: this.latchQ(slot) };
           t.axis.copy(lean);
           t.top.copy(top);
-          t.attach = 'elevator';
+          t.attach = 'none';
           s.stand = t;
         }
       }
     } else {
       const t = s.stand;
+      const E = elevatorPoint(s.q, s.linkTilt);
       if (!st.held && s.elevator >= 0.999) {
-        // the doors have closed round it: only now does the elevator take its weight
+        // the doors have closed round it: only now does the elevator take it, and its weight
         st.held = true;
         t.latched = true;
+        t.attach = 'elevator';
+      } else if (!st.held && E.distanceTo(st.seat) > L.liveStandLetGo) {
+        // the block ran off before the doors closed: the stand was never taken
+        this.returnStand(s);
+        return Math.max(goal, stump + SAVER);
       }
-      const E = elevatorPoint(s.q, s.linkTilt);
       const plumbBottom = E.y + L.elevatorSeat - STAND;
       if (!st.stabbed) {
         if (!st.plumbed) {

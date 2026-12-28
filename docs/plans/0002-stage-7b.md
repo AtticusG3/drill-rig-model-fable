@@ -2,7 +2,7 @@
 
 # Plan 0002: stage 7 part B, floor tools and surface equipment
 
-> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+> **Type:** Reference (plan) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 **Status: draft, waiting for the owner.** Nothing is built until the owner approves this plan and its budget.
 
@@ -63,6 +63,9 @@ No check was removed, and no limit was raised. Every check B1 added or rewrote:
 | `scripts/stage71-roughneck.mjs`, `scripts/stage71-hydraulics.mjs` | New (B1-04 to B1-06). With `--only`, the 0.05 m rod travel rule applies to every rod whose driven part moves 0.05 m or more against the cylinder foot in the runs measured | Before, `--only` waived the travel rule, so a frozen door cylinder was caught only by a 0.0011 m pin drift |
 | `scripts/stage71-elevator-view.mjs` | Also compares the drawn roughneck and hydraulics with their shapes and checks roughneck mesh scale. Drives one rig through a reset, a mode switch and a loaded state and compares every drawn part with its shape after each update, and checks that a still frame rebuilds nothing | B1-04, B1-05, and the views now skip rebuilding when nothing they read changed |
 | `scripts/stage71-live-hoist.mjs` | New. The Live block height on every tick of Live drilling and Live trip (seed 7) must equal main's, recorded from be17ff7 in `scripts/data/live-hoist-main.json` | The contract keeps the hoist path; 305543b's Live driver held the block while the doors closed |
+| `scripts/stage71-live-unlatched.mjs` | New (fix round 2). Live trip, seed 7, with the plain feed and with the feed changed at the first pick-up: block 3 m higher, 0.2 m lower, 5 m lower, feed stopped, mode changed. A stand carried by the elevator must be latched with the doors 0.999 closed, and a stand not yet held must not move from where it was taken (1e-6 m) | In 580d427 the open elevator carried the stand: 2.38 m off the deck with the block 3 m higher, 0.25 m into it with the block 0.2 m lower. Every case fails there |
+| `scripts/lib/elevator-gap.mjs`, `scripts/stage71-elevator.mjs`, and the slips, roughneck, hydraulics and clearance checks | One part-to-pipe loop (`partGapWith`) for clearance and B1-01. Any primitive distance that is not a finite number fails, in every check | `g < best` is false for NaN, so one NaN primitive used to drop out of a part's minimum |
+| `scripts/lib/moved-equipment.mjs` (S4-10) | The pipe handler ear rule reads `handlerEarParts()`, the list the view draws, instead of a hand copy | A check must not keep its own copy of a shape |
 | `scripts/lib/moved-equipment.mjs` (S4-10) | A rule for each part B1 changed. Each branch mesh box is predicted from the shared shapes and matched within 0.005 m; the regions are the parts' travel; main's boxes in each rule are counted against main's code; the rotary bushing rule covers the bushing torus alone; and a rule for removed equipment may hold no main box still on the branch. One rule covers the top drive hose inlet gooseneck and bracket | B1-08 allows it. The gooseneck collar box was outside every rule before B1. Deleting main's trim ring, or moving a slips box 1.2 m from the well, passed the 305543b rules and now fails |
 
 305543b's commit message says the capsule distances are the same, so no figure changes. That is
