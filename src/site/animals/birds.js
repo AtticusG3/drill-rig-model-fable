@@ -79,15 +79,16 @@ function birdGeometry(o, far) {
     S.add(blade([[0, 0.05], [outer * 0.7, 0.02 - o.sweep * 0.5], [outer, -o.sweep], [outer * 0.8, -c * 0.5 - o.sweep], [0, -c * 0.85]], 0.008,
       (u, v, n) => [sx * (0.06 + inner + u), 0.03 + n, 0.05 + v]), tp, () => paint(0, 0, 1));
   }
-  if (o.legs && !far) for (const sx of [-1, 1]) {
-    S.add(loft([{ c: [sx * 0.02, -0.05, -0.1], rx: 0.008, ry: 0.008 }, { c: [sx * 0.02, -0.06, -0.1 - o.legs], rx: 0.006, ry: 0.006, cap: 1 }], 4, { up: [0, 1, 0] }), B.legs, () => fixed(0x3a3632));
+  if (o.legs) for (const sx of [-1, 1]) {
+    // legs trail straight back in flight; standing, the legs bone swings them down under the body
+    S.add(loft([{ c: [sx * 0.03, -0.06, 0.02], rx: 0.012, ry: 0.012 }, { c: [sx * 0.03, -0.06, 0.02 - o.legs], rx: 0.008, ry: 0.008, cap: 1 }], far ? 3 : 5, { up: [0, 1, 0] }), B.legs, () => fixed(0x3a3632));
   }
   return S.build();
 }
 
 const SHAPES = {
   parrot: { girth: 1, head: 1.1, neck: 0.06, beak: 0.04, beakColour: 0x8a8a80, crest: 0, tail: 0.32, tailSpread: 0.6, fork: 0, span: 0.85, chord: 0.2, sweep: 0.12, legs: 0 },
-  cockatoo: { cheek: 1, girth: 1.1, head: 1.25, neck: 0.06, beak: 0.05, beakColour: 0x3a3634, crest: 0.12, tail: 0.3, tailSpread: 0.9, fork: 0, span: 1.0, chord: 0.26, sweep: 0.05, legs: 0 },
+  cockatoo: { cheek: 1, girth: 1.1, head: 1.25, neck: 0.06, beak: 0.05, beakColour: 0x3a3634, crest: 0.12, tail: 0.3, tailSpread: 0.9, fork: 0, span: 0.95, chord: 0.32, sweep: 0.05, legs: 0 },
   kite: { girth: 0.9, head: 0.95, neck: 0.04, beak: 0.04, beakColour: 0x2a2624, crest: 0, tail: 0.42, tailSpread: 1.2, fork: 0.045, span: 1.25, chord: 0.3, sweep: 0.05, legs: 0 },
   crane: { cheek: 0, girth: 0.75, head: 0.7, neck: 0.42, beak: 0.12, beakColour: 0x4a4640, crest: 0, tail: 0.14, tailSpread: 0.8, fork: 0, span: 1.0, chord: 0.24, sweep: 0.04, legs: 0.55 },
 };
@@ -125,12 +126,14 @@ function poseBird(it, pose, root) {
   const hand = lerp(0.05, lerp(0.45, -0.25, ph < 0.6 ? ph / 0.6 : 1 - (ph - 0.6) / 0.4), flapping);
   P.wingL.rz = arm; P.wingR.rz = -arm;
   P.tipL.rz = hand; P.tipR.rz = -hand;
+  P.legs.rx = it.perch ? -Math.PI / 2 + 0.05 : 0;
   if (it.perch) { P.wingL.ry = P.wingR.ry = 0; P.wingL.rz = -1.3; P.wingR.rz = 1.3; P.tipL.rz = -1.4; P.tipR.rz = 1.4; P.wingL.sx = P.wingR.sx = 0.55; }
   P.body.rz = it.bank || 0;
   P.body.rx = (it.climb || 0) - 0.05 * flapping * Math.sin(ph * Math.PI * 2);
   P.body.oy = 0.02 * flapping * Math.sin(ph * Math.PI * 2 + 1);
   P.tail.rx = -0.1 * (it.climb || 0);
-  P.head.rx = it.perch ? -0.2 : 0.05;
+  // standing: cranes carry the neck upright, other birds sit with the head a little raised
+  P.head.rx = it.perch ? (it.uprightNeck ? -1.15 + 0.9 * (it.feed || 0) : -0.2) : 0.05;
   root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading)).multiply(_s.makeScale(it.scale, it.scale, it.scale));
 }
 const _r = new THREE.Matrix4(), _s = new THREE.Matrix4();

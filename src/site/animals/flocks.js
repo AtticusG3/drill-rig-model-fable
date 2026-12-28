@@ -146,10 +146,10 @@ export function buildBirds(group) {
             b.pos.y = Math.max(b.pos.y, floor(b.pos));
             b.perch = 0; b.glideNow = Math.sin(t * 0.5 + i) > 0.3 ? 1 : 0; b.flap += dt * sp.beat;
           } else {
-            const g = terrainHeight(b.pos.x, b.pos.z) + sp.length * 0.62;
+            const g = terrainHeight(b.pos.x, b.pos.z) + sp.length * 0.6;       // body carried on legs 0.6 of its length
             const tgt = new THREE.Vector3(home.x + Math.sin(t * 0.03 + i) * 6, g, home.z + Math.cos(t * 0.025 + i) * 6);
             const d = steerBird(b, tgt, b.pos.y > g + 0.5 ? fl.speed * 0.6 : 0.35, dt, 1.2);
-            if (b.pos.y < g + 0.5) { b.pos.y = g; b.v.y = 0; b.climb = 0; b.bank = 0; b.perch = 1; } else { b.perch = 0; b.glideNow = 0.6; b.flap += dt * sp.beat; }
+            if (b.pos.y < g + 0.5) { b.pos.y = g; b.v.y = 0; b.climb = 0; b.bank = 0; b.perch = 1; b.uprightNeck = 1; b.feed = Math.max(0, Math.sin(t * 0.4 + i * 2)); } else { b.perch = 0; b.glideNow = 0.6; b.flap += dt * sp.beat; }
             void d;
           }
           b.px = b.pos.x; b.py = b.pos.y; b.pz = b.pos.z;
