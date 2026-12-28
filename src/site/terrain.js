@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAYOUT } from '../layout.js';
+import { landRelief } from './country/land.js';
 
 /** Deterministic pseudo random so the site looks the same on every load. */
 export function mulberry32(seed) {
@@ -12,7 +13,28 @@ export function mulberry32(seed) {
   };
 }
 
-/** Low frequency terrain noise, zero inside the pad so the rig sits on flat ground. */
+/** Stock bore (windmill, tank and trough) north-west of the pad. Re-exported by environment.js. */
+export const STOCK_BORE = { x: -118, z: 92 };
+
+/**
+ * How much of the country relief (washouts, creek, dam) applies at a point, 0..1. It is exactly 0
+ * on and near the pad, the access road and the stock bore, so the ground the trucks, gate, bore
+ * and pad sit on keeps its old height to the last bit.
+ */
+function reliefWeight(x, z, padDist) {
+  const ramp = (d, d0, d1) => (d <= d0 ? 0 : d >= d1 ? 1 : ((d - d0) / (d1 - d0)) ** 2 * (3 - 2 * (d - d0) / (d1 - d0)));
+  let w = ramp(padDist, 28, 70);
+  if (w === 0) return 0;
+  if (z > GATE_Z - 40 && z < ROAD_END_Z + 60) w *= ramp(Math.abs(x - roadCenterX(Math.max(z, GATE_Z))), 11, 26);
+  if (w === 0) return 0;
+  w *= ramp(Math.hypot(x - STOCK_BORE.x - 4, z - STOCK_BORE.z + 1), 24, 46);
+  return w;
+}
+
+/**
+ * Ground height: the old low frequency swell, zero inside the pad so the rig sits on flat ground,
+ * plus the country relief from src/site/country/land.js away from the pad, road and bore.
+ */
 export function terrainHeight(x, z) {
   const padHalfX = LAYOUT.siteX / 2 + 6;
   const padHalfZ = LAYOUT.siteZ / 2 + 6;
@@ -21,7 +43,9 @@ export function terrainHeight(x, z) {
   const d = Math.hypot(dx, dz);
   const blend = Math.min(1, d / 40);
   const n = Math.sin(x * 0.021) * Math.cos(z * 0.017) * 0.8 + Math.sin(x * 0.053 + z * 0.031) * 0.35 + Math.cos(z * 0.044 - x * 0.012) * 0.25;
-  return n * blend * 1.1;
+  const base = n * blend * 1.1;
+  const w = reliefWeight(x, z, d);
+  return w === 0 ? base : base + w * landRelief(x, z);
 }
 
 /** Smooth value noise in 0..1 (used for ground colour patches and vegetation density). */
