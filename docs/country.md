@@ -8,7 +8,8 @@ The scene is set on a fictional cattle station near Alpha, in the Desert Uplands
 
 ## Rules the country keeps
 
-- The pad, the access road and gate, both truck routes, the stock bore and the horse paddock sit on the same ground as before. The new relief fades to nothing over them, so their heights are unchanged (`reliefWeight` in `src/site/terrain.js`).
+- The pad, the access road and gate, both truck routes and the stock bore sit on the same ground as before. The new relief fades to nothing over them, so their heights are unchanged (`reliefWeight` in `src/site/terrain.js`). The horse and cattle paddocks do take the new relief, and the animals follow it.
+- Trees, shrubs, mounds, rocks and branches stay off the strip of horse paddock used by the Melbourne Cup race (`onRaceLanes` in `src/site/country/plants.js`).
 - Plants and rocks cast shadows only within 60 m of the pad edge, as before (stage 4, S4-08). Far copies use simpler shapes.
 - Geometry is made in code. No new textures. The ground reuses the shared earth texture for grain and adds noise in world space, so it does not repeat.
 - The station is fictional. It follows the general pattern of a central Queensland homestead and copies no real property, road or rail line.

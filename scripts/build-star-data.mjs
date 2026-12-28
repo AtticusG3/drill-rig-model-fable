@@ -1,7 +1,7 @@
 // Builds src/sky/starData.js from the HYG star database (version 4.1, CC BY-SA 4.0).
 // Usage: node scripts/build-star-data.mjs <path to hygdata_v41.csv>
 // Download: https://github.com/astronexus/HYG-Database (hyg/CURRENT/hygdata_v41.csv).
-// Keeps every star to visual magnitude 6.0, moves it by its proper motion to epoch 2025.0,
+// Keeps every star to visual magnitude 5.5, moves it by its proper motion to epoch 2025.0,
 // and packs it into a few planar byte tables (sorted by declination) so gzip can shrink them.
 // Also writes scripts/sky/named-stars.json: the packed index of each named star, used only by
 // scripts/sky-check.mjs to find the stars it compares with the almanac.

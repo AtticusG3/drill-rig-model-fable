@@ -22,7 +22,14 @@ const _s = new THREE.Vector3();
 const _e = new THREE.Euler();
 const _c = new THREE.Color();
 
-/** Plants keep off the pad, road, stock bore, horse paddock lanes and tracks. */
+/**
+ * The strip of horse paddock the Melbourne Cup race runs down (seasonal/days/melbourne-cup.js: lanes
+ * x 69 to 74.7, z 21 to -71), with room either side for a horse. Batches.add drops anything here after
+ * its random draws, so clearing the strip moves no other plant.
+ */
+const onRaceLanes = (x, z) => x > 66 && x < 78 && z > -75 && z < 25;
+
+/** Plants keep off the pad, road, stock bore and tracks. */
 function keepClear(x, z, margin) {
   if (insidePad(x, z, margin)) return true;
   if (nearRoad(x, z, 3 + margin * 0.25)) return true;
@@ -89,6 +96,7 @@ class Batches {
     this.items = [];
   }
   add(variant, x, y, z, rotY, sx, sy, sz, colour, tilt = 0, tiltDir = 0) {
+    if (onRaceLanes(x, z)) return;
     let v = variant % this.kind.variants.length;
     // far copies are always low detail, so a kind with its own low-detail variants (farAs) folds them together
     if (this.kind.farAs && !insidePad(x, z, this.nearMargin)) v = this.kind.farAs[v];
@@ -349,12 +357,14 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
   }
 
   /* ---- rocks: ironstone gravel lumps on gravel ground and in washouts, sandstone in the creek ---- */
-  for (let i = 0; i < 9000 && batch.rock.items.length < 340; i++) {
+  let rocks = 0;   // counts rocks dropped from the race lanes too, so the draws after this loop stay the same
+  for (let i = 0; i < 9000 && rocks < 340; i++) {
     const [x, z] = ring(60, 500, 1.2);
     if (keepClear(x, z, 4)) continue;
     const L = landInfo(x, z);
     const w = L.gravel * 0.8 + L.wash * 0.6 + L.creekBed * 0.5 + 0.02;
     if (rnd() > w) continue;
+    rocks++;
     const sc = 0.08 + Math.pow(rnd(), 2.6) * 0.5;
     const ironstone = L.creekBed < 0.3;
     if (ironstone) _c.setHSL(0.03 + rnd() * 0.02, 0.45, 0.2 + rnd() * 0.1, THREE.SRGBColorSpace);
