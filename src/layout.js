@@ -50,7 +50,8 @@ export const LAYOUT = Object.freeze({
   elevatorTurnRate: Math.PI / 2,     // rad/s of tick time the elevator leans toward its goal, assumption (study: 3 deg a tick at 30 ticks a second)
   elevatorAlignFar: 1.5,             // m from the seat point to the nearest handled pipe where an empty elevator starts lining up with it, assumption
   liveLatchAlign: 0.005,             // rad, in Live the doors close on a stand once the bore is within this of its axis, assumption
-  liveLatchSeatTol: 0.04,            // m, in Live the doors close on a stand only with the elevator seat this near the stand's seat, assumption (the RigFeed block noise moves it up to 0.032 m)
+  liveLatchSeatTol: 0.04,            // m, in Live the doors close on a stand only with the elevator seat this near the stand's seat, assumption (the RigFeed block noise moves it up to 0.0343 m, measured)
+  liveLiftAlign: 10 * Math.PI / 180, // rad, in Live a stand the block lifts off its seat before the doors shut is taken if the bore is within this of its axis, assumption (closed faces then clear the stand by 0.0017 m, measured; the B1-01 allowance is 0.002 m of overlap)
   liveStandLetGo: 0.25,              // m, in Live a stand not yet held goes back to its slot when the elevator seat runs this far from its seat, assumption (main's drop rule uses the same 0.25 m below the latch height)
   elevatorAlignNear: 0.6,            // m where it is fully lined up with that pipe, assumption
   doorsOpenShare: 0.4,               // share of tiltDrillDown in which the elevator doors open before the links tilt, assumption
@@ -491,6 +492,11 @@ export const LAYOUT = Object.freeze({
   pickUpAfterTagAccel: 0.5,       // m/s2 on screen, assumption
   // Live telemetry link tilt (the feed has no link tilt, so the model infers it): model values
   liveRackTiltBelowLatch: 4,      // m below the latch height where the empty elevator's links start tilting to the fingerboard, model value
+  liveSwingClear: 0.45,           // m, in Live an empty elevator with its doors to the V-door stops with its seat this far from the well axis while pipe is beside it, assumption (its body reaches the pipe at 0.389 m, measured)
+  liveSwingAbove: 0.3,            // m, it comes in once its seat is this far above the top of the pipe at the well, assumption (0.205 m gap at 0.6 m, 0.058 m at 0.4 m with the links vertical, measured)
+  liveTurnAbove: 8,               // m, in Live the empty elevator turns its doors to the V-door only with its seat this far above the pipe at the well, and back to the well below it, assumption (the turn takes 2 s, so it is done before the floor at up to 4 m/s; a stand is fetched 25 m higher)
+  liveShutMargin: 0.004,          // m, in Live the doors stay shut round a stand not yet held only with the seat this much inside the closed bore's clearance of the pipe body, assumption (the block moves the seat off the leaning stand's axis by up to 0.012 m a tick at full speed)
+  liveFetchTiltLead: 1.5,         // the empty elevator's links tilt out to the fingerboard this many times faster than the block would need to reach the latch height with them out, assumption
   liveStandSwingTiltRate: 3,      // rad/s link tilt while a stand top swings from the fingerboard to well centre, model value
   standOffBottomMargin: 0.5,      // m, trip in runs a full stand only while more than one stand plus this is left to bottom, assumption
   drillDisplacementDry: 0.105 / 28.5,     // m3/m, 5 in 19.5 lb/ft with tool joints, dry (IWCF metal displacement table), assumption

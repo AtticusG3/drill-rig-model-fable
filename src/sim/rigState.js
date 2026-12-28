@@ -211,6 +211,7 @@ export function createState() {
     handlerYaw: YAW_WELL,    // rad about the well centre: 0 elevator doors to the V-door, PI doors to the drawworks side
     handlerGoal: YAW_WELL,   // yaw the steps want; the handler turns to it only while the links hang vertical
     elevatorUp: [0, 1, 0],   // unit vector up the elevator bore, eased toward elevatorGoalUp on every tick
+    elevatorAim: null,       // Live only: { axis } of the stand the empty elevator is going up to fetch
     quillAngle: 0,
     rpm: 0,                  // actual quill RPM
     rpmSet: 120,             // driller set-point
@@ -325,6 +326,11 @@ export function elevatorGoalUp(s, out = new THREE.Vector3()) {
     const d = axisDistance(E, t.top, t.axis, t.len);
     if (d < bd) { bd = d; best = t.axis; }
   }
+  // Live only (the built-in steps never set it): the stand the block is coming up to fetch, as it
+  // will lean with its top in the elevator. Over the last metres up the bore hangs in line with it,
+  // so the doors can close on it as soon as the block is there, however fast the feed brings it
+  const aim = s.elevatorAim;
+  if (aim) return out.copy(aim.axis).negate().normalize();
   if (s.stringTopY > L.rotaryTopY) {
     // own temporaries: `out` may be one of the shared vectors (tickHandler passes _gW)
     const d = axisDistance(E, _gS.set(0, s.stringTopY, 0), _gD.set(0, -1, 0), s.stringTopY - L.rotaryTopY);

@@ -236,7 +236,7 @@ export class ModeController {
   reset() {
     this.seq.abort();
     this.handingOver = false;
-    if (this.live) this.live.attached = false;
+    if (this.live) { this.live.attached = false; this.live.stand = null; this.live.visit = null; }   // a reset rig has no stand in hand
     const rpmSet = this.state.rpmSet;
     const fresh = createState();
     Object.keys(this.state).forEach((k) => delete this.state[k]);
