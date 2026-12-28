@@ -296,7 +296,7 @@ function buildBrumbies(kind, rnd) {
  */
 const ROO_N = 7;
 const EMU_N = 3;
-const ROO_SHADE = new THREE.Vector2(-150, -150);     // a stand of trees to the south-west where they lie up
+const ROO_SHADE = new THREE.Vector2(-168, -104);     // near flat ground by a few trees to the north-west, south of the dry creek, where they lie up
 const ROO_FEED = new THREE.Vector2(-110, -40);       // open grass they come out to at dusk
 const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along, west of the pad
 
