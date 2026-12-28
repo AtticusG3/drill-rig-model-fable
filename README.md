@@ -215,8 +215,10 @@ for what B1 added outside them: the pipe handler link ears (`handlerEarParts` in
 and the top drive hose inlet gooseneck (`topDriveInletMount`) take every size from `src/layout.js`,
 and the view and the checks read those same functions.
 
-- **Power slips.** Three tapered segments with dies in a bowl in the rotary. Three lift cylinders, one
-  behind each segment, raise and lower them on arms, and a hose runs to the first cylinder's crosshead.
+- **Power slips.** Three tapered yellow segments with dies, each with one steel lifting handle, in a
+  pale galvanised bowl in the rotary. Each segment spans 88 degrees, so the bowl wall shows in a
+  32 degree gap between segments when set. Three lift cylinders, one behind each segment, raise and
+  lower them on arms, and a hose runs to the first cylinder's crosshead.
 - **Iron roughneck.** It runs on a floor track and has a slewing post with a bolted slew bearing, a
   telescoping boom with its cylinder pinned in clevises, and a fabricated head frame. The frame
   carries a lower backup wrench and an upper torque wrench, each with die-lined jaws closed by

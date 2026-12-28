@@ -212,7 +212,7 @@ export const LAYOUT = Object.freeze({
   slipsSetTop: 8.24,          // segment top when set, recessed 0.21 m in the bowl so the elevator clears it, assumption from the stage 7 slips study
   slipsHeight: 0.40,          // segment height, assumption (catalogue slips are about 0.4 m long)
   slipsLift: 0.385,           // straight travel up the taper from set to pulled, measured vertically, assumption from the slips study (clears a tool joint by 0.03 m)
-  slipsHalfArc: 50,           // deg, half the arc of each of the three segments, assumption
+  slipsHalfArc: 44,           // deg, half the arc of each of the three segments, assumption (leaves 32 deg gaps, about 0.09 m at the segment backs, so three separate wedges read when set)
   slipsMids: [30, 150, 270],  // deg, segment centres about the well, assumption
   slipsHandleDrop: 0.035,     // segment back below its top where the handles sit, assumption
   slipsSlotHalf: 16,          // deg, half width of each bowl slot the arms pass through, assumption
@@ -246,8 +246,8 @@ export const LAYOUT = Object.freeze({
   slipsDieArcIn: 1,           // deg, each die stops this far short of its segment's arc ends, assumption
   slipsDieInset: [0.02, 0.01], // die starts this far above the segment bottom and stops this far below the handle line, assumption
   slipsHandleR: 0.112,        // handle bars this far out from the well centre when set, assumption (on the segment top face)
-  slipsHandleSpan: [0.05, 0.105], // each handle's two legs this far either side of the segment centre line, assumption
-  slipsHandleBarR: 0.009,     // handle bar radius; the bar top sits at the segment top, assumption
+  slipsHandleHalf: 0.045,     // one lifting handle on each segment, centred: its two legs this far either side of the segment centre line, assumption
+  slipsHandleBarR: 0.009,     // handle bar radius; the bar top sits at the segment top (a raised handle reaches the elevator in Trip in when pulled), assumption
   slipsHandleFoot: 0.005,     // handle legs run this far below the handle line into the segment, assumption
   slipsArmGap: 0.002,         // arm top this far under the segment top, assumption
   slipsArmIn: 0.03,           // arm starts this far inside the segment back at the handle line, assumption

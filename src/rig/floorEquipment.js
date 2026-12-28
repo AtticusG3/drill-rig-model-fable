@@ -27,9 +27,10 @@ export function buildFloorEquipment() {
   // built once and then only moved. The hose is the only part whose vertices change.
   const slips = new THREE.Group();
   slips.name = 'PowerSlips';
-  // painted yellow segments with bright steel handles and dies, so set slips read as three wedges with
-  // a top face against the dark bowl (B1-07); mid grey barrels, so the bright rods read as they move
-  const SLIPS_MAT = { segment: MATERIALS.topDriveYellow, arm: MATERIALS.topDriveDark, die: MATERIALS.drillCollar, rod: MATERIALS.drillCollar, handle: MATERIALS.drillCollar, barrel: MATERIALS.subSteelLight, bowl: MATERIALS.subSteel, mount: MATERIALS.subSteel };
+  // painted yellow segments with bright steel handles and dies, in a pale galvanised bowl (the barrel
+  // mounts share its material and mesh), so set slips read as three separate wedges with the bowl
+  // wall showing between them (B1-07); mid grey barrels, so the bright rods read as they move
+  const SLIPS_MAT = { segment: MATERIALS.topDriveYellow, arm: MATERIALS.topDriveDark, die: MATERIALS.drillCollar, rod: MATERIALS.drillCollar, handle: MATERIALS.drillCollar, barrel: MATERIALS.subSteelLight, bowl: MATERIALS.galvanised, mount: MATERIALS.galvanised };
   const slipsShape0 = slipsShape({ slips: 1 });
   const slipsBuilt = buildGroupMeshes(slipsShape0, slips, { prefix: 'Slips', matFor: (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? MATERIALS.drillCollar : SLIPS_MAT[part.kind] || MATERIALS.topDriveDark), skip: (part) => part.kind === 'hose' });
   const hose0 = slipsShape0.parts.find((p) => p.kind === 'hose');

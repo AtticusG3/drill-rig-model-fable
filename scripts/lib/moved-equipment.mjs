@@ -331,7 +331,7 @@ function meshBoxes(shape, matOf) {
 }
 const B1_RESET = (L) => ({ q: L.qReset, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: Math.PI, slips: 0, roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 });
 // the views' material tables (src/rig/floorEquipment.js, src/rig/topDrive.js), as names only
-const SLIPS_MAT = { segment: 'tdYellow', arm: 'dark', die: 'steel', rod: 'steel', handle: 'steel', barrel: 'subLight', bowl: 'sub', mount: 'sub' };
+const SLIPS_MAT = { segment: 'tdYellow', arm: 'dark', die: 'steel', rod: 'steel', handle: 'steel', barrel: 'subLight', bowl: 'galv', mount: 'galv' };
 const slipsMat = (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? 'steel' : SLIPS_MAT[part.kind] || 'dark');
 const HYD_MAT = { barrel: 'barrel', rod: 'steel', mount: 'yellow', bracket: 'yellow' };
 const hydMat = (part) => HYD_MAT[part.kind] || 'dark';

@@ -17,7 +17,7 @@ export const SLIPS = {
   headY: L.slipsHeadY, riserIn: L.slipsRiserIn, riserHalf: L.slipsRiserHalf, crossHalf: L.slipsCrossHalf, headHalf: L.slipsHeadHalf,
   hoseFitOut: L.slipsHoseFitOut, hoseFitHalf: L.slipsHoseFitHalf, hoseBase: L.slipsHoseBase, hoseBaseHalf: L.slipsHoseBaseHalf,
   hoseRise: L.slipsHoseRise, hoseReach: L.slipsHoseReach, hoseSag: L.slipsHoseSag, hoseR: L.slipsHoseR, hoseSegs: L.slipsHoseSegs,
-  dieT: L.slipsDieT, dieArcIn: L.slipsDieArcIn, dieInset: L.slipsDieInset, handleR: L.slipsHandleR, handleSpan: L.slipsHandleSpan,
+  dieT: L.slipsDieT, dieArcIn: L.slipsDieArcIn, dieInset: L.slipsDieInset, handleR: L.slipsHandleR, handleHalf: L.slipsHandleHalf,
   handleBarR: L.slipsHandleBarR, handleFoot: L.slipsHandleFoot, armGap: L.slipsArmGap, armIn: L.slipsArmIn, armPast: L.slipsArmPast,
   riserTrim: L.slipsRiserTrim, barrelGap: L.slipsBarrelGap, flangeT: L.slipsFlangeT, mountHalf: L.slipsMountHalf, strapT: L.slipsStrapT,
   strapHalfW: L.slipsStrapHalfW, strapBelow: L.slipsStrapBelow, bowlFootIn: L.slipsBowlFootIn, bowlShoulder: L.slipsBowlShoulder, flangeIn: L.slipsFlangeIn,
@@ -40,9 +40,10 @@ export function slipsShape(s) {
     const die = G.pipeR + G.dieT;
     parts.push({ name: `segment${i}`, kind: 'segment', group, prims: [ring(c, G.halfArc, [[die, bottom], [backR(bottom), bottom], [backR(bt), bt], [die, bt]])] });
     parts.push({ name: `die${i}`, kind: 'die', group, prims: [ring(c.clone(), G.halfArc - G.dieArcIn, [[G.pipeR, bottom + G.dieInset[0]], [die, bottom + G.dieInset[0]], [die, bt - G.dieInset[1]], [G.pipeR, bt - G.dieInset[1]]])] });
-    const hr = out + G.handleR, hy = G.setTop - G.handleBarR + up, [hs0, hs1] = G.handleSpan, hb = G.handleBarR, hf = bt + up - G.handleFoot;
-    parts.push({ name: `handle${i}`, kind: 'handle', group, prims: [-1, 1].flatMap((q) => [
-      rod(at(hr, hy, q * hs0), at(hr, hy, q * hs1), hb), rod(at(hr, hy, q * hs0), at(hr, hf, q * hs0), hb), rod(at(hr, hy, q * hs1), at(hr, hf, q * hs1), hb)]) });
+    // one lifting handle per segment, centred on it: a bar across with a leg down into the segment at each end
+    const hr = out + G.handleR, hy = G.setTop - G.handleBarR + up, hh = G.handleHalf, hb = G.handleBarR, hf = bt + up - G.handleFoot;
+    parts.push({ name: `handle${i}`, kind: 'handle', group, prims: [
+      rod(at(hr, hy, -hh), at(hr, hy, hh), hb), ...[-1, 1].map((q) => rod(at(hr, hy, q * hh), at(hr, hf, q * hh), hb))] });
     // arm out through the bowl slot, a riser up from its outer end and a crosshead out to the rod
     // end pin, so the rod works above the table where it can be seen
     const ay = G.setTop - G.armHalf[1] - G.armGap + up, r0 = backR(bt) - G.armIn + out, r1 = G.cylR - G.riserIn + G.armPast + out;
