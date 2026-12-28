@@ -13,6 +13,8 @@ The rig effects show what the rig is doing: smoke from the engines, dust in the 
 | Generator exhaust | A soft plume from each generator stack. It bends with the wind. Thin and pale at idle, thicker, darker and faster under load, with a short dark puff when the load steps up | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
 | Truck exhaust | Puffs from the truck's stack, harder as it pulls away, a thin haze while it stands | The truck's speed and acceleration |
 | Wind dust | Low, wide, soft sheets of red dust lifted off the bare ground round the pad and off the access road, running with the wind | Wind speed: the same gusts as the tumbleweeds, stronger in the afternoon. Nothing lifts below 2.8 m/s. None rises on the gravel pad |
+| Mud returns | Mud spilling over the possum belly onto the shaker screens, a moving sheet of mud running down each screen and drying to cuttings, cuttings falling off the discharge end, and the tank surfaces turning over. It builds over a couple of seconds and drains off in about four | Returns: the pumps on (`state.pumpsOn` and `state.flow`), returns going to the active system, scaled by flow. In Live mode only while the feed reports pumping. Hidden with the mud system |
+| Wet pipe | Drips off the pipe coming up through the rotary, with small splashes on the rotary, and a short spill at the stump when a connection is broken out on a trip | The string in the elevator with the slips out and the block rising, or a break-out step on the trip |
 | Truck dust | A soft low skirt behind the truck's wheels, lighter on the pad than on the road. The truck's own dust and spray in `src/site/vehicles.js` are unchanged | The truck's speed |
 
 The code is in `src/site/effects/`: `index.js` runs the effects and sets their light, `pool.js` holds the particle pools and their shaders, and each effect has its own file. The plume colours, rates and sizes are model values, chosen by eye.
@@ -20,9 +22,10 @@ The code is in `src/site/effects/`: `index.js` runs the effects and sets their l
 ## Rules
 
 - **One-way link.** The effects read the rig state, the layout, the trucks and the light. They never write to any of them. Every random number comes from the effects' own seeded generator.
-- **Positions come from the layout.** Generator stacks come from `LAYOUT.generatorX` and `LAYOUT.generatorZs`, the pad from `LAYOUT.siteX` and `LAYOUT.siteZ`, the road and ground from `src/site/terrain.js`, and the wind from `WIND` in `src/site/terrain.js`, so moved equipment and a turned wind need no change here.
-- **Cheap.** Each pool is one `Points` draw call while it has live particles, and none when it is empty. Nothing is drawn in the shadow pass. Nothing is allocated per frame.
+- **Positions come from the layout.** Mud surfaces and spill points come from `rig.mud.effectPoints`, built from the layout in `src/rig/mudSystem.js`. Generator stacks come from `LAYOUT.generatorX` and `LAYOUT.generatorZs`, the pad from `LAYOUT.siteX` and `LAYOUT.siteZ`, the road and ground from `src/site/terrain.js`, and the wind from `WIND` in `src/site/terrain.js`, so moved equipment and a turned wind need no change here.
+- **Cheap.** Each pool is one `Points` draw call while it has live particles, and none when it is empty. The moving mud on the screens and tanks is one more mesh, drawn only while returns flow. Nothing is drawn in the shadow pass. Nothing is allocated per frame.
 - **Soft at the ground.** Every particle keeps the ground height under the point it was emitted, rests on it, and fades out toward it, so no puff has a hard edge where the ground cuts it. This applies to the shared particles used by the trucks, animals and eggs too (`src/site/particles.js`). Their `particles.emit` interface is unchanged: the ground height is worked out when they do not give one.
+- **Reduced motion.** With the visitor's reduced motion setting on, the shaker screens do not buzz. The mud still runs slowly down them.
 - **Lit like the scene.** Smoke takes the sun's colour and direction, scatters it forward when you look toward the sun, takes the sky colour by day, and is lit by the floodlights at night only near the ground they light.
 
 ## Checks
@@ -43,6 +46,10 @@ The code is in `src/site/effects/`: `index.js` runs the effects and sets their l
 | FX-10 | Wind dust rises only in gusts over the lift speed, never in the calm between them, and never on the pad |
 | FX-11 | No dust particle ever sits below the ground under it |
 | FX-12 | Shared particles keep the ground height where they were emitted and rest on it, on the pad and off it |
+| FX-13 | Mud shows on the screens and tanks on every tick returns flow, and is gone within 8 s of the pumps stopping |
+| FX-14 | Drips show only while wet pipe is pulled, or for 3 s after a connection is broken out on a trip |
+| FX-15 | In Live mode, mud flows only while the feed reports pumping |
+| FX-16 | Mud surfaces and spill points are read from the layout |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 

@@ -30,7 +30,8 @@ export function buildMudSystem(hoist, bop) {
   shakers.add(box(tl - 0.2, 0.06, tw - 0.2, MATERIALS.mudBrown, tankX, th + 0.03, sz));  // mud surface
   // possum belly (distribution box) along the +Z edge, fed by the flowline
   shakers.add(box(7.5, 0.6, 0.6, MATERIALS.tankGreen, tankX - 0.2, th + 1.3, sz + tw / 2 - 0.1));
-  for (const x of [tankX - 2.8, tankX + 2.4]) {
+  const shakerXs = [tankX - 2.8, tankX + 2.4];
+  for (const x of shakerXs) {
     const basket = new THREE.Group();
     basket.position.set(x, th + 0.95, sz - 0.1);
     basket.rotation.x = -4 * Math.PI / 180;                              // screens slope down toward -Z
@@ -292,8 +293,19 @@ export function buildMudSystem(hoist, bop) {
     for (const r of ponyRods) r.mesh.position.z = 2.0 + Math.sin(pumpPhase + r.phase) * 0.18;
   }
 
+  // where mud shows in the open, for the rig effects (src/site/effects/mud.js): read only
+  const effectPoints = {
+    flowlineOutlet: flowPts[flowPts.length - 1].clone(),
+    possumBelly: { x: tankX - 0.2, y: th + 1.6, z: sz + tw / 2 - 0.1, length: 7.5, width: 0.6 },
+    // screen deck: basket centre, deck height above it, size, and the basket's tilt about X
+    screens: shakerXs.map((x) => ({ x, y: th + 0.95, z: sz - 0.1, deck: 0.29, length: 2.2, width: 1.7, tilt: -4 * Math.PI / 180 })),
+    tankTops: [sz, ...L.mudTankZs].map((z) => ({ x: tankX, y: th + 0.06, z, length: tl - 0.2, width: tw - 0.2 })),
+    agitators: L.mudTankZs.flatMap((z) => [tankX - 3, tankX + 3].map((x) => ({ x, z: z - 0.4 }))),
+  };
+
   return {
     group,
+    effectPoints,
     tanks,
     pumps,
     shakers,

@@ -10,6 +10,9 @@
 //             on the pad's working area; every dust particle and every shared particle (trucks,
 //             animals, eggs) rests on the ground under it and fades toward it, so none is cut by
 //             the ground or sinks under a rise
+//   mud       mud shows on the screens and tanks only while returns flow, drips only while wet pipe
+//             is pulled or a connection is broken out on a trip, in Live only while the feed reports
+//             pumping, and every mud position is read from the layout
 //   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
 //             within the pools; switching the effects off empties every pool at once
 // It does not render anything: look at the effects in a browser before you merge them.
@@ -69,9 +72,11 @@ function session(effects, each) {
     rig.animator.setMode(mode);
     if (truck) rig.traffic.call(truck, rig.site.time);
     for (let i = 0; i < Math.round(seconds / DT); i++) {
+      // the receive clock is the scene's own clock (scripts/lib/rig-scene.mjs counts it from 0 by the tick)
+      now = tick * DT * 1000;
       if (mode === 'live') {
         feed.step(DT);
-        now += DT * 1000;
+        if (next < now) next = now;
         if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); rig.animator.live.validator.ingest(JSON.stringify(m), now); }
       }
       if (effects === 'toggle' && tick === 2400) fx.setEnabled(false);
@@ -95,6 +100,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
+const mudSeen = { flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
 const loadBy = {};
@@ -128,6 +134,29 @@ const on = session('on', (rig, fx, tick) => {
   }
   if (tick % 15 === 0) for (let i = 0; i < dp.capacity; i++) {
     if (dp.life[i] > 0 && dp.pos[i * 3 + 1] < dp.floor[i] - 1e-6) dustSeen.below++;
+  }
+  {
+    const s = rig.animator.state;
+    const mp = fx.parts[2];
+    const flowing = s.pumpsOn && s.flow > 0 && s.returnsTo === 'active';
+    const shown = mp.surfaces.visible;
+    mudSeen.sinceFlow = flowing ? 0 : mudSeen.sinceFlow + DT;
+    if (flowing) { mudSeen.flowTicks++; if (shown) mudSeen.shownWhileFlowing++; }
+    if (shown && mudSeen.sinceFlow > 8) mudSeen.shownLongAfterStop++;
+    const dripped = mp.counts.drips - mudSeen.drips;
+    mudSeen.drips = mp.counts.drips;
+    if (s.label === 'Iron roughneck breaks out and spins out the connection' || s.label === 'Iron roughneck breaks out and spins out the lower connection') mudSeen.sinceBreak = 0;
+    else mudSeen.sinceBreak += DT;
+    const wetPull = s.stringInElevator && !s.connected && s.slips < 0.5 && fx.state.hoistSpeed > 0.05;
+    if (dripped > 0) { mudSeen.dripTicks++; if (!wetPull && mudSeen.sinceBreak > 3.05) mudSeen.dripOutOfTurn++; }
+    if (rig.animator.mode === 'live') {
+      mudSeen.liveTicks++;
+      const fed = !!(rig.animator.live.snap && rig.animator.live.snap.pumpsOn);
+      if (fed) mudSeen.liveFlowTicks++;
+      // with the feed not reporting pumping for over 8 s, nothing may show
+      mudSeen.liveQuiet = fed ? 0 : (mudSeen.liveQuiet || 0) + DT;
+      if (shown && mudSeen.liveQuiet > 8) mudSeen.liveWrong++;
+    }
   }
   const act = rig.animator.mode === 'idle' && !rig.animator.busy ? 'idleMode' : rig.animator.state.activity;
   (loadBy[act] ||= []).push(fx.state.load);
@@ -200,6 +229,27 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   for (let k = 0; k < spots.length; k++) if (ps.pos[k * 3 + 1] < terrainHeight(spots[k][0], spots[k][1]) + 0.05 - 1e-6) sunk++;
   report.check('FX-12', 'shared particles keep the ground height where they were emitted and rest on it, on the pad and off it', bad === 0 && sunk === 0 && rise > 0.2,
     `${bad} wrong floors, ${sunk} sunk, ground up to ${rise.toFixed(2)} m off zero at the test spots`);
+}
+
+/* ---------------- mud ---------------- */
+{
+  // FX-13: in the 'on' session, mud surfaces show and spill flows only on ticks with returns
+  // flowing (pumps on, flow > 0, returns to the active system), fading within a few seconds
+  // after the pumps stop. Mud drops only while pumps on or wet pipe is pulled or a joint was
+  // just broken out.
+  const m = mudSeen;
+  report.check('FX-13', 'mud shows on the screens and tanks only while returns flow, and is gone within 8 s of the pumps stopping',
+    m.flowTicks > 1000 && m.shownWhileFlowing > 0.95 * m.flowTicks && m.shownLongAfterStop === 0,
+    `${m.flowTicks} ticks with returns, mud shown on ${m.shownWhileFlowing}; shown more than 8 s after the pumps stopped on ${m.shownLongAfterStop}`);
+  report.check('FX-14', 'drips at the rotary only while wet pipe is pulled, or for 3 s after a connection is broken out on a trip',
+    m.dripTicks > 0 && m.dripOutOfTurn === 0, `${m.dripTicks} ticks dripping, ${m.dripOutOfTurn} out of turn`);
+  report.check('FX-15', 'in Live, mud flows only while the feed reports pumping', m.liveTicks > 0 && m.liveWrong === 0 && m.liveFlowTicks > 0,
+    `${m.liveTicks} Live ticks, ${m.liveFlowTicks} with the feed pumping, ${m.liveWrong} showing mud without it`);
+  // positions come from the layout through rig.mud.effectPoints
+  const P = on.rig.mud.effectPoints;
+  const posOk = P.tankTops.length === L.mudTankZs.length + 1 && P.tankTops.slice(1).every((t, i) => t.z === L.mudTankZs[i] && t.x === L.mudTankX)
+    && P.screens.every((sc) => Math.abs(sc.z - (L.shakerTankZ - 0.1)) < 1e-9);
+  report.check('FX-16', 'mud surfaces and spill points are read from the layout', posOk, `${P.screens.length} screens at z ${P.screens.map((s) => s.z).join(', ')}, ${P.tankTops.length} tank tops`);
 }
 
 process.exit(report.print() ? 1 : 0);

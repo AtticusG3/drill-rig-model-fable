@@ -5,6 +5,7 @@ import { sunDirection } from '../dayNight.js';
 import { EffectPool, createEffectLight, LAMP_COUNT } from './pool.js';
 import { createExhaust } from './exhaust.js';
 import { createDust } from './dust.js';
+import { createMud } from './mud.js';
 
 /*
  * Rig effects: diesel exhaust, wind dust, flowing mud and vapour, driven by what the rig is doing.
@@ -39,6 +40,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   const pools = {
     smoke: new EffectPool(phone ? 420 : 700, 'smoke', light, uScale, 'EffectSmoke'),
     dust: new EffectPool(phone ? 260 : 450, 'dust', light, uScale, 'EffectDust'),
+    mud: new EffectPool(phone ? 260 : 420, 'mud', light, uScale, 'EffectMud'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
 
@@ -48,11 +50,12 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     wind: new THREE.Vector3(),
     windSpeed: 0,
     load: 0,                 // generator load 0..1
+    mudFlow: 0,              // returns shown, 0..1
     hoistSpeed: 0,           // m/s of block travel this frame
     time: 0,
   };
-  const ctx = { rig, pools, rnd, state, phone, reducedMotion, L };
-  const parts = [createExhaust(ctx), createDust(ctx)];
+  const ctx = { rig, pools, rnd, state, phone, reducedMotion, L, light, group };
+  const parts = [createExhaust(ctx), createDust(ctx), createMud(ctx)];
 
   const sunDir = new THREE.Vector3();
   const lowSun = new THREE.Color(1.0, 0.55, 0.3);
