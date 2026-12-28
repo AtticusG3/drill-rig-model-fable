@@ -3,103 +3,17 @@ import { registerMaterial } from '../materials.js';
 import { terrainHeight, WIND, mulberry32, insidePad, nearRoad } from './terrain.js';
 import { STOCK_BORE } from '../environment.js';
 import { buildCattle, BREEDS, cattleCoat, strideLength } from './animals/cattle.js';
+import { buildHorses, STOCK_HORSE_COATS, BRUMBY_COATS, horseCoat } from './animals/horses.js';
 
-const mat = (color, roughness = 0.9) => registerMaterial(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }));
-const geomCache = new Map();
-function boxGeom(w, h, d) {
-  const key = `${w}|${h}|${d}`;
-  if (!geomCache.has(key)) geomCache.set(key, new THREE.BoxGeometry(w, h, d));
-  return geomCache.get(key);
-}
-function part(w, h, d, material, x, y, z, parent) {
-  const m = new THREE.Mesh(boxGeom(w, h, d), material);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  parent.add(m);
-  return m;
-}
-
-const COATS = {
-  horse: [
-    { body: mat(0x6a3a22), mane: mat(0x1c1512) },   // bay
-    { body: mat(0x9a5a30), mane: mat(0xb88a58) },   // chestnut
-    { body: mat(0xa8a6a2), mane: mat(0x6a6864) },   // grey
-    { body: mat(0x2a2422), mane: mat(0x141110) },   // black
-  ],
-};
 const UNLIT = [];      // unlit materials that must be dimmed by hand at night
-const HOOF = mat(0x2a2420);
-
-/**
- * Low-poly horse built from boxes (replaced by a smooth one in a later piece). Local +Z is forward,
- * origin on the ground. Returns pivots for the legs, neck and tail so the gait can be animated.
- */
-function buildBoxHorse(coat, scale) {
-  const g = new THREE.Group();
-  const legH = 0.95, bodyL = 1.95, bodyW = 0.56, bodyH = 0.7;
-  const body = new THREE.Group();
-  body.position.y = legH + bodyH / 2;
-  g.add(body);
-  part(bodyW, bodyH, bodyL, coat.body, 0, 0, 0, body);
-  part(bodyW * 0.92, bodyH * 0.9, 0.5, coat.body, 0, 0.03, -bodyL / 2 + 0.1, body);      // hindquarters
-  const neck = new THREE.Group();
-  neck.position.set(0, bodyH * 0.3, bodyL / 2 - 0.1);
-  body.add(neck);
-  const neckLen = 0.95;
-  part(0.26, 0.36, neckLen, coat.body, 0, 0, neckLen / 2, neck);
-  const head = new THREE.Group();
-  head.position.set(0, 0, neckLen);
-  neck.add(head);
-  part(0.24, 0.28, 0.6, coat.body, 0, -0.04, 0.2, head);
-  part(0.18, 0.18, 0.16, coat.body, 0, -0.1, 0.52, head);   // muzzle
-  for (const sx of [-1, 1]) part(0.06, 0.14, 0.1, coat.body, sx * 0.1, 0.2, 0.0, head);   // ears
-  part(0.06, 0.3, neckLen + 0.25, coat.mane, 0, 0.26, neckLen / 2 - 0.05, neck);         // mane
-  const legs = [];
-  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
-    const hip = new THREE.Group();
-    hip.position.set(sx * (bodyW / 2 - 0.1), legH, sz * (bodyL / 2 - 0.18));
-    g.add(hip);
-    part(0.13, legH - 0.1, 0.15, coat.body, 0, -(legH - 0.1) / 2, 0, hip);
-    part(0.14, 0.1, 0.16, HOOF, 0, -legH + 0.05, 0, hip);
-    legs.push(hip);
-  }
-  const tail = new THREE.Group();
-  tail.position.set(0, bodyH / 2 - 0.05, -bodyL / 2);
-  body.add(tail);
-  part(0.12, 0.85, 0.12, coat.mane, 0, -0.4, -0.08, tail);
-  g.scale.setScalar(scale);
-  return { group: g, body, neck, head, legs, tail, legH: legH * scale };
-}
-
-/** Pose a box horse from its herd state (the old gait, kept until the smooth horse lands). */
-function poseBoxHorse(a, t) {
-  const g = a.group;
-  const canter = a.speed > 3;
-  g.position.set(a.x, terrainHeight(a.x, a.z) + (canter ? Math.abs(Math.sin(a.phase)) * 0.12 : 0), a.z);
-  g.rotation.y = a.heading;
-  const amp = Math.min(0.75, a.speed * (canter ? 0.12 : 0.42));
-  const sw = Math.sin(a.phase) * amp;
-  if (canter) {
-    a.legs[0].rotation.x = sw; a.legs[1].rotation.x = Math.sin(a.phase + 0.5) * amp;
-    a.legs[2].rotation.x = -sw; a.legs[3].rotation.x = -Math.sin(a.phase + 0.5) * amp;
-    a.body.rotation.x = Math.sin(a.phase) * 0.06;
-  } else {
-    a.legs[0].rotation.x = sw; a.legs[3].rotation.x = sw;
-    a.legs[1].rotation.x = -sw; a.legs[2].rotation.x = -sw;
-    a.body.rotation.x = 0;
-  }
-  a.neck.rotation.x = a.neckPitch;
-  a.head.rotation.x = a.state === 'graze' ? -0.25 : 0.75;
-  a.head.rotation.y = a.state === 'idle' ? Math.sin(t * 0.4 + a.tailPhase) * 0.5 : 0;
-  const swish = Math.max(0, Math.sin(t * 0.9 + a.tailPhase * 3) - 0.6) * 2.5;
-  a.tail.rotation.z = Math.sin(t * 7 + a.tailPhase) * 0.5 * swish;
-  a.tail.rotation.x = canter ? -0.9 : -0.08;
-}
 
 /*
  * A mob of cattle on a station. Breeds from the owner's list, in the mix a commercial mob near
  * Alpha might carry: mostly Droughtmaster and Brahman-type, with some Santa Gertrudis and Brangus.
  */
+/* Brumbies run wild well out on the far side of the road, only ever seen a long way off. */
+const BRUMBY_N = 5;
+
 const MOB = [
   ['droughtmaster', 7], ['brahman', 6], ['santa', 4], ['brangus', 4],
 ];
@@ -292,31 +206,77 @@ class Herd {
       if (a.speed > 0.01) {
         a.x += Math.sin(a.heading) * a.speed * dt;
         a.z += Math.cos(a.heading) * a.speed * dt;
-        if (horse) a.phase += (Math.min(a.speed, 7) * dt * 2.6) / a.legH * 0.72;      // a gallop is a longer stride, not a faster one
-        else a.cyc += (a.speed * dt) / strideLength(this.kind, a.speed, a.scale);
+        a.cyc += (a.speed * dt) / strideLength(this.kind, a.speed, a.scale);      // a gallop is a longer stride, not just a faster one
       }
-      if (!horse) a.phase = a.cyc;
+      a.phase = a.cyc;
 
       // head carriage: down on the grass, up to look about, level when walking
       const grazing = a.state === 'graze' && a.speed < 0.5 ? 1 : 0;
       a.graze += (grazing - a.graze) * Math.min(1, dt * 1.6);
       const run = a.speed > 3;
-      const neckRest = horse ? -0.75 : cattle ? (a.state === 'idle' ? -0.25 : -0.1) : 0;      // negative pitch raises the head
-      const neckWant = horse && grazing ? 1.0 + Math.sin(t * 1.7 + a.tailPhase) * 0.05 : run ? neckRest + 0.3 : neckRest;
+      const neckRest = horse ? (a.state === 'idle' ? -0.15 : 0.05) : a.state === 'idle' ? -0.25 : -0.1;      // negative pitch raises the head
+      const neckWant = run ? neckRest + 0.3 : neckRest;
       a.neckPitch += (neckWant - a.neckPitch) * Math.min(1, dt * 2.2);
-      const headWant = grazing ? -0.25 + Math.sin(t * 0.8 + a.tailPhase) * 0.06 : horse ? 0.75 : 0;
+      const headWant = grazing ? (horse ? -0.2 : -0.25) + Math.sin(t * 0.8 + a.tailPhase) * 0.06 : horse ? 0.25 : 0;
       a.headPitch += (headWant - a.headPitch) * Math.min(1, dt * 2.2);
       const yawWant = a.state === 'idle' || a.state === 'rest' ? Math.sin(t * 0.25 + a.tailPhase) * 0.55 : grazing ? Math.sin(t * 0.5 + a.tailPhase * 2) * 0.25 : 0;
       a.headYaw += (yawWant - a.headYaw) * Math.min(1, dt * 1.5);
 
-      if (horse) poseBoxHorse(a, t);
-      else a.group.position.set(a.x, terrainHeight(a.x, a.z), a.z);
+      a.group.position.set(a.x, terrainHeight(a.x, a.z), a.z);
 
       if (run && particles && rnd() < dt * 9) {
         particles.emit(a.x - Math.sin(a.heading) * 0.8, a.group.position.y + 0.2, a.z - Math.cos(a.heading) * 0.8, WIND.x + (rnd() - 0.5), 0.5 + rnd() * 0.5, WIND.z + (rnd() - 0.5), { life: 2 + rnd(), size: 0.7, grow: 3, alpha: 0.22, color: dustColor });
       }
     }
   }
+}
+
+/**
+ * A brumby mob far out to the south-east, 300 to 420 m from the rig: grazing, walking on, and now
+ * and then trotting off. They are never part of `herds`, so the Melbourne Cup leaves them alone.
+ */
+function buildBrumbies(kind, rnd) {
+  const centre = new THREE.Vector2(330, 260);
+  const target = centre.clone();
+  const mob = [];
+  for (let i = 0; i < BRUMBY_N; i++) {
+    mob.push(kind.add({
+      kind: 'horse', brumby: true, x: centre.x + (rnd() - 0.5) * 20, z: centre.y + (rnd() - 0.5) * 20, heading: rnd() * 6.3,
+      speed: 0, cyc: rnd(), neckPitch: 0, headPitch: 0.25, headYaw: 0, graze: 1, tailPhase: rnd() * 6, side: rnd() < 0.5 ? 1 : -1,
+      scale: 0.9 + rnd() * 0.1, state: 'graze', timer: rnd() * 10, lodScale: 0.2,
+      colours: horseCoat(BRUMBY_COATS[i % BRUMBY_COATS.length]),
+    }));
+  }
+  let moveIn = 30 + rnd() * 40, trot = false;
+  function update(dt) {
+    moveIn -= dt;
+    if (moveIn <= 0) {
+      const a = rnd() * Math.PI * 2, r = 330 + rnd() * 80;
+      // well east of the access road and south of the horse paddock, 300 m or more from the rig
+      target.set(Math.max(170, Math.cos(a) * r * 0.6 + 260), 180 + Math.abs(Math.sin(a)) * 160);
+      trot = rnd() < 0.4;
+      moveIn = 50 + rnd() * 60;
+    }
+    centre.lerp(target, Math.min(1, dt * (trot ? 0.06 : 0.02)));
+    for (const b of mob) {
+      b.timer -= dt;
+      const dx = centre.x - b.x + Math.sin(b.tailPhase) * 9, dz = centre.y - b.z + Math.cos(b.tailPhase) * 9;
+      const d = Math.hypot(dx, dz);
+      const want = d > 4 ? Math.min(trot ? 3.2 : 1.3, d * 0.3) : 0;
+      b.speed += Math.max(-dt * 2, Math.min(dt, want - b.speed));
+      if (b.speed > 0.05) {
+        const h = Math.atan2(dx, dz);
+        let dh = Math.atan2(Math.sin(h - b.heading), Math.cos(h - b.heading));
+        b.heading += Math.max(-dt, Math.min(dt, dh));
+        b.x += Math.sin(b.heading) * b.speed * dt;
+        b.z += Math.cos(b.heading) * b.speed * dt;
+        b.cyc += (b.speed * dt) / strideLength('horse', b.speed, b.scale);
+      }
+      b.graze += ((b.speed < 0.3 ? 1 : 0) - b.graze) * Math.min(1, dt * 1.5);
+      placeItem(b);
+    }
+  }
+  return { mob, update };
 }
 
 /** Copy a herd animal's state into the fields its instanced kind draws from. */
@@ -403,14 +363,15 @@ export function buildWildlife(particles) {
     return a;
   });
   group.add(...cattleKind.meshes);
-  const horses = new Herd('horse', 4, { x0: 68, x1: 210, z0: -130, z1: 26, cx: 96, cz: -22 }, rnd, () => {
-    const coats = COATS.horse;
-    const a = buildBoxHorse(coats[Math.floor(rnd() * coats.length)], 0.92 + rnd() * 0.18);
-    a.kind = 'horse';
-    group.add(a.group);
-    return a;
-  });
+  // the station's Australian Stock Horses: 14.2 to 16 hands, so 0.95 to 1.07 of the 15 hand model
+  const horseKind = buildHorses(4 + BRUMBY_N, clock);
+  const horses = new Herd('horse', 4, { x0: 68, x1: 210, z0: -130, z1: 26, cx: 96, cz: -22 }, rnd, (i) => horseKind.add({
+    kind: 'horse', group: new THREE.Object3D(), scale: 0.95 + rnd() * 0.12,
+    colours: horseCoat(STOCK_HORSE_COATS[(i * 2 + Math.floor(rnd() * 2)) % STOCK_HORSE_COATS.length]),
+  }));
+  group.add(...horseKind.meshes);
   const herds = [cattle, horses];
+  const brumbies = buildBrumbies(horseKind, rnd);
 
   // soft blob shadows (the sun shadow map only covers the pad)
   const all = [...cattle.animals, ...horses.animals];
@@ -472,7 +433,10 @@ export function buildWildlife(particles) {
     clock.t = t;
     for (const h of herds) h.update(dt, t, particles, DUST);
     for (const a of cattle.animals) placeItem(a);
+    for (const a of horses.animals) placeItem(a);
+    brumbies.update(dt, t);
     cattleKind.prepare();
+    horseKind.prepare();
 
     if (t >= nextWeed) spawnWeed(t);
     const gust = 1 + 0.45 * Math.sin(t * 0.37) + 0.2 * Math.sin(t * 1.3);
@@ -504,7 +468,7 @@ export function buildWildlife(particles) {
     all.forEach((a, i) => {
       const len = a.kind === 'cattle' ? 1.25 : 1.2;
       _q.setFromAxisAngle(UP, a.heading);
-      const sc = a.kind === 'cattle' ? a.scale * (1 + 0.25 * a.rest) : a.group.scale.x;
+      const sc = a.scale * (a.kind === 'cattle' ? 1 + 0.25 * a.rest : 1);
       blobs.setMatrixAt(i, _m.compose(_p.set(a.x + 0.25, a.group.position.y + 0.07, a.z - 0.15), _q, _s.set(0.55 * sc, 1, len * sc)));
     });
     blobs.instanceMatrix.needsUpdate = true;
@@ -537,5 +501,5 @@ export function buildWildlife(particles) {
     for (const b of birds) b.group.visible = f > 0.35;      // kites roost at night
   }
 
-  return { group, update, herds, weeds, birds, setDaylight };
+  return { group, update, herds, brumbies: brumbies.mob, weeds, birds, setDaylight };
 }

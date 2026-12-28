@@ -34,10 +34,10 @@ const MAX_CALLS = 8;
 const ORDINARY = '2026-06-03';
 // What the trucks and animals do in the session in scripts/lib/site-trace.mjs. First recorded on main at
 // be17ff7, before the eggs; recorded again when the cattle were rebuilt on purpose (they now lie down,
-// step on while grazing and keep apart). The trucks half of the trace is the same as main's,
+// step on while grazing and keep apart), and again for the rebuilt horses (stride-timed legs). The trucks half of the trace is the same as main's,
 // 3939938c30d3acf022a13a2b4fcd91e196ed87cfd2b31f85080fcd5dfb9e9041. If you change the trucks or animals on
 // purpose, record the new value from the failure line.
-const SITE_TRACE = '2d3366f332ab1c46ceaad239a1c775875771e90fff0a4f487202e954a331fade';
+const SITE_TRACE = '714a49859d3159d4976174195d03a55451dde477083ec06f47cf6c50bb26def5';
 const root = new URL('../', import.meta.url);
 const daysDir = new URL('src/site/seasonal/days/', root);
 const files = fs.existsSync(daysDir) ? fs.readdirSync(daysDir).filter((f) => f.endsWith('.js')).sort() : [];

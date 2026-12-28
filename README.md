@@ -277,9 +277,11 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   Brahman, Santa Gertrudis and Brangus, with two bulls and some calves. Each breed has its own hump,
   dewlap, ears, colour and size. They graze with their heads down, step on a pace at a time, look
   about, lie down to chew the cud (more at night), walk with a four-beat gait and swish at flies.
-  Four horses in the east paddock graze, wander and sometimes canter off together. Paddocks are
-  fenced off in logic: animals never enter the pad or the road corridor. The cattle are smooth
-  bodies drawn as one instanced mesh, near and far versions, in `src/site/animals/`.
+  Four Australian Stock Horses in the east paddock graze with one fore leg forward, doze with a
+  hind leg cocked, wander and sometimes canter off together; a small mob of brumbies is only ever
+  seen far out to the south-east. Paddocks are fenced off in logic: animals never enter the pad or
+  the road corridor. The animals are smooth bodies, one instanced mesh per kind with near and far
+  versions, in `src/site/animals/`.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
 - **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date
