@@ -69,7 +69,7 @@ Y-up, metres. **Well centre = (0, 0, 0); the wellbore axis is X = 0, Z = 0.**
 | −X | Drawworks, driller's cabin, standpipe (inside the mast on the drawworks face, behind well centre), VFD house, generators, fuel tank, toolpusher office, **DD office (−18.5, 15)** and **MWD/LWD unit (−29.5, 15)** |
 | +Z (front) | V-door, setback and fingerboard (16 slots either side of a 1.33 m centre lane, Z 2.9 and 3.3, fingerboard and walkway off the open V-door face), hydraulic catwalk (Z 6.5 → 38.8) |
 | −Z (rear) | Top drive guide rails, flowline, shakers, mud tanks, mud pumps, **mud engineer lab (14.5, −27)** |
-| Off the pad | Access road north of the gate (cattle grid, entry board), stock bore with windmill to the north-west (cattle), horse paddock to the east |
+| Off the pad | Access road north of the gate (cattle grid, entry board), stock bore with windmill to the north-west (cattle), horse paddock to the east, a dry creek to the south, and a fictional cattle station about 690 m north-west. See [The country around the rig](docs/country.md) |
 
 Key elevations: drill floor 8.0 · rotary 8.45 · string in slips: tool joint 0.7 m above the rotary ·
 racking board 35 · water table / crown base 48 · crown sheaves ≈ 49.3 · hoist travel 9.35 → 39.8 m
