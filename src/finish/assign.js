@@ -65,7 +65,7 @@ const GENERIC = {
   bare: finish(0.0, 0.3, 0.65, KIND.bare),
   rubber: finish(0.0, 0.0, 0.6, KIND.rubber),
   mineral: finish(0.0, 0.0, 0.5, KIND.mineral),
-  printed: finish(0.0, 0.0, 0.4, KIND.mineral),
+  printed: finish(0.0, 0.0, 0.65, KIND.mineral),
   plate: finish(0.0, 0.3, 0.6, KIND.plate),
 };
 

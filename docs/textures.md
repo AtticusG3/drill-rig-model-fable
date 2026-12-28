@@ -43,6 +43,20 @@ python3 scripts/textures/build_textures.py --cache <download folder> --out publi
 
 The script downloads the 2K sources once into the cache folder and writes both tiers. If you change a set's colour, also update `SET_MEANS` in `src/finish/textures.js`, which holds the mean of each set. The shader uses those means to tint each set to the site's colours, and they also fill the flat placeholders shown before the files load.
 
+## Dirt and fluids
+
+The textures carry no dirt themselves. `src/finish/shader.js` adds it in one shader patch shared by every finished material, and `src/finish/padMask.js` bakes where the pad is worn or stained into a small seeded data texture.
+
+| Layer | Where | Look |
+|---|---|---|
+| Red dust | A band up to about 1.7 m on everything that stands on the ground, with a top edge that wanders over metres. Lighter on top faces. A thin coat everywhere else | Matt, lighter than dark paint |
+| Faded paint | Patches a few metres across, strongest on faces turned to the sky | Chalky, warm |
+| Worn paint | Box edges and knocks | Chips to steel or rust, rubbed lighter edges |
+| Rust | Spots, thin streaks and broad runs down vertical faces | Matt orange-brown |
+| Drilling mud | The drill floor round the rotary, down the substructure, on the mats round it, along the catwalk and flowline, at the shakers, mud tanks and sump | Wet red-brown clay, shiny |
+| Oil | Under the pumps, generators, fuel bund, power house and drawworks, plus older stains | A black satin core in a ring of soaked dust |
+| Grease | Wire rope, top drive rails, crown and block sheaves, tool joint threads | Dark, glossy |
+
 ## Budgets
 
 These are the spec 0002 limits, measured on the built files.

@@ -70,7 +70,8 @@ varying vec3 vFinLocalN;
 varying vec2 vFinUv;
 varying vec4 vFinP;
 
-const vec3 FIN_DUST = vec3(0.36, 0.19, 0.11);
+// dry red dust is lighter than the dark paints it lies on, so dark tanks look dusty, not murky
+const vec3 FIN_DUST = vec3(0.47, 0.2, 0.09);
 // drilling mud here is made from the local red clay: a dark wet red-brown, not black like oil
 const vec3 FIN_MUD_WET = vec3(0.062, 0.03, 0.016);
 const vec3 FIN_MUD_DRY = vec3(0.16, 0.085, 0.045);
@@ -304,14 +305,22 @@ FinOut finishSurface(vec3 base) {
     rough = mix(rough, 0.55, chip); roughW = max(roughW, chip); metal = mix(metal, 0.35, chip); metalW = max(metalW, chip);
     // rubbed edges show lighter paint before they chip
     col = mix(col, min(col * 1.35 + 0.03, vec3(1.0)), edgeT * aa * (1.0 - chip) * wearK * 0.8);
-    // sun-faded paint, strongest on faces turned to the sky
-    float fade = wearK * (0.12 + 0.18 * max(N.y, 0.0));
-    col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * 1.18 + 0.02, fade);
+    // sun-faded, chalky paint, strongest on faces turned to the sky and patchy over metres, so it
+    // still reads from the overview where the chips are too small to see
+    float fadeP = 0.65 + 0.7 * finNoise(P * 0.21 + 3.0);
+    float fade = wearK * (0.22 + 0.26 * max(N.y, 0.0)) * fadeP;
+    // faded paint goes chalky and takes on the red dust, not grey
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.3, 1.12, 1.0) + vec3(0.03, 0.015, 0.008), fade);
     // rust spots and streaks running down from them on vertical faces
     float vert = 1.0 - smoothstep(0.35, 0.7, abs(N.y));
     float streak = textureGrad(finWear, suv, sdx, sdy).g;
     float rustA = clamp(rustM * 1.4 + streak * 1.6 * vert, 0.0, 1.0) * rustK * smoothstep(0.25, 0.6, finNoise(Q * 0.45));
-    col = mix(col, FIN_RUST * (0.55 + 0.9 * rustL), rustA * 0.75);
+    col = mix(col, FIN_RUST * (0.55 + 0.9 * rustL), rustA * 0.85);
+    // broad rust staining that runs down from top edges and seams, wide enough to see from afar
+    float runs = smoothstep(0.5, 0.78, finNoise(vec3(Q.x * 1.3 + Q.z * 1.3, Q.y * 0.12, 7.0))) * vert;
+    float rustB = runs * rustK * (0.45 + 0.55 * finNoise(P * 0.3 + 1.0));
+    col = mix(col, col * vec3(0.6, 0.38, 0.26) + FIN_RUST * 0.55, rustB * 0.8);
+    rough = mix(rough, 0.8, rustB); roughW = max(roughW, rustB);
     rough = mix(rough, 0.85, rustA); roughW = max(roughW, rustA);
   }
   // bevel: bend the normal over the last few centimetres of a box edge so edges catch the light
@@ -334,13 +343,16 @@ FinOut finishSurface(vec3 base) {
     rough = mix(rough, 0.32, dope); roughW = max(roughW, dope);
   }
 
-  /* red dust on the lowest metre and on top faces; matt */
-  float low = 1.0 - smoothstep(0.0, 1.25, h);
-  low *= low * (onFloor ? 0.35 : 1.0);
+  /* red dust: a thick band on the lowest metre or two (kicked up by wind and trucks), lying on top
+     faces, and a thin coat over everything. The band's top edge wanders over metres, so it reads
+     as a dust line from the overview; the fine noise only breaks it up close. Matt. */
+  float dbig = finNoise(P * 0.32 + 5.0);
+  float low = 1.0 - smoothstep(0.0, 1.7, h + (dbig - 0.5) * 0.9);
+  low *= onFloor ? 0.45 : 1.0;
   float top = smoothstep(0.55, 0.95, N.y);
   float dn = finNoise(Q * 1.9) * 0.6 + finNoise(Q * 6.3) * 0.4;
-  float dust = clamp(low * 0.9 + top * 0.32 + 0.04, 0.0, 1.0);
-  dust = smoothstep(0.15, 0.85, dust * (0.35 + dn * 1.15)) * dirtK;
+  float dust = clamp(low * 1.05 + top * (0.38 + 0.25 * dbig) + 0.1, 0.0, 1.0);
+  dust = smoothstep(0.12, 0.8, dust * (0.55 + dn * 0.8)) * dirtK;
   if (kind > 7.5 && kind < 8.5) dust *= 0.3;      // deck plate: boots keep the walkways clear
   if (kind > 6.5 && kind < 7.5) dust *= 0.35;     // mats: their own dried mud is enough
   if (kind > 1.5 && kind < 2.5) dust *= 0.8;
@@ -390,7 +402,7 @@ FinOut finishSurface(vec3 base) {
   // apply: dust first, then the wet and oily layers over it
   float dry = 1.0 - max(max(mud, oil), grease);
   dust *= dry;
-  col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.8);
+  col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.82);
   rough = mix(rough, 0.95, dust); roughW = max(roughW, dust); metal = mix(metal, 0.0, dust); metalW = max(metalW, dust);
   col = mix(col, FIN_MUD_WET * (0.8 + 0.4 * dn), mud * 0.93);
   rough = mix(rough, 0.05 + 0.1 * dn, mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
