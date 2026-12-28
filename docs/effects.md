@@ -1,0 +1,57 @@
+[Docs home](README.md) › Rig effects
+
+# Rig effects
+
+> **Type:** Reference · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
+
+The rig effects show what the rig is doing: smoke from the engines, dust in the wind, mud in the returns. Each one is driven by the rig state and the light, and none of them changes the rig.
+
+## What each effect shows and what drives it
+
+| Effect | Shows | Driven by |
+|---|---|---|
+| Generator exhaust | A soft plume from each generator stack. It bends with the wind. Thin and pale at idle, thicker, darker and faster under load, with a short dark puff when the load steps up | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
+| Truck exhaust | Puffs from the truck's stack, harder as it pulls away, a thin haze while it stands | The truck's speed and acceleration |
+
+The code is in `src/site/effects/`: `index.js` runs the effects and sets their light, `pool.js` holds the particle pools and their shaders, and each effect has its own file. The plume colours, rates and sizes are model values, chosen by eye.
+
+## Rules
+
+- **One-way link.** The effects read the rig state, the layout, the trucks and the light. They never write to any of them. Every random number comes from the effects' own seeded generator.
+- **Positions come from the layout.** Generator stacks come from `LAYOUT.generatorX` and `LAYOUT.generatorZs`, and the wind from `WIND` in `src/site/terrain.js`, so moved equipment and a turned wind need no change here.
+- **Cheap.** Each pool is one `Points` draw call while it has live particles, and none when it is empty. Nothing is drawn in the shadow pass. Nothing is allocated per frame.
+- **Lit like the scene.** Smoke takes the sun's colour and direction, scatters it forward when you look toward the sun, takes the sky colour by day, and is lit by the floodlights at night only near the ground they light.
+
+## Checks
+
+`npm run check` runs `scripts/effects-check.mjs`. With no browser, it runs every built-in mode and Live in one scripted session with trucks and animals, then checks:
+
+| Id | Pass when |
+|---|---|
+| FX-1 | Rig state, trucks and animals are identical on every tick with the effects not built and with them on |
+| FX-2 | They are still identical with the effects switched off part way and back on |
+| FX-3 | A planted effect that adds 1e-9 L/min to the flow once is caught on that tick. This shows the comparison can fail |
+| FX-4 | The effects add at most 6 draw calls on any tick, and none cast a shadow |
+| FX-5 | Particles stay within their pools, and every position is finite |
+| FX-6 | Switching the effects off empties every pool at once |
+| FX-7 | Generator load is low in Idle and in a flow check, high while drilling, and raised while pulling a stand |
+| FX-8 | The load rule raises the load for pumping and hoisting, and never writes to the state |
+| FX-9 | There is one exhaust plume per generator, at the stack read from the layout |
+
+`npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
+
+## Known limits
+
+- Smoke is drawn as soft round sprites. It casts no shadow and does not shadow itself.
+- Software rendering in the checks shows whether a picture is right, not how fast it is.
+
+## See also
+
+- [Spec 0002: photoreal picture](specs/0002-photoreal-picture.md): budgets and the motion items.
+- [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md): the one-way rule for site life.
+
+## Linked from
+
+<!-- backlinks:start -->
+- [Docs home](README.md)
+<!-- backlinks:end -->

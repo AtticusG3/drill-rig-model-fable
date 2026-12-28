@@ -1,0 +1,152 @@
+// Rig effects check (exhaust, dust, mud, vapour). Runs the whole site in Node with no browser:
+//   one-way   the rig state, the trucks and the animals are identical on every tick of a scripted
+//             session (Drilling, Trip out, Trip in, Build stands, Idle, Live) with the effects not
+//             built, built and on, and switched off and on part way. A planted fault, an effect that
+//             nudges one rig state value by 1e-9, must be caught on the tick it happens, so the
+//             comparison is shown to be able to fail on every run
+//   exhaust   the generator plume follows the load: thin at idle, thicker while pumping and while
+//             the block lifts the string; the stacks are read from the layout
+//   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
+//             within the pools; switching the effects off empties every pool at once
+// It does not render anything: look at the effects in a browser before you merge them.
+//   node scripts/effects-check.mjs
+import crypto from 'node:crypto';
+import * as THREE from 'three';
+import { buildRigScene } from './lib/rig-scene.mjs';
+import { Report } from './lib/stage7-harness.mjs';
+import { RigFeed } from './lib/rig-feed.mjs';
+import { createRigEffects } from '../src/site/effects/index.js';
+import { generatorLoad } from '../src/site/effects/exhaust.js';
+import { LAYOUT as L } from '../src/layout.js';
+
+const DT = 1 / 30;
+const MAX_CALLS = 6;
+const report = new Report('rig effects checks');
+// exact values: the simulation is deterministic, so any change at all is a difference
+const r4 = (v) => v;
+
+// mode, seconds, and what the site does: the same session in every run
+const SCRIPT = [['drilling', 150], ['hoisting', 240, 'water'], ['tripIn', 150], ['pipe', 120, 'fuel'], ['idle', 30], ['live', 90], ['drilling', 60]];
+
+/** Every rig state value, plus the truck and the animals, as one string. */
+function snapshot(rig) {
+  const s = rig.animator.state;
+  const t = rig.traffic.state;
+  const a = t.active;
+  const road = a ? [a.truck.name, r4(a.s), r4(a.v), r4(a.heading), a.stopIdx] : null;
+  const herds = rig.wildlife.herds.map((h) => h.animals.map((x) => [r4(x.x), r4(x.z), x.state]));
+  return JSON.stringify([s, rig.animator.mode, road, t.status, t.trips, herds], (k, v) => r4(v));
+}
+
+/**
+ * One session. `effects`: 'none' (not built), 'on', 'toggle' (off for a spell part way) or
+ * 'fault' (on, with a planted part that writes to the rig state once). `each(rig, fx, tick)` runs after every tick.
+ */
+function session(effects, each) {
+  const rig = buildRigScene();
+  rig.dayNight.setTime(10);
+  rig.dayNight.state.auto = false;
+  const feed = new RigFeed({ program: 'drilling', seed: 11 });
+  let fx = null;
+  if (effects !== 'none') {
+    fx = createRigEffects(rig, { particles: rig.particles });
+    rig.scene.add(fx.group);
+    if (effects === 'fault') {
+      let done = false;
+      fx.parts.push({ name: 'planted fault', update(dt, s) { if (!done && fx.state.time > 200) { s.flow += 1e-9; done = true; } } });
+    }
+  }
+  const hashes = [];
+  let tick = 0, now = 0, next = 0;
+  for (const [mode, seconds, truck] of SCRIPT) {
+    rig.animator.setMode(mode);
+    if (truck) rig.traffic.call(truck, rig.site.time);
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      if (mode === 'live') {
+        feed.step(DT);
+        now += DT * 1000;
+        if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); rig.animator.live.validator.ingest(JSON.stringify(m), now); }
+      }
+      if (effects === 'toggle' && tick === 2400) fx.setEnabled(false);
+      if (effects === 'toggle' && tick === 4200) fx.setEnabled(true);
+      rig.step(DT);
+      if (fx) fx.update(DT);
+      hashes.push(crypto.createHash('sha1').update(snapshot(rig)).digest('hex'));
+      if (each) each(rig, fx, tick);
+      tick++;
+    }
+  }
+  return { rig, fx, hashes };
+}
+
+/** First tick where two runs differ, or -1. */
+const firstDiff = (a, b) => {
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
+  return -1;
+};
+
+/* ---------------- one-way link ---------------- */
+const base = session('none');
+let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
+const loadBy = {};
+const on = session('on', (rig, fx, tick) => {
+  let calls = 0;
+  fx.group.traverse((o) => {
+    if (o.isPoints || o.isMesh) {
+      if (o.visible) calls++;
+      if (o.castShadow) shadowCasters++;
+    }
+  });
+  maxCalls = Math.max(maxCalls, calls);
+  maxLive = Math.max(maxLive, fx.live());
+  for (const p of Object.values(fx.pools)) {
+    if (p.live > p.capacity) overCap++;
+    if (tick % 30 === 0) for (let i = 0; i < p.pos.length; i++) if (!Number.isFinite(p.pos[i])) { finite = false; break; }
+  }
+  const act = rig.animator.mode === 'idle' && !rig.animator.busy ? 'idleMode' : rig.animator.state.activity;
+  (loadBy[act] ||= []).push(fx.state.load);
+});
+const toggle = session('toggle');
+const fault = session('fault');
+const dOn = firstDiff(base.hashes, on.hashes);
+const dToggle = firstDiff(base.hashes, toggle.hashes);
+const dFault = firstDiff(base.hashes, fault.hashes);
+const faultTick = Math.round(200 / DT);
+report.check('FX-1', `rig state, trucks and animals identical on every tick with the effects not built and on (${base.hashes.length} ticks, every mode, Live included)`,
+  dOn === -1 && base.hashes.length === on.hashes.length && base.hashes.length > 20000, dOn === -1 ? `${base.hashes.length} ticks compared` : `first difference at tick ${dOn}`);
+report.check('FX-2', 'identical again with the effects switched off for a minute part way and back on',
+  dToggle === -1 && toggle.hashes.length === base.hashes.length, dToggle === -1 ? 'no difference' : `first difference at tick ${dToggle}`);
+report.check('FX-3', 'the comparison can fail: a planted effect that adds 1e-9 L/min to the flow once is caught on that tick',
+  dFault !== -1 && Math.abs(dFault - faultTick) <= 1, `planted at tick ${faultTick}, caught at tick ${dFault}`);
+
+/* ---------------- budget ---------------- */
+report.check('FX-4', `at most ${MAX_CALLS} extra draw calls on any tick, none cast a shadow`, maxCalls <= MAX_CALLS && shadowCasters === 0, `${maxCalls} at most, ${shadowCasters} shadow casters`);
+const caps = Object.values(on.fx.pools).map((p) => `${p.points.name} ${p.capacity}`).join(', ');
+report.check('FX-5', 'particles stay within their pools and every position is finite', overCap === 0 && finite && maxLive > 0, `${maxLive} alive at most (pools: ${caps})`);
+{
+  on.fx.setEnabled(false);
+  on.fx.update(DT);
+  const left = on.fx.live();
+  let shown = 0;
+  on.fx.group.traverse((o) => { if ((o.isPoints || o.isMesh) && o.visible) shown++; });
+  report.check('FX-6', 'switching the effects off empties every pool at once and draws nothing', left === 0 && shown === 0, `${left} particles, ${shown} visible parts`);
+}
+
+/* ---------------- exhaust ---------------- */
+{
+  const mean = (a) => (a && a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+  const idle = mean((loadBy.idleMode || []).slice(-300)), drill = mean(loadBy.drilling), pull = mean(loadBy.pulling), flowCheck = mean(loadBy.flowCheck);
+  report.check('FX-7', 'generator load is low in Idle and in a flow check (pumps off, string still), high drilling, and raised pulling a stand with the pumps off',
+    idle < 0.2 && flowCheck < 0.2 && drill > 0.5 && pull > flowCheck + 0.25, `mean load last 10 s of Idle ${idle.toFixed(2)}, flow check ${flowCheck.toFixed(2)}, drilling ${drill.toFixed(2)}, pulling ${pull.toFixed(2)}`);
+  // the load rule by itself: pure, reads only the state
+  const s = { flow: 0, rpm: 0, connected: true, stringInElevator: false, slips: 1 };
+  const frozen = JSON.stringify(s);
+  const a = generatorLoad(s, 0, L), b = generatorLoad({ ...s, flow: L.drillingFlow }, 0, L), c = generatorLoad({ ...s, slips: 0 }, 1, L);
+  report.check('FX-8', 'load rule: pumps and hoisting each raise it, and it never writes to the state', b > a + 0.3 && c > a + 0.3 && JSON.stringify(s) === frozen, `idle ${a.toFixed(2)}, pumping ${b.toFixed(2)}, hoisting ${c.toFixed(2)}`);
+  // stacks come from the layout, not typed in
+  const ok = on.fx.parts[0].stacks.length === L.generatorZs.length && on.fx.parts[0].stacks.every((p, i) => Math.abs(p.z - (L.generatorZs[i] + 0.6)) < 1e-9 && Math.abs(p.x - (L.generatorX - 4.5)) < 1e-9);
+  report.check('FX-9', 'one exhaust plume per generator, at the stack read from the layout', ok, on.fx.parts[0].stacks.map((p) => `(${p.x}, ${p.z})`).join(' '));
+}
+
+process.exit(report.print() ? 1 : 0);

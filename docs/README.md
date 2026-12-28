@@ -1,12 +1,13 @@
 # Docs home
 
-> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 | Page | What it covers |
 |---|---|
 | [Project README](../README.md) | Running it, architecture, procedures, controls, telemetry, limitations |
 | [AGENTS.md](../AGENTS.md) | Rules and commands for coding agents |
 | [Calendar easter eggs](easter-eggs.md) | The days built so far, how to preview, check and add one |
+| [Rig effects](effects.md) | Exhaust, dust, mud and vapour: what drives each one, and their checks |
 | [Issue tracker](agents/issue-tracker.md) | Reading and writing issues in Gitea |
 | [Triage labels](agents/triage-labels.md) | What each issue label means |
 | [Domain docs](agents/domain.md) | Where terms and decisions are recorded |
