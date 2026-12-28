@@ -1,0 +1,511 @@
+import * as THREE from 'three';
+import { LAYOUT as L } from '../layout.js';
+import { FINISH_TEXTURES, FINISH_QUALITY } from './textures.js';
+
+/*
+ * Site finishes (stage 5, spec 0002): photo textures, dust, worn paint, rust, mud, oil and grease,
+ * added to the standard material by one shader patch.
+ *
+ * Every finished material shares FINISH_HOOK, so every finished material compiles to the same
+ * program family and nothing recompiles at run time. What a surface gets is set by four numbers:
+ *
+ *   wear  0..1  chipped paint and bright worn edges
+ *   rust  0..1  rust spots and streaks running down vertical faces
+ *   dirt  0..1  red dust on the lowest metre and on top faces, and grime
+ *   kind        see KIND below
+ *
+ * A material carries them in material.userData.finish (a uniform). Parts that src/merge.js bakes
+ * into one painted mesh carry them per vertex (attribute `finish`), so the merge still makes one
+ * mesh per owner and the draw calls do not change.
+ *
+ * Mud, oil and grease follow where they are on a working rig, from fixed places in LAYOUT: wet
+ * mud on the drill floor round the rotary and down the substructure, splashed shakers and mud
+ * tanks, oil under the pumps, generators and drawworks, grease on the top drive rails, sheaves
+ * and wire rope, and thread dope on tool joints. Wet surfaces are smooth and shine; dust is matt.
+ *
+ * Patterns use the part's own scaled coordinates, so they stay put on moving parts. Height and
+ * zones use world position. The pad, mats and deck plate take their colour from the photo sets.
+ */
+
+export const KIND = { paint: 0, bare: 1, rubber: 2, rope: 3, mineral: 4, mudFluid: 5, pad: 6, mats: 7, plate: 8, joint: 9, earth: 10, none: 15 };
+
+/** No finish: the part looks as it did before stage 5 (wildlife, calendar props, anything unlisted). */
+export const NO_FINISH = [0, 0, 0, KIND.none];
+
+/** A finish: [wear, rust, dirt, kind]. */
+export const finish = (wear, rust, dirt, kind = KIND.paint) => [wear, rust, dirt, kind];
+export const DEFAULT_FINISH = finish(0.4, 0.35, 0.75, KIND.paint);
+
+/** Encode a finish for the uniform and the per-vertex attribute alike (kind / 16). */
+export function encodeFinish(f, out = new THREE.Vector4()) {
+  return out.set(f[0], f[1], f[2], f[3] / 16);
+}
+
+const n = (v) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+
+/** How far the pad mesh in src/environment.js runs past the pad edge, m (terrain is flat to 6 m). */
+export const PAD_BLEND = 6;
+
+const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth, th = L.mudTankHeight;
+const tankZ0 = Math.min(...L.mudTankZs) - tw / 2, tankZ1 = Math.max(...L.mudTankZs) + tw / 2;
+const pumpX0 = Math.min(...L.mudPumpXs) - 1.9, pumpX1 = Math.max(...L.mudPumpXs) + 1.9;
+const genZ0 = Math.min(...L.generatorZs) - 1.7, genZ1 = Math.max(...L.generatorZs) + 1.7;
+const [dwX, dwY, dwZ] = L.drawworksPos;
+
+const GLSL_COMMON = /* glsl */ `
+uniform sampler2D finGravelA;
+uniform sampler2D finGravelN;
+uniform sampler2D finEarthA;
+uniform sampler2D finTimberA;
+uniform sampler2D finTimberN;
+uniform sampler2D finPlateA;
+uniform sampler2D finPlateN;
+uniform sampler2D finWear;
+uniform sampler2D finPadMask;
+uniform vec4 finPadMaskRect;
+varying vec3 vFinPos;
+varying vec3 vFinN;
+varying vec3 vFinLocal;
+varying vec3 vFinLocalN;
+varying vec2 vFinUv;
+varying vec4 vFinP;
+
+const vec3 FIN_DUST = vec3(0.36, 0.19, 0.11);
+const vec3 FIN_MUD_WET = vec3(0.034, 0.023, 0.015);
+const vec3 FIN_MUD_DRY = vec3(0.16, 0.085, 0.045);
+const vec3 FIN_OIL = vec3(0.018, 0.015, 0.012);
+const vec3 FIN_GREASE = vec3(0.028, 0.022, 0.015);
+const vec3 FIN_STEEL = vec3(0.075, 0.068, 0.06);
+const vec3 FIN_RUST = vec3(0.20, 0.065, 0.022);
+const vec3 FIN_GRAVEL_TINT = vec3(${n(0.36 / 0.1325)}, ${n(0.19 / 0.05)}, ${n(0.105 / 0.0281)});
+const vec3 FIN_EARTH_TINT = vec3(${n(0.45 / 0.2189)}, ${n(0.105 / 0.1009)}, ${n(0.036 / 0.0608)});
+const vec3 FIN_TIMBER_TINT = vec3(${n(0.15 / 0.2319)}, ${n(0.135 / 0.1639)}, ${n(0.115 / 0.1005)});
+const vec3 FIN_PLATE_TINT = vec3(${n(0.115 / 0.1644)}, ${n(0.112 / 0.1313)}, ${n(0.108 / 0.0972)});
+
+float finHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float finNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(finHash(i), finHash(i + vec3(1, 0, 0)), f.x), mix(finHash(i + vec3(0, 1, 0)), finHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(finHash(i + vec3(0, 0, 1)), finHash(i + vec3(1, 0, 1)), f.x), mix(finHash(i + vec3(0, 1, 1)), finHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float finNoise2(vec2 p) { return finNoise(vec3(p, 0.5)); }
+/* the red earth: photo set sampled twice to hide the repeat, with the colour patches of
+   patchNoise() in src/site/terrain.js, so the pad's outer edge and the ground match exactly */
+vec3 finGround(vec2 w);
+vec3 finEarth(vec2 w, vec2 dx, vec2 dy) {
+  vec2 w2 = mat2(0.6, 0.8, -0.8, 0.6) * w + vec2(41.0, 17.0);
+  float pick = smoothstep(0.35, 0.65, finNoise2(w * 0.07 + 9.0));
+  vec3 e = mix(textureGrad(finEarthA, w / 3.0, dx / 3.0, dy / 3.0).rgb, textureGrad(finEarthA, w2 / 4.3, dx / 4.3, dy / 4.3).rgb, pick);
+  float detail = dot(e, vec3(0.2126, 0.7152, 0.0722)) / ${n(0.2126 * 0.2189 + 0.7152 * 0.1009 + 0.0722 * 0.0608)};
+  return finGround(w) * mix(1.0, detail, 0.75) * (0.92 + 0.16 * finNoise2(w * 0.045 + 7.0));
+}
+/* the ground beyond the pad as src/environment.js draws it today (canvas noise #b45a34 under the
+   same colour patches), so the outer edge of the pad mesh meets it without a line */
+vec3 finGround(vec2 w) {
+  float a = sin(w.x * 0.013 + 1.7) * cos(w.y * 0.011 - 0.4);
+  float b = sin(w.x * 0.037 - w.y * 0.029 + 2.1) * 0.5;
+  float c = cos(w.x * 0.071 + w.y * 0.083) * 0.25;
+  float p = clamp(0.5 + (a + b + c) * 0.36, 0.0, 1.0);
+  return vec3(0.456, 0.102, 0.034) * mix(vec3(1.0, 0.97, 0.94), vec3(0.76, 0.68, 0.62), p);
+}
+float finBoxSd(vec2 p, vec2 lo, vec2 hi) {
+  vec2 c = (lo + hi) * 0.5, e = (hi - lo) * 0.5;
+  vec2 d = abs(p - c) - e;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+/* tangent-space normal (x right along u, y along v) on a surface whose u, v run along world tu, tv */
+vec3 finNormal(vec4 nr, vec3 nrm, vec3 tu, vec3 tv, float k) {
+  vec2 xy = (nr.xy * 2.0 - 1.0) * k;
+  return normalize(nrm + tu * xy.x + tv * xy.y);
+}
+
+struct FinOut { vec3 color; float alpha; float rough; float roughW; float metal; float metalW; vec3 n; float nW; float ao; };
+
+FinOut finishSurface(vec3 base) {
+  FinOut o;
+  o.color = base; o.alpha = 1.0; o.rough = 1.0; o.roughW = 0.0; o.metal = 0.0; o.metalW = 0.0; o.n = vec3(0.0, 1.0, 0.0); o.nW = 0.0; o.ao = 1.0;
+  vec3 P = vFinPos;
+  vec3 N = normalize(vFinN);
+  #ifdef DOUBLE_SIDED
+    N *= gl_FrontFacing ? 1.0 : -1.0;
+  #endif
+  o.n = N;
+  float kind = floor(vFinP.w * 16.0 + 0.5);
+  float wearK = vFinP.x, rustK = vFinP.y, dirtK = vFinP.z;
+  // every derivative is taken here, outside branches, where it is defined for the whole quad
+  vec3 dpx = dFdx(P), dpy = dFdy(P);
+  vec2 dPx = dpx.xz, dPy = dpy.xz;
+  vec2 uvF = vFinUv;
+  vec2 dux = dFdx(uvF), duy = dFdy(uvF);
+  float curv = length(fwidth(N)) / max(length(fwidth(P)), 1e-5);
+  vec3 Q = vFinLocal;
+  vec3 NL = normalize(vFinLocalN);
+  vec3 an = abs(NL);
+  vec2 tuv = an.y > max(an.x, an.z) ? Q.xz : (an.x > an.z ? Q.zy : Q.xy);
+  vec2 tdx = dFdx(tuv), tdy = dFdy(tuv);
+  vec2 suv = vec2(an.x > an.z ? Q.z : Q.x, Q.y * 0.16);
+  vec2 sdx = dFdx(suv), sdy = dFdy(suv);
+  vec2 muv = (P.xz - finPadMaskRect.xy) / finPadMaskRect.zw;
+  vec2 mdx = dPx / finPadMaskRect.zw, mdy = dPy / finPadMaskRect.zw;
+  if (kind > 14.5) return o;
+
+  /* ---------------- the pad: gravel, worn tracks, stains, a ragged blend into red earth ---------------- */
+  if (kind > 9.5 && kind < 10.5) {
+    o.color = finEarth(P.xz, dPx, dPy);
+    o.rough = 1.0; o.roughW = 1.0; o.metal = 0.0; o.metalW = 1.0;
+    return o;
+  }
+  if (kind > 5.5 && kind < 6.5) {
+    vec2 w = P.xz;
+    float mac = finNoise2(w * 0.045) * 0.6 + finNoise2(w * 0.17) * 0.4;
+    // two samples at different scale and angle, blended by noise, so the tile repeat does not show
+    vec2 w2 = mat2(0.8, -0.6, 0.6, 0.8) * w + vec2(13.7, 5.3);
+    #ifdef FINISH_LITE
+    float pick = 0.0;
+    #else
+    float pick = smoothstep(0.45, 0.55, finNoise2(w * 0.11 + 3.1));
+    #endif
+    vec2 ga = w / 2.0, gb = w2 / 2.9;
+    vec3 gcol = mix(textureGrad(finGravelA, ga, dPx / 2.0, dPy / 2.0).rgb, textureGrad(finGravelA, gb, dPx / 2.9, dPy / 2.9).rgb, pick);
+    vec4 gnr = mix(textureGrad(finGravelN, ga, dPx / 2.0, dPy / 2.0), textureGrad(finGravelN, gb, dPx / 2.9, dPy / 2.9), pick);
+    gcol = pow(gcol / ${n(0.075)}, vec3(1.25)) * ${n(0.075)} * vec3(${n(Math.pow(0.1325 / 0.075, -0.25))}, ${n(Math.pow(0.05 / 0.075, -0.25))}, ${n(Math.pow(0.0281 / 0.075, -0.25))});
+    gcol *= FIN_GRAVEL_TINT * (0.82 + 0.36 * mac);
+    vec3 ecol = finEarth(w, dPx, dPy);
+    // distance outside the pad rectangle, made ragged
+    float sd = finBoxSd(w, vec2(${n(-L.siteX / 2)}, ${n(-L.siteZ / 2)}), vec2(${n(L.siteX / 2)}, ${n(L.siteZ / 2)}));
+    // the edge wanders by up to 4 m over 10 to 20 m, so no straight run is longer than about 10 m
+    float rag = (finNoise2(w * 0.07) - 0.5) * 6.0 + (finNoise2(w * 0.23 + 1.3) - 0.5) * 2.4 + (finNoise2(w * 0.9 + 5.0) - 0.5) * 0.8;
+    float toEarth = smoothstep(-1.5, 1.5, sd - 1.0 + rag);
+    // red dust blown onto the pad in drifts and near its edge
+    float drift = smoothstep(0.55, 0.85, finNoise2(w * 0.06 + 11.0)) * 0.35 + smoothstep(-8.0, 0.0, sd + rag) * 0.45;
+    vec3 col = mix(gcol, ecol * 1.08, drift);
+    col = mix(col, ecol, toEarth);
+    // last metre of the mesh: the ground's own colour, so there is no line where the mesh ends
+    float meshEdge = max(abs(w.x) - ${n(L.siteX / 2)}, abs(w.y) - ${n(L.siteZ / 2)});
+    float toGround = smoothstep(${n(PAD_BLEND - 2.0)}, ${n(PAD_BLEND - 0.2)}, meshEdge);
+    col = mix(col, finGround(w), toGround);
+    float rough = mix(mix(0.82, 0.98, gnr.z), 0.97, toEarth);
+    // working wear from the mask: tyre tracks, wet mud, oil, contact shade
+    vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
+    float fine = finNoise2(w * 1.3) * 0.5 + finNoise2(w * 4.1) * 0.5;
+    float trk = mk.r * (0.75 + 0.5 * finNoise2(w * vec2(0.6, 2.4)));
+    col = mix(col, col * vec3(0.66, 0.62, 0.6) + vec3(0.012, 0.006, 0.003), clamp(trk, 0.0, 1.0));
+    rough = mix(rough, 0.86, trk);
+    float wet = smoothstep(0.25, 0.75, mk.g * (0.65 + 0.7 * fine));
+    col = mix(col, FIN_MUD_WET * (0.85 + 0.3 * fine), wet * 0.92);
+    rough = mix(rough, 0.16 + 0.12 * fine, wet);
+    float oil = smoothstep(0.15, 0.6, mk.b * (0.7 + 0.6 * finNoise2(w * 0.9 + 4.0)));
+    col = mix(col, FIN_OIL * 1.6 + col * 0.12, oil * 0.92);
+    rough = mix(rough, 0.3, oil);
+    col *= 1.0 - mk.a * 0.7;
+    o.ao = (1.0 - mk.a * 0.75) * mix(gnr.a * 0.6 + 0.4, 1.0, max(wet, toEarth));
+    col *= mix(mix(0.85, 1.0, gnr.a), 1.0, max(wet, toEarth));
+    o.color = col;
+    o.rough = rough; o.roughW = 1.0; o.metal = 0.0; o.metalW = 1.0;
+    float nk = (1.0 - wet * 0.85) * (1.0 - toEarth * 0.5);
+    o.n = finNormal(gnr, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 0.9 * nk); o.nW = 1.0;
+    return o;
+  }
+
+  /* ---------------- everything else ---------------- */
+  vec4 wr = textureGrad(finWear, tuv, tdx, tdy);
+  float grime = wr.r, rustM = wr.g, chips = wr.b, rustL = wr.a;
+  float chipsL = textureGrad(finWear, tuv * 0.31 + 0.61, tdx * 0.31, tdy * 0.31).b;
+  vec3 col = base;
+  float rough = 0.5, roughW = 0.0, metal = 0.0, metalW = 0.0;
+
+  // height above the ground the part stands on (the drill floor inside its footprint)
+  bool onFloor = abs(P.x) < ${n(L.floorX / 2 + 0.3)} && abs(P.z) < ${n(L.floorZ / 2 + 0.3)} && P.y > ${n(L.floorY - 0.12)};
+  float h = P.y - (onFloor ? ${n(L.floorY)} : 0.0);
+
+  /* surfaces with their own photo set: rig mats (timber), deck plate */
+  if (kind > 6.5 && kind < 7.5) {
+    vec3 an2 = abs(N);
+    bool isTop = an2.y > 0.5;
+    vec2 puv = isTop ? P.zx : (an2.x > an2.z ? P.zy : P.xy);
+    vec2 pdx = (isTop ? dpx.zx : (an2.x > an2.z ? dpx.zy : dpx.xy)) / 2.25;
+    vec2 pdy = (isTop ? dpy.zx : (an2.x > an2.z ? dpy.zy : dpy.xy)) / 2.25;
+    vec4 tc = textureGrad(finTimberA, puv / 2.25, pdx, pdy);
+    vec4 tn = textureGrad(finTimberN, puv / 2.25, pdx, pdy);
+    float cell = finHash(floor(vec3(P.x / 2.45 + 0.5, 0.0, P.z / 8.1 + 0.5)) + 3.0);
+    col = tc.rgb * FIN_TIMBER_TINT * (0.8 + 0.4 * cell) * mix(0.8, 1.0, tn.a);
+    float smear = smoothstep(0.45, 0.8, finNoise(P * 0.55) * 0.7 + finNoise(P * 2.1) * 0.3);
+    col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), smear * 0.55);
+    vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
+    col = mix(col, FIN_MUD_WET, smoothstep(0.3, 0.8, mk.g) * 0.8);
+    col *= 1.0 - mk.a * 0.45;
+    rough = mix(0.8, 0.95, tn.z); roughW = 1.0; metal = 0.0; metalW = 1.0;
+    if (an2.y > 0.5) { o.n = finNormal(tn, N, vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), 0.8); o.nW = 1.0; }
+    dirtK = 0.5;
+  } else if (kind > 7.5 && kind < 8.5) {
+    // the scan has about 50 lugs across; at 2 m a tile each lug is 4 cm, as on real tread plate
+    vec2 puv = P.xz / 2.0;
+    vec4 pc = textureGrad(finPlateA, puv, dPx / 2.0, dPy / 2.0);
+    vec4 pn = textureGrad(finPlateN, puv, dPx / 2.0, dPy / 2.0);
+    col = pc.rgb * FIN_PLATE_TINT * mix(0.75, 1.0, pn.a) * (0.85 + 0.3 * grime);
+    rough = mix(0.35, 0.8, pn.z); roughW = 1.0; metal = 0.55; metalW = 1.0;
+    if (N.y > 0.5) { o.n = finNormal(pn, N, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 1.0); o.nW = 1.0; }
+  }
+
+  // grime mottling breaks up every flat colour, at two scales so it reads as stains, not speckle
+  float grimeL = textureGrad(finWear, tuv * 0.23 + 0.37, tdx * 0.23, tdy * 0.23).r;
+  col *= 1.0 + ((grime - 0.5) * 0.25 + (grimeL - 0.5) * 0.6) * dirtK;
+
+  /* worn paint: chips and bright rubbed edges, from the distance to the face's edge (its uv) */
+  vec3 fn = cross(dpx, dpy);
+  float fl = length(fn);
+  float ed = 1e3;
+  vec3 outward = vec3(0.0);
+  float px = max(length(dpx), length(dpy));
+  #ifdef FINISH_LITE
+  if (false) {
+  #else
+  if ((kind < 1.5 || kind > 8.5) && fl > 1e-12) {
+  #endif
+    fn /= fl;
+    vec2 uv = uvF;
+    float D = dot(dpx, cross(dpy, fn));
+    if (abs(D) > 1e-14) {
+      vec3 gu = (dux.x * cross(dpy, fn) + duy.x * cross(fn, dpx)) / D;
+      vec3 gv = (dux.y * cross(dpy, fn) + duy.y * cross(fn, dpx)) / D;
+      float lu = length(gu), lv = length(gv);
+      // only flat faces with 0..1 uv have edges here: round parts wrap their uv, and shapes
+      // such as extruded decks carry uv in metres
+      // (a cylinder's v still ends at its rims, which are real edges)
+      bool unit = all(greaterThanEqual(uv, vec2(-0.001))) && all(lessThanEqual(uv, vec2(1.001)));
+      float du = (unit && curv < 0.35 && lu > 1e-4) ? min(uv.x, 1.0 - uv.x) / lu : 1e3;
+      float dv = (unit && lv > 1e-4) ? min(uv.y, 1.0 - uv.y) / lv : 1e3;
+      if (du < dv) { ed = du; outward = (uv.x < 0.5 ? -1.0 : 1.0) * gu / lu; }
+      else if (dv < 1e3) { ed = dv; outward = (uv.y < 0.5 ? -1.0 : 1.0) * gv / lv; }
+    }
+  }
+  if (kind < 0.5) {
+    float w = 0.018 + 0.05 * chips;
+    float aa = clamp(w * 1.5 / max(px, 1e-4), 0.0, 1.0);
+    float edgeT = 1.0 - smoothstep(0.0, w, ed);
+    float chip = smoothstep(0.62, 0.78, chips * 0.55 + edgeT * 0.75 + finNoise(Q * 9.0) * 0.2) * wearK * aa;
+    // a few chips away from edges too, where the paint was knocked
+    chip = max(chip, smoothstep(0.7, 0.82, chipsL) * smoothstep(0.55, 0.75, finNoise(Q * 0.9)) * wearK * 0.8);
+    vec3 under = mix(FIN_STEEL, FIN_RUST * (0.6 + 0.8 * rustL), clamp(rustK * 1.2 + rustM, 0.0, 1.0));
+    col = mix(col, under, chip);
+    rough = mix(rough, 0.55, chip); roughW = max(roughW, chip); metal = mix(metal, 0.35, chip); metalW = max(metalW, chip);
+    // rubbed edges show lighter paint before they chip
+    col = mix(col, min(col * 1.35 + 0.03, vec3(1.0)), edgeT * aa * (1.0 - chip) * wearK * 0.8);
+    // sun-faded paint, strongest on faces turned to the sky
+    float fade = wearK * (0.12 + 0.18 * max(N.y, 0.0));
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * 1.18 + 0.02, fade);
+    // rust spots and streaks running down from them on vertical faces
+    float vert = 1.0 - smoothstep(0.35, 0.7, abs(N.y));
+    float streak = textureGrad(finWear, suv, sdx, sdy).g;
+    float rustA = clamp(rustM * 1.4 + streak * 1.6 * vert, 0.0, 1.0) * rustK * smoothstep(0.25, 0.6, finNoise(Q * 0.45));
+    col = mix(col, FIN_RUST * (0.55 + 0.9 * rustL), rustA * 0.75);
+    rough = mix(rough, 0.85, rustA); roughW = max(roughW, rustA);
+  }
+  // bevel: bend the normal over the last few centimetres of a box edge so edges catch the light
+  if (ed < 0.06 && (kind < 1.5)) {
+    float bw = 0.03;
+    float bend = (1.0 - smoothstep(0.0, bw, ed)) * clamp(bw * 2.5 / max(px, 1e-4), 0.0, 1.0);
+    o.n = normalize(N + outward * bend * 1.1); o.nW = 1.0;
+  }
+
+  /* kinds */
+  if (kind > 2.5 && kind < 3.5) {               // wire rope: greased
+    col = FIN_GREASE * (0.8 + 0.5 * grime); rough = 0.3; roughW = 1.0; metal = 0.4; metalW = 1.0; dirtK *= 0.25;
+  } else if (kind > 4.5 && kind < 5.5) {        // open mud surface in tanks and the sump
+    float rip = finNoise(Q * 3.0) * 0.6 + finNoise(Q * 11.0) * 0.4;
+    col = FIN_MUD_WET * (0.85 + 0.5 * rip) + vec3(0.02, 0.012, 0.006) * smoothstep(0.6, 0.9, grime);
+    rough = 0.07 + 0.1 * rip; roughW = 1.0; metal = 0.0; metalW = 1.0; dirtK = 0.0;
+  } else if (kind > 8.5) {                      // tool joints: thread dope at the ends
+    float dope = (1.0 - smoothstep(0.03, 0.12, ed)) * smoothstep(0.3, 0.6, finNoise(Q * 14.0) * 0.5 + 0.5);
+    col = mix(col, vec3(0.10, 0.085, 0.06), dope * 0.85);
+    rough = mix(rough, 0.32, dope); roughW = max(roughW, dope);
+  }
+
+  /* red dust on the lowest metre and on top faces; matt */
+  float low = 1.0 - smoothstep(0.0, 1.25, h);
+  low *= low * (onFloor ? 0.35 : 1.0);
+  float top = smoothstep(0.55, 0.95, N.y);
+  float dn = finNoise(Q * 1.9) * 0.6 + finNoise(Q * 6.3) * 0.4;
+  float dust = clamp(low * 0.9 + top * 0.32 + 0.04, 0.0, 1.0);
+  dust = smoothstep(0.15, 0.85, dust * (0.35 + dn * 1.15)) * dirtK;
+  if (kind > 7.5 && kind < 8.5) dust *= 0.3;      // deck plate: boots keep the walkways clear
+  if (kind > 6.5 && kind < 7.5) dust *= 0.35;     // mats: their own dried mud is enough
+  if (kind > 1.5 && kind < 2.5) dust *= 0.8;
+
+  /* mud: wet round the rotary, down the substructure, on shakers and mud tanks */
+  float rr = length(P.xz);
+  float mud = 0.0;
+  if (P.y > ${n(L.floorY - 0.15)} && P.y < ${n(L.floorY + 1.6)}) {
+    mud = (1.0 - smoothstep(2.0, 3.8, rr + (finNoise(P * 1.4) - 0.5) * 1.8)) * (1.0 - smoothstep(0.2, 1.6, P.y - ${n(L.floorY)}));
+    // splashes and boot prints carried out from the rotary
+    mud = max(mud, smoothstep(0.62, 0.8, finNoise(P * 2.2) * 0.7 + finNoise(P * 7.0) * 0.3) * (1.0 - smoothstep(3.0, 6.0, rr)) * 0.8 * step(P.y, ${n(L.floorY + 0.3)}));
+  } else if (P.y < ${n(L.floorY - 0.15)}) {
+    float run = smoothstep(0.5, 0.72, finNoise(vec3(P.x * 3.2, P.y * 0.3, P.z * 3.2)) * 0.8 + finNoise(P * 5.0) * 0.2);
+    mud = run * (1.0 - smoothstep(2.2, 3.6, rr)) * 0.95;
+    mud = max(mud, (1.0 - smoothstep(0.0, 0.5, h)) * (1.0 - smoothstep(2.5, 4.2, rr)));
+  }
+  vec2 tz = vec2(${n(tankX - tl / 2 - 0.6)}, ${n(tankX + tl / 2 + 0.6)});
+  float inShaker = step(tz.x, P.x) * step(P.x, tz.y) * step(${n(L.shakerTankZ - tw / 2 - 0.8)}, P.z) * step(P.z, ${n(L.shakerTankZ + tw / 2 + 0.8)});
+  float inTanks = step(tz.x, P.x) * step(P.x, tz.y) * step(${n(tankZ0 - 0.6)}, P.z) * step(P.z, ${n(tankZ1 + 0.6)});
+  if (inShaker + inTanks > 0.5) {
+    float splat = smoothstep(0.5, 0.75, finNoise(P * 2.6) * 0.65 + finNoise(P * 9.0) * 0.35);
+    float upper = smoothstep(${n(th - 1.6)}, ${n(th + 0.2)}, P.y);
+    float topM = smoothstep(0.5, 0.9, N.y) * step(${n(th - 0.3)}, P.y);
+    float streaks = (1.0 - smoothstep(0.35, 0.7, abs(N.y))) * smoothstep(0.55, 0.8, finNoise(vec3(P.x * 2.5 + P.z * 2.5, P.y * 0.25, 0.0)));
+    float s = inShaker > 0.5 ? max(splat * 0.95 * smoothstep(${n(th - 2.2)}, ${n(th)}, P.y), streaks * 0.8) : max(max(topM * splat, streaks * upper * 0.7), splat * upper * 0.35);
+    mud = max(mud, s);
+  }
+  mud = clamp(mud, 0.0, 1.0);
+
+  /* oil under the pumps, generators and drawworks */
+  float oil = 0.0;
+  float sdP = finBoxSd(P.xz, vec2(${n(pumpX0)}, ${n(L.mudPumpZ - 4.2)}), vec2(${n(pumpX1)}, ${n(L.mudPumpZ + 4.2)}));
+  float sdG = finBoxSd(P.xz, vec2(${n(L.generatorX - 6.3)}, ${n(genZ0)}), vec2(${n(L.generatorX + 6.3)}, ${n(genZ1)}));
+  float sdD = finBoxSd(P.xz - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-2.2, -2.0), vec2(2.2, 2.0));
+  float onPadLow = 1.0 - smoothstep(0.1, 0.9, h);
+  oil = max((1.0 - smoothstep(0.0, 1.2, sdP)) * onPadLow, (1.0 - smoothstep(0.0, 1.0, sdG)) * onPadLow);
+  if (onFloor) oil = max(oil, (1.0 - smoothstep(0.0, 1.4, sdD)) * (1.0 - smoothstep(0.0, 0.7, h)));
+  oil *= smoothstep(0.3, 0.6, finNoise(P * 1.2) * 0.7 + finNoise(P * 4.0) * 0.3);
+
+  /* grease: top drive guide rails, crown and block sheaves */
+  float grease = 0.0;
+  vec2 rl = vec2(abs(P.x) - ${n(L.guideRailX)}, P.z - (${n(L.guideRailZ)}));
+  if (P.y > ${n(L.floorY + 0.8)} && P.y < ${n(L.crownUndersideY)}) grease = (1.0 - smoothstep(0.1, 0.2, length(rl))) * 0.9;
+  if (kind > 0.5 && kind < 1.5 && abs(P.x) < 1.6 && abs(P.z) < 1.6 && P.y > ${n(L.crownUndersideY - 1.5)}) grease = max(grease, 0.8 * smoothstep(0.3, 0.6, finNoise(Q * 6.0)));
+  grease *= 0.7 + 0.3 * finNoise(Q * 8.0);
+
+  // apply: dust first, then the wet and oily layers over it
+  float dry = 1.0 - max(max(mud, oil), grease);
+  dust *= dry;
+  col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.8);
+  rough = mix(rough, 0.95, dust); roughW = max(roughW, dust); metal = mix(metal, 0.0, dust); metalW = max(metalW, dust);
+  col = mix(col, FIN_MUD_WET * (0.8 + 0.4 * dn), mud * 0.93);
+  rough = mix(rough, 0.05 + 0.1 * dn, mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
+  col = mix(col, FIN_OIL + col * 0.15, oil * 0.82);
+  rough = mix(rough, 0.32, oil); roughW = max(roughW, oil);
+  col = mix(col, FIN_GREASE, grease);
+  rough = mix(rough, 0.25, grease); roughW = max(roughW, grease);
+
+  // ground occlusion: the sky is hidden from the lowest part of anything standing on the pad
+  o.ao = mix(0.55, 1.0, smoothstep(0.0, 0.9, h));
+  o.color = col; o.rough = rough; o.roughW = roughW; o.metal = metal; o.metalW = metalW;
+  return o;
+}
+`;
+
+const VERT_PARS = /* glsl */ `
+varying vec3 vFinPos;
+varying vec3 vFinN;
+varying vec3 vFinLocal;
+varying vec3 vFinLocalN;
+varying vec2 vFinUv;
+varying vec4 vFinP;
+#ifdef FINISH_VERTEX
+  attribute vec4 finish;
+#else
+  uniform vec4 finishParams;
+#endif
+`;
+
+const VERT_MAIN = /* glsl */ `
+  {
+    mat4 finM = modelMatrix;
+    #ifdef USE_INSTANCING
+      finM = modelMatrix * instanceMatrix;
+    #endif
+    #ifdef USE_BATCHING
+      finM = finM * batchingMatrix;
+    #endif
+    vFinPos = (finM * vec4(transformed, 1.0)).xyz;
+    vec3 finS = vec3(length(finM[0].xyz), length(finM[1].xyz), length(finM[2].xyz));
+    vFinLocal = transformed * finS;
+    vFinLocalN = objectNormal / max(finS, vec3(1e-6));
+    vFinUv = uv;
+    vFinN = inverseTransformDirection(transformedNormal, viewMatrix);
+    #ifdef FINISH_VERTEX
+      vFinP = finish;
+    #else
+      vFinP = finishParams;
+    #endif
+  }
+`;
+
+let padMaskUniforms = null;
+/** The pad mask (src/finish/padMask.js) and its world rectangle [x0, z0, width, depth]. */
+export const PAD_MASK = {
+  map: { value: (() => {
+    const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat);
+    t.needsUpdate = true;
+    return t;
+  })() },
+  rect: { value: new THREE.Vector4(-1, -1, 2, 2) },
+};
+padMaskUniforms = PAD_MASK;
+
+function patch(shader, perVertex) {
+  Object.assign(shader.uniforms, {
+    finGravelA: FINISH_TEXTURES.gravelAlbedo, finGravelN: FINISH_TEXTURES.gravelNr,
+    finEarthA: FINISH_TEXTURES.earthAlbedo,
+    finTimberA: FINISH_TEXTURES.timberAlbedo, finTimberN: FINISH_TEXTURES.timberNr,
+    finPlateA: FINISH_TEXTURES.plateAlbedo, finPlateN: FINISH_TEXTURES.plateNr,
+    finWear: FINISH_TEXTURES.wear,
+    finPadMask: padMaskUniforms.map, finPadMaskRect: padMaskUniforms.rect,
+  });
+  if (perVertex) shader.defines = { ...(shader.defines || {}), FINISH_VERTEX: '' };
+  if (FINISH_QUALITY.lite) shader.defines = { ...(shader.defines || {}), FINISH_LITE: '' };
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
+    .replace('#include <project_vertex>', `#include <project_vertex>\n${VERT_MAIN}`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${GLSL_COMMON}`)
+    .replace('#include <color_fragment>', '#include <color_fragment>\n\tFinOut fin = finishSurface(diffuseColor.rgb);\n\tdiffuseColor.rgb = fin.color;\n\tdiffuseColor.a *= fin.alpha;')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\troughnessFactor = mix(roughnessFactor, fin.rough, fin.roughW);\n\tmetalnessFactor = mix(metalnessFactor, fin.metal, fin.metalW);')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n\tif (fin.nW > 0.0) normal = normalize((viewMatrix * vec4(fin.n, 0.0)).xyz);')
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.indirectDiffuse *= fin.ao;\n\treflectedLight.indirectSpecular *= mix(1.0, fin.ao, 0.7);');
+}
+
+/**
+ * Phones get a lighter shader (FINISH_LITE): one gravel and earth sample instead of two, and no
+ * worn-edge or bevel work. Set before the first frame (src/finish/textures.js does it).
+ */
+export { FINISH_QUALITY };
+
+/** The one onBeforeCompile shared by every material finished from a uniform. src/merge.js tests for it. */
+export function FINISH_HOOK(shader) {
+  shader.uniforms.finishParams = this.userData.finishUniform;
+  patch(shader, false);
+}
+
+/** onBeforeCompile for src/merge.js's shared painted material: finish per vertex. */
+export function patchMergedFinish(shader) {
+  patch(shader, true);
+}
+
+/** Give a material a finish. Safe to call again with a new finish (no recompile). */
+export function setFinish(material, f) {
+  if (!material.isMeshStandardMaterial) return material;
+  material.userData.finish = f;
+  // parts without uv read the middle of the face, away from its edges
+  material.defaultAttributeValues = { ...(material.defaultAttributeValues || {}), uv: [0.5, 0.5] };
+  if (!material.userData.finishUniform) material.userData.finishUniform = { value: new THREE.Vector4() };
+  encodeFinish(f, material.userData.finishUniform.value);
+  if (material.onBeforeCompile !== FINISH_HOOK) {
+    material.onBeforeCompile = FINISH_HOOK;
+    material.customProgramCacheKey = finishCacheKey;
+    material.needsUpdate = true;
+  }
+  return material;
+}
+function finishCacheKey() {
+  return FINISH_QUALITY.lite ? 'finish-u-lite' : 'finish-u';
+}
+
+/** True when the material carries the shared finish hook (and nothing else in onBeforeCompile). */
+export const hasFinishHook = (m) => m.onBeforeCompile === FINISH_HOOK;
+

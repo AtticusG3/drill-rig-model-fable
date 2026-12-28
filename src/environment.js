@@ -5,6 +5,7 @@ import { box, cyl, BeamBatch, v3 } from './geometry.js';
 import { mulberry32, terrainHeight, patchNoise, roadCenterX, nearRoad, insidePad, GATE_X, GATE_Z, ROAD_END_Z, WIND } from './site/terrain.js';
 import { makeSign } from './site/signs.js';
 import { mergeStatic } from './merge.js';
+import { PAD_BLEND } from './finish/shader.js';
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -457,8 +458,10 @@ export function buildEnvironment() {
   ground.position.y = -0.02;
   g.add(ground);
 
-  /* ---- Compacted gravel pad 110 x 90 with a graded windrow around it ---- */
-  const pad = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.siteX, LAYOUT.siteZ), MATERIALS.gravel);
+  /* ---- Compacted gravel pad 110 x 90 with a graded windrow around it ----
+   * The pad mesh runs PAD_BLEND (6 m, where the terrain is still flat) past the pad edge each side: its finish (src/finish/shader.js) blends the
+   * gravel into the red earth over a ragged band there, in the same colours as the ground. */
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.siteX + PAD_BLEND * 2, LAYOUT.siteZ + PAD_BLEND * 2), MATERIALS.gravel);
   pad.rotation.x = -Math.PI / 2;
   pad.position.y = 0.02;
   pad.receiveShadow = true;
@@ -520,18 +523,9 @@ export function buildEnvironment() {
 
   buildRoad(g);
 
-  /* ---- Oil-stained working areas ---- */
-  const stainGeom = new THREE.CircleGeometry(1, 20);
-  const stains = [
-    [-11, 6, 2.2], [-12.5, -1, 1.6], [6, -9, 1.9], [-15, -30, 2.6], [-21, -27, 1.8], [10, 24, 1.4], [-3, 15, 1.2],
-  ];
-  for (const [x, z, r] of stains) {
-    const s = new THREE.Mesh(stainGeom, MATERIALS.oilStain);
-    s.rotation.x = -Math.PI / 2;
-    s.position.set(x, 0.05, z);
-    s.scale.set(r, r * (0.7 + rnd() * 0.5), 1);
-    g.add(s);
-  }
+  /* ---- Oil-stained working areas: drawn by the pad finish (src/finish/padMask.js OIL_STAINS) ----
+   * The random draws the old stain discs made are kept, so everything placed after them stays put. */
+  for (let i = 0; i < 7; i++) rnd();
 
   /* ---- Drainage trench / containment along the rear pad edge and a sump ---- */
   const trench = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.siteX - 4, 1.2), new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 1 }));

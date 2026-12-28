@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+
+/*
+ * Photo-scanned texture sets for the site finishes (stage 5, spec 0002).
+ *
+ * Files are KTX2 (Basis Universal) in public/textures/<tier>/, built by
+ * scripts/textures/build_textures.py from CC0 sources listed in docs/textures.md. Phones load the
+ * half-size tier. Every set is bound to a shared uniform from the start, holding a 1x1 placeholder
+ * of the set's mean colour, so shaders compile once and nothing recompiles when the real textures
+ * arrive. The page waits for the textures before its first frame (see whenFinishTexturesReady).
+ *
+ * Sets: <name>-albedo (sRGB colour) and <name>-nr (linear: R,G normal X,Y; B roughness; A occlusion),
+ * and wear-pack (linear: R grime, G rust mask, B chip height, A rust luminance).
+ */
+
+/** Mean linear colour, roughness and occlusion of each albedo and nr set, measured from the built files. */
+export const SET_MEANS = {
+  gravel: { albedo: [0.1325, 0.05, 0.0281], nr: [0.5, 0.5, 0.737, 0.626] },
+  earth: { albedo: [0.2189, 0.1009, 0.0608], nr: [0.5, 0.5, 0.825, 0.85] },
+  timber: { albedo: [0.2319, 0.1639, 0.1005], nr: [0.5, 0.5, 0.67, 0.892] },
+  plate: { albedo: [0.1644, 0.1313, 0.0972], nr: [0.5, 0.5, 0.555, 0.923] },
+};
+const WEAR_MEAN = [0.5, 0.06, 0.5, 0.5];
+
+const toSrgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+
+function placeholder(rgba, srgb) {
+  const px = new Uint8Array(rgba.map((v, i) => Math.round(255 * (srgb && i < 3 ? toSrgb(v) : v))));
+  const t = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Finish shader quality: phones get the lighter variant (see src/finish/shader.js). */
+export const FINISH_QUALITY = { lite: false };
+
+/** Shared sampler uniforms, one object per texture, handed to every finished material. */
+export const FINISH_TEXTURES = {};
+for (const [name, m] of Object.entries(SET_MEANS)) {
+  FINISH_TEXTURES[`${name}Albedo`] = { value: placeholder([...m.albedo, 1], true) };
+  FINISH_TEXTURES[`${name}Nr`] = { value: placeholder(m.nr, false) };
+}
+FINISH_TEXTURES.wear = { value: placeholder(WEAR_MEAN, false) };
+
+const FILES = [
+  ...Object.keys(SET_MEANS).flatMap((n) => [[`${n}Albedo`, `${n}-albedo.ktx2`], [`${n}Nr`, `${n}-nr.ktx2`]]),
+  ['wear', 'wear-pack.ktx2'],
+];
+
+let ready = null;
+
+/**
+ * Start loading the texture tier for this device. Resolves once every file is bound (or failed:
+ * a failed file keeps its placeholder and is reported in the console). Call once, after the
+ * renderer exists.
+ */
+export function loadFinishTextures(renderer, { phone = false, base = (import.meta.env && import.meta.env.BASE_URL) || './' } = {}) {
+  if (ready) return ready;
+  const tier = phone ? 'phone' : 'desktop';
+  FINISH_QUALITY.lite = phone;
+  const anisotropy = Math.min(phone ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+  ready = import('./ktx2.js').then(({ makeKtx2Loader }) => {
+    const loader = makeKtx2Loader(renderer, phone ? 1 : 2);
+    const jobs = FILES.map(([key, file]) => loader.loadAsync(`${base}textures/${tier}/${file}`).then((tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = anisotropy;
+      tex.name = `finish:${tier}/${file}`;
+      const old = FINISH_TEXTURES[key].value;
+      FINISH_TEXTURES[key].value = tex;
+      old.dispose();
+    }).catch((e) => console.warn(`finish texture ${file} not loaded, using its flat placeholder:`, e && e.message ? e.message : e)));
+    return Promise.all(jobs).then(() => {
+      loader.dispose();
+      return { tier };
+    });
+  }).catch((e) => {
+    console.warn('finish textures not loaded, using flat placeholders:', e && e.message ? e.message : e);
+    return { tier: 'placeholder' };
+  });
+  return ready;
+}
+
+/** Resolves when the textures are bound, or after `ms`, whichever is first. */
+export function whenFinishTexturesReady(ms = 15000) {
+  if (!ready) return Promise.resolve({ tier: 'placeholder' });
+  return Promise.race([ready, new Promise((r) => setTimeout(() => r({ tier: 'timeout' }), ms))]);
+}
