@@ -33,6 +33,7 @@ npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
 npm run check:switches # seeded mode switches through the panel route: 30 pairs x 50 seeds, then three-mode sequences (about 2 min)
+npm run check:eggs   # headless calendar easter egg checks; add -- <id> for one day (see docs/easter-eggs.md)
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
 ```
@@ -53,6 +54,7 @@ The code is split into a **pure simulation** (no meshes, runs in Node) and a **v
 | Animator | `src/animations.js` | Owns state + sequencer, mode changes, manual control, pushes state into the scene each frame |
 | Rig views | `src/rig/*.js` | `mast`, `substructure`, `topDrive` (block, top drive, links, elevator, drilling line), `drillString`, `floorEquipment` (slips, iron roughneck, setback stands), `drawworks`, `pipeHandling` (racks, catwalk, transfer joint), `mudSystem`, `wellControl`, `auxiliary`, `thirdParty` (DD office, MWD/LWD unit, mud engineer lab, utes, windsock, signage) |
 | Site | `src/site/*.js` | `terrain` (ground height, road centreline, wind), `vehicles` (truck models, routes, traffic controller, dust, spray, wet ground), `wildlife` (cattle, horses, kites, tumbleweeds), `dayNight` (sun / moon, sky colours, rig lighting), `particles`, `signs` |
+| Calendar easter eggs | `src/site/seasonal/` | `holidays` (date rules), `catalogue`, `controller` (picks the day, stops and removes it), `kit` (shared helpers), `days/` (one module per day, holding its own sizes). Reads the rig state, never writes to it |
 | Live telemetry | `src/telemetry/*.js` | `validator` (units, plausibility, spike filter, cross-checks, link state), `liveDriver` (maps the validated feed onto the rig state and infers pipe handling), `client` (WebSocket with reconnect) |
 | Rendering | `src/scene.js`, `src/materials.js`, `src/environment.js`, `src/geometry.js` | Renderer, lights, procedural sky with drifting clouds (also baked into the image-based lighting), terrain, road, vegetation, stock bore, PBR materials and procedural textures, geometry helpers |
 | UI / labels / checks | `src/ui.js`, `src/labels.js`, `src/validation.js` | Control panel, CSS2D labels, 18 spatial + procedural checks |
@@ -213,7 +215,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | *Live Telemetry* → address + *Connect* | Connects to a WebSocket feed and switches to Live telemetry mode |
 | *Reset* | String made up off bottom, setback and rack restocked |
 | *Run validation* | Re-runs all checks; results in the browser console |
-| *Traffic, livestock and tumbleweeds* | Turns the ambient site life on or off |
+| *Traffic, livestock and tumbleweeds* | Turns the ambient site life on or off, including any calendar easter egg |
 | *Call water truck* / *Call fuel truck* | Sends that truck in now (one truck on site at a time) |
 
 **Panel line and readouts.** The top of the panel always shows what the rig is doing, for example
@@ -276,6 +278,10 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   Paddocks are fenced off in logic: animals never enter the pad or the road corridor.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
+- **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date
+  picks the day. Nothing shows in Live telemetry or with site life off, and nothing in them moves if
+  the visitor's device asks for reduced motion. See
+  [Calendar easter eggs](docs/easter-eggs.md) for the days and how to preview them.
 
 ## 8. Day and night
 
@@ -637,5 +643,5 @@ portrait) and fails if any pad or mast point in view falls outside the sun's sha
 - In Live near the floor, the links tilt to clear it and the elevator can be drawn up to 0.78 m away from the string it is holding. Raising the block from there can straighten the links in one frame. Starting the pumps with the string in the elevator can move the string top 1.15 m in one frame.
 - A fault that persists (for example a block-height sensor reading feet as metres) is accepted after three agreeing samples, then clamped if it leaves the model's travel.
 - Stand building assumes a deep, cased mousehole that takes a double; rigs with a single-joint mousehole build doubles only.
-- Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time.
+- Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time. On Driftmas the trucks do give way to the ute and trailer on the access road.
 - Livestock and tumbleweeds roam mostly outside the area that casts sun shadows (the pad and 60 m around it), so they use simple blob shadows.
