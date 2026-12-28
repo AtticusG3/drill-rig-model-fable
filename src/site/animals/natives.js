@@ -81,10 +81,10 @@ function rooGeometry(far) {
     { c: [0, 1.1, 0.19], rx: 0.09, ry: 0.085, cap: 0.3 },
   ], seg, { up: [0, 0, 1] }), B.chest, belly);
   S.add(loft([
-    { c: [0, 1.04, 0.18], rx: 0.09, ry: 0.09 },
-    { c: [0, 1.17, 0.21], rx: 0.07, ry: 0.075 },
-    { c: [0, 1.3, 0.24], rx: 0.06, ry: 0.065, cap: 0.3 },
-  ], seg, { up: [0, 0, 1] }), B.neck, belly);
+    { c: [0, 1.04, 0.18], rx: 0.105, ry: 0.105 },
+    { c: [0, 1.18, 0.21], rx: 0.085, ry: 0.09 },
+    { c: [0, 1.31, 0.24], rx: 0.07, ry: 0.075, cap: 0.3 },
+  ], seg, { up: [0, 0, 1] }), B.neck, (x, y, z) => paint(0, 0.6 * band(z, 0.24, 0.3) * (1 - band(Math.abs(x), 0.03, 0.08))));
   // head: deer-like, with a square muzzle
   S.add(loft([
     { c: [0, 1.34, 0.18], rx: 0.06, ry: 0.06, ryd: 0.06, cap: 0.6 },
@@ -102,7 +102,7 @@ function rooGeometry(far) {
   // long upright ears
   for (const [sx, bone] of [[1, B.earL], [-1, B.earR]]) {
     const o = [sx * K.ear[0], K.ear[1], K.ear[2]];
-    S.add(blade([[-0.03, 0], [-0.03, 0.06], [0, 0.13], [0.03, 0.06], [0.03, 0]], 0.014, (u, v, n) => [o[0] + sx * (u + v * 0.25), o[1] + v, o[2] + n + 0.02]), bone, (x, y) => paint(band(y, 1.47, 1.53)));
+    S.add(blade([[-0.04, 0], [-0.042, 0.06], [0, 0.13], [0.042, 0.06], [0.04, 0]], 0.014, (u, v, n) => [o[0] + sx * (u + v * 0.25), o[1] + v, o[2] + n + 0.02]), bone, (x, y) => paint(band(y, 1.47, 1.53)));
   }
   // short arms with dark paws
   for (const [sx, a, f] of [[1, B.armL, B.foreL], [-1, B.armR, B.foreR]]) {
@@ -125,8 +125,8 @@ function rooGeometry(far) {
     ], far ? 5 : 8), ft, () => paint(0.7));
   }
   // thick tapering tail, about as long as the body, resting on the ground behind
-  S.add(loft([{ c: K.tail[0], rx: 0.09, ry: 0.09 }, { c: [0, 0.42, -0.42], rx: 0.07, ry: 0.065 }, { c: K.tail[1], rx: 0.06, ry: 0.055 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail1, () => paint());
-  S.add(loft([{ c: K.tail[1], rx: 0.058, ry: 0.052 }, { c: [0, 0.2, -0.8], rx: 0.045, ry: 0.04 }, { c: K.tail[2], rx: 0.035, ry: 0.03 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail2, () => paint());
+  S.add(loft([{ c: K.tail[0], rx: 0.11, ry: 0.11 }, { c: [0, 0.42, -0.42], rx: 0.085, ry: 0.08 }, { c: K.tail[1], rx: 0.07, ry: 0.065 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail1, () => paint());
+  S.add(loft([{ c: K.tail[1], rx: 0.068, ry: 0.062 }, { c: [0, 0.2, -0.8], rx: 0.055, ry: 0.05 }, { c: K.tail[2], rx: 0.042, ry: 0.036 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail2, () => paint());
   S.add(loft([{ c: K.tail[2], rx: 0.034, ry: 0.03 }, { c: [0, 0.06, -1.22], rx: 0.022, ry: 0.02 }, { c: [0, 0.04, -1.32], rx: 0.012, ry: 0.012, cap: 1 }], far ? 5 : 7, { up: [0, 1, 0] }), B.tail3, (x, y, z) => paint(0.6 * band(-z, 1.2, 1.3)));
   return S.build();
 }
@@ -273,9 +273,9 @@ function emuGeometry(far) {
     return paint(0.55 * n * band(y, 0.85, 1.25), 0.35 * (1 - band(y, 0.72, 0.95)));
   };
   // the body: a rounded haystack of feathers hanging lower at the back and sides
-  S.add(blob([0, 1.04, -0.04], [0.26, 0.25, 0.44], far ? 10 : 18, far ? 7 : 12, (v, u) => {
-    if (u.y < 0) v.y *= 1.3 + 0.2 * Math.max(0, -u.z);        // skirt of feathers
-    v.y -= 0.1 * Math.max(0, -u.z) * Math.max(0, u.y);        // slopes down to the rear
+  S.add(blob([0, 1.02, -0.12], [0.27, 0.25, 0.62], far ? 10 : 18, far ? 7 : 12, (v, u) => {
+    if (u.y < 0) v.y *= 1.3 + 0.35 * Math.max(0, -u.z);       // skirt of feathers, longest at the rear
+    v.y -= 0.16 * Math.max(0, -u.z) * Math.max(0, u.y);       // slopes down to the rear
     v.x *= 1 - 0.25 * Math.max(0, u.z);                       // narrower at the breast
     v.y += 0.04 * Math.sin(u.x * 14 + u.z * 9) * Math.max(0, -u.y);   // ragged hem
   }), B.body, shag);
@@ -291,7 +291,7 @@ function emuGeometry(far) {
     { c: [0, 1.72, 0.36], rx: 0.04, ry: 0.042, cap: 0.4 },
   ], seg, { up: [0, 0, 1] }), B.neck2, (x, y) => paint(0.35, 0, 0.75));
   // head: small, flat-crowned, with a short broad bill
-  S.add(blob([0, 1.75, 0.4], [0.045, 0.045, 0.075], far ? 6 : 10, far ? 5 : 7), B.head, () => paint(0.8));
+  S.add(blob([0, 1.75, 0.4], [0.055, 0.058, 0.085], far ? 6 : 10, far ? 5 : 7), B.head, () => paint(0.8));
   S.add(loft([{ c: [0, 1.74, 0.45], rx: 0.024, ry: 0.016 }, { c: [0, 1.73, 0.52], rx: 0.018, ry: 0.01, cap: 0.8 }], far ? 5 : 7), B.head, () => fixed(0x2a2622));
   if (!far) for (const sx of [-1, 1]) S.add(blob([sx * 0.038, 1.765, 0.43], [0.012, 0.014, 0.014], 6, 4), B.head, () => fixed(0x3a2414));
   // legs: feathered thigh hidden in the skirt, then a long bare grey shank and three-toed foot
