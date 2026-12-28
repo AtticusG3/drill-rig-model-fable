@@ -110,7 +110,7 @@ function button(label, onClick, cls = 'btn') {
 /**
  * Dark control-room panel: rig controls, view controls, diagnostics.
  */
-export function createUI({ animator, rig, cameraRig, labels, renderer }) {
+export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const root = document.getElementById('ui');
   root.innerHTML = '';
   const s = animator.state;
@@ -365,9 +365,50 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
 
   const hint = el('div');
   hint.id = 'hint';
-  hint.textContent = IS_TOUCH ? 'One finger: orbit · Two fingers: pan and zoom · Tap the bar for controls' : 'Drag: orbit · Right-drag: pan · Wheel: zoom · Keys 1–9: camera presets';
+  let hintTimer = 0;
+  function showHint(flying) {
+    hint.textContent = flying
+      ? (IS_TOUCH ? 'Drag: look around · Hold the arrows or pinch: fly' : 'Drag: look · W/S: forward and back · A/D: sideways · E/Q: up and down · Shift: faster · Esc: orbit')
+      : (IS_TOUCH ? 'One finger: orbit · Two fingers: pan and zoom · Tap the bar for controls' : 'Drag: orbit · Right-drag: pan · Wheel: zoom · W/S: fly · Keys 1–9: camera presets');
+    hint.classList.remove('faded');
+    clearTimeout(hintTimer);
+    if (IS_TOUCH) hintTimer = setTimeout(() => hint.classList.add('faded'), 8000);
+  }
+  showHint(false);
   document.body.append(hint);
-  if (IS_TOUCH) setTimeout(() => hint.classList.add('faded'), 8000);
+
+  /* ---------------- Fly camera: a switch, and on touch screens buttons to hold ---------------- */
+  const flyBox = el('div');
+  flyBox.id = 'fly';
+  const flyBtn = button('Fly', () => { if (fly.active && !fly.leaving) fly.leave(); else fly.enter(); });
+  flyBtn.setAttribute('aria-pressed', 'false');
+  flyBtn.title = 'Look anywhere, including straight up, and fly around the site';
+  const pad = el('div', 'fly-pad');
+  pad.hidden = true;
+  if (IS_TOUCH) {
+    for (const [move, sign, name] of [['forward', '▲', 'Fly forward'], ['up', '⤒', 'Fly up'], ['back', '▼', 'Fly back'], ['down', '⤓', 'Fly down']]) {
+      const b = el('button', 'btn', sign);
+      b.setAttribute('aria-label', name);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); fly.hold(move, true); });
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, () => fly.hold(move, false));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      pad.append(b);
+    }
+  }
+  flyBox.append(pad, flyBtn);
+  document.body.append(flyBox);
+  // keep the buttons above the bottom sheet, whatever height its text gives it
+  const placeFly = () => flyBox.style.setProperty('--sheet', `${portraitSheet.matches ? Math.round(root.getBoundingClientRect().height) : 0}px`);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(placeFly).observe(root);
+  portraitSheet.addEventListener?.('change', placeFly);
+  placeFly();
+  function setFlying(on) {
+    flyBtn.textContent = on ? 'Stop flying' : 'Fly';
+    flyBtn.classList.toggle('active', on);
+    flyBtn.setAttribute('aria-pressed', String(on));
+    pad.hidden = !on || !IS_TOUCH;
+    showHint(on);
+  }
 
   /* ---------------- sync + per-frame diagnostics ---------------- */
   function sync() {
@@ -442,6 +483,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer }) {
     update,
     sync,
     validationLine,
+    setFlying,
     setCameraPreset: (id) => { cam.select.value = id; },
     setLayoutListener: (fn) => { layoutListener = fn; notifyLayout(); },
     setShadows: (on) => { shadowBox.querySelector('input').checked = on; setShadows(on); },

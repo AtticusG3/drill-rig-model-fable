@@ -1,0 +1,114 @@
+// Fly camera check (src/flyCamera.js): looks straight up, moves along the line of sight, stays above
+// the ground and inside the site, and hands back to the orbit controls without a jump.
+// node scripts/fly-check.mjs
+import * as THREE from 'three';
+import { FlyCamera, FLY, isTyping } from '../src/flyCamera.js';
+import { terrainHeight } from '../src/site/terrain.js';
+
+let failed = 0;
+let count = 0;
+const check = (name, ok, detail) => {
+  count++;
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`);
+};
+const DT = 1 / 60;
+const make = (pos = [77, 30, 90], target = [0, 22, 0]) => {
+  const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.5, 2500);
+  camera.position.fromArray(pos);
+  camera.lookAt(...target);
+  const controls = { target: new THREE.Vector3(...target), enabled: true };
+  return { camera, controls, fly: new FlyCamera(camera, controls, terrainHeight) };
+};
+const run = (fly, seconds, dt = DT) => { for (let i = 0; i < Math.round(seconds / dt); i++) fly.update(dt); };
+const facing = (camera) => camera.getWorldDirection(new THREE.Vector3());
+const deg = THREE.MathUtils.radToDeg;
+
+{
+  const { camera, controls, fly } = make();
+  const before = facing(camera);
+  const at = camera.position.clone();
+  fly.enter();
+  fly.update(DT);
+  check('starting to fly does not move or turn the view', deg(facing(camera).angleTo(before)) < 0.01 && camera.position.distanceTo(at) < 1e-6, `${deg(facing(camera).angleTo(before)).toFixed(4)} deg, ${camera.position.distanceTo(at).toFixed(6)} m`);
+  check('the orbit controls are off while flying', controls.enabled === false, `enabled ${controls.enabled}`);
+  fly.turn(0, 5000);
+  fly.update(DT);
+  check('can look straight up', facing(camera).y > 0.9999, `direction y ${facing(camera).y.toFixed(6)}`);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+  check('the view never rolls or flips over', up.y >= 0 && Math.abs(fly._e.z) < 1e-9, `camera up y ${up.y.toFixed(4)}`);
+  fly.turn(0, -10000);
+  fly.update(DT);
+  check('can look straight down', facing(camera).y < -0.9999, `direction y ${facing(camera).y.toFixed(6)}`);
+}
+{
+  const { camera, fly } = make();
+  fly.enter();
+  const start = camera.position.clone();
+  const dir = facing(camera);
+  fly.hold('forward', true);
+  run(fly, 2);
+  const moved = camera.position.clone().sub(start);
+  check('forward goes along the line of sight', deg(moved.angleTo(dir)) < 0.1 && moved.length() > FLY.speed * 1.5, `${moved.length().toFixed(1)} m, ${deg(moved.angleTo(dir)).toFixed(3)} deg off`);
+  fly.hold('forward', false);
+  run(fly, 2);
+  const rest = camera.position.clone();
+  run(fly, 1);
+  check('it stops when the key is let go', camera.position.distanceTo(rest) < 1e-6, `${camera.position.distanceTo(rest).toFixed(6)} m in the next second`);
+  fly.hold('back', true);
+  run(fly, 2);
+  check('back goes the other way', camera.position.clone().sub(rest).dot(dir) < -FLY.speed, `${camera.position.clone().sub(rest).dot(dir).toFixed(1)} m along the view`);
+}
+{
+  const slow = make(), quick = make();
+  for (const [m, dt] of [[slow, 1 / 20], [quick, 1 / 120]]) { m.fly.enter(); m.fly.hold('forward', true); run(m.fly, 3, dt); }
+  const d = slow.camera.position.distanceTo(quick.camera.position);
+  check('speed does not depend on the frame rate', d < 1, `${d.toFixed(3)} m apart after 3 s at 20 and 120 frames a second`);
+}
+{
+  const { camera, fly } = make([60, 3, 80], [60, -40, 81]);
+  fly.enter();
+  fly.fast = true;
+  fly.hold('forward', true);
+  fly.hold('down', true);
+  let least = Infinity;
+  for (let i = 0; i < 1800; i++) { fly.update(DT); least = Math.min(least, camera.position.y - terrainHeight(camera.position.x, camera.position.z)); }
+  check('never goes below eye level', least >= FLY.eye - 1e-6, `least height ${least.toFixed(3)} m above the ground`);
+}
+{
+  const { camera, fly } = make();
+  fly.enter();
+  fly.fast = true;
+  let far = 0, high = 0;
+  for (const move of ['back', 'up', 'left', 'forward']) {
+    fly.hold(move, true);
+    for (let i = 0; i < 1800; i++) { fly.update(DT); far = Math.max(far, Math.hypot(camera.position.x, camera.position.z)); high = Math.max(high, camera.position.y); }
+    fly.hold(move, false);
+  }
+  check('stays inside the site', far <= FLY.range + 1e-6 && high <= FLY.ceiling + 1e-6, `furthest ${far.toFixed(1)} m, highest ${high.toFixed(1)} m`);
+}
+{
+  const { camera, controls, fly } = make();
+  fly.enter();
+  fly.turn(400, 5000);
+  fly.update(DT);
+  fly.leave();
+  let worst = 0, frames = 0, last = facing(camera);
+  while (fly.active && frames < 600) { fly.update(DT); const now = facing(camera); worst = Math.max(worst, deg(now.angleTo(last))); last = now; frames++; }
+  const toTarget = controls.target.clone().sub(camera.position).normalize();
+  check('leaving levels the view smoothly', !fly.active && worst < 3, `${frames} frames, largest turn ${worst.toFixed(2)} deg a frame`);
+  check('orbiting carries on from the same view', controls.enabled && deg(toTarget.angleTo(last)) < 0.1 && camera.position.y > controls.target.y, `${deg(toTarget.angleTo(last)).toFixed(4)} deg apart`);
+}
+{
+  const { fly } = make();
+  fly.enter();
+  fly.hold('forward', true);
+  fly.release();
+  run(fly, 1);
+  check('losing the window lets go of every key', fly.held.size === 0 && fly.velocity.length() === 0, `${fly.held.size} held`);
+  const t = (tagName, type) => ({ tagName, type });
+  check('typing in the panel does not fly', isTyping(t('INPUT', 'text'), 'KeyW') && isTyping(t('SELECT'), 'KeyS') && isTyping(t('INPUT', 'range'), 'ArrowUp'), 'address box, lists, and arrows on a slider');
+  check('a ticked box or a moved slider does not block W and S', !isTyping(t('INPUT', 'checkbox'), 'KeyW') && !isTyping(t('INPUT', 'range'), 'KeyW'), 'checkbox and slider');
+}
+console.log(`fly camera: ${count - failed}/${count} passed`);
+process.exit(failed ? 1 : 0);

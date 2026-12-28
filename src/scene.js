@@ -43,8 +43,13 @@ export class CameraRig {
     this.fromTarget = new THREE.Vector3();
     this.toPos = new THREE.Vector3();
     this.toTarget = new THREE.Vector3();
+    this.onStart = () => {};       // lets the fly camera hand over before a preset starts
+  }
+  stop() {
+    this.active = false;
   }
   flyTo(preset, duration = 1.4) {
+    this.onStart();
     this.fromPos.copy(this.camera.position);
     this.fromTarget.copy(this.controls.target);
     this.toTarget.fromArray(preset.target);
@@ -148,7 +153,8 @@ export function createScene(container) {
     // rotating the phone: keep the same framing by moving the camera along its line of sight
     const fit = portraitFit(camera.aspect);
     if (fit !== lastFit) {
-      if (!cameraRig.active) camera.position.sub(controls.target).multiplyScalar(fit / lastFit).add(controls.target);
+      // (the orbit controls are off while a preset or the fly camera has the view)
+      if (controls.enabled) camera.position.sub(controls.target).multiplyScalar(fit / lastFit).add(controls.target);
       lastFit = fit;
     }
     // keep the rig centred in the part of the screen not covered by the open panel

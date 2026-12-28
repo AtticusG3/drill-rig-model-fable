@@ -222,6 +222,22 @@ button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
   z-index: 10;
 }
 
+/* ---------- Fly camera ---------- */
+#fly {
+  position: absolute;
+  left: 12px;
+  bottom: calc(44px + var(--sheet, 0px));
+  z-index: 9;
+  width: 112px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#fly .btn { width: 100%; background: rgba(20, 26, 32, 0.85); }
+#fly .btn.active { background: var(--accent-dim); }
+.fly-pad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.fly-pad[hidden] { display: none; }
+#fly .fly-pad .btn { min-width: 0; min-height: 52px; font-size: 20px; touch-action: none; }
+
 .status-line.op {
   border-left-color: #4aa3ff;
   color: #cfe6ff;
@@ -386,6 +402,7 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
     right: 10px;
     text-align: center;
   }
+  #fly { left: max(12px, env(safe-area-inset-left)); bottom: calc(12px + var(--sheet, 0px)); }
   #loading { font-size: 14px; padding: 0 24px; text-align: center; }
 }
 

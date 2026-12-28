@@ -206,6 +206,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Control | Effect |
 |---|---|
 | Left-drag / right-drag / wheel | Orbit / pan / zoom |
+| *Fly* button, or `W` `S` / up and down arrows | Fly forward and back along the line of sight. While flying: drag to look anywhere, straight up included; `A` `D` / left and right arrows go sideways, `E` `Q` up and down, `Shift` faster, wheel moves in steps, `Esc` or *Stop flying* goes back to orbiting |
 | Keys `1`–`9` or *Camera preset* | Overview, Front, Side, Top, Drill Floor, Pipe Handling, Mud System, Service Cabins, Gate & Access Road |
 | *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m). In real time at 3 m/s, except with the string made up and the bit below the casing shoe, where the block moves at the open-hole trip speed of 0.30 m/s up and down (approved by the owner) |
@@ -232,7 +233,8 @@ sheet. It is updated every frame.
 
 <img src="docs/phone-panel.png" alt="Phone with the panel closed: the bar reads Drilling ahead: on bottom, rotating and circulating, above the line Drilling: shown 144 times faster than real and the six readouts" width="260">
 
-**Phones and tablets.** One finger orbits, two fingers pan and zoom. On a narrow screen the control
+**Phones and tablets.** One finger orbits, two fingers pan and zoom. Tap *Fly* to look around with one
+finger, straight up included, and hold the on-screen arrows or pinch to move. On a narrow screen the control
 panel is a bottom sheet (a side sheet on a landscape phone) that starts closed; its bar shows the
 current operation in full, wrapping onto a second line when needed (the longest, the setback full
 halt, takes three at 390 px wide), and tapping it opens the controls. The 3D view re-centres on the part of the
