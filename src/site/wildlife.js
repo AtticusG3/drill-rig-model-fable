@@ -4,6 +4,7 @@ import { terrainHeight, WIND, mulberry32, insidePad, nearRoad } from './terrain.
 import { STOCK_BORE } from '../environment.js';
 import { buildCattle, BREEDS, cattleCoat, strideLength } from './animals/cattle.js';
 import { buildHorses, STOCK_HORSE_COATS, BRUMBY_COATS, horseCoat } from './animals/horses.js';
+import { buildBirds } from './animals/flocks.js';
 import { buildKangaroos, buildEmus, ROO_COATS, rooCoat, EMU_COATS, emuCoat, HOP_RATE, emuStride } from './animals/natives.js';
 
 const UNLIT = [];      // unlit materials that must be dimmed by hand at night
@@ -438,29 +439,6 @@ function buildTumbleweed() {
   return g;
 }
 
-/* ---------------- Birds (kites circling on the thermals) ---------------- */
-function buildBird() {
-  const g = new THREE.Group();
-  const m = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x3a2e26, roughness: 1, side: THREE.DoubleSide }));
-  const wingGeom = new THREE.BufferGeometry();
-  wingGeom.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.25, 0, 0, -0.3, 1.25, 0, -0.05, 1.25, 0, -0.05, 0, 0, 0.25, 0.9, 0, 0.2], 3));
-  wingGeom.computeVertexNormals();
-  const wl = new THREE.Group();
-  const wr = new THREE.Group();
-  wl.add(new THREE.Mesh(wingGeom, m));
-  const r = new THREE.Mesh(wingGeom, m);
-  r.scale.x = -1;
-  wr.add(r);
-  g.add(wl, wr);
-  const bodyM = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.9, 5), m);
-  bodyM.rotation.x = Math.PI / 2;
-  g.add(bodyM);
-  const tailGeom = new THREE.BufferGeometry();
-  tailGeom.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.3, -0.22, 0, -0.75, 0.22, 0, -0.75], 3));
-  tailGeom.computeVertexNormals();
-  g.add(new THREE.Mesh(tailGeom, m));
-  return { group: g, wl, wr };
-}
 
 export function buildWildlife(particles) {
   const group = new THREE.Group();
@@ -542,19 +520,12 @@ export function buildWildlife(particles) {
     nextWeed = t + 5 + rnd() * 16;
   }
 
-  const birds = [];
-  for (let i = 0; i < 3; i++) {
-    const b = buildBird();
-    b.radius = 45 + rnd() * 60;
-    b.height = 55 + rnd() * 40;
-    b.angle = rnd() * 6;
-    b.rate = (0.07 + rnd() * 0.05) * (rnd() < 0.5 ? 1 : -1);
-    b.cx = -60 + rnd() * 200;
-    b.cz = 60 + rnd() * 120;
-    b.group.scale.setScalar(1.5);
-    group.add(b.group);
-    birds.push(b);
-  }
+  // the flocks: kites, cockatoos, parrots, budgerigars and brolgas, on their own random stream
+  const flocks = buildBirds(group);
+  // the old kites drew seven numbers each from the shared stream here; draw them still, so the
+  // herds and tumbleweeds after them do exactly what they did before
+  for (let i = 0; i < 3 * 7; i++) rnd();
+  const birds = flocks.flocks.find((f) => f.sp === 'kite').birds;
 
   function update(dt, t) {
     clock.t = t;
@@ -603,22 +574,7 @@ export function buildWildlife(particles) {
     });
     blobs.instanceMatrix.needsUpdate = true;
 
-    for (const b of birds) {
-      b.angle += b.rate * dt;
-      b.cx += WIND.x * dt * 0.4;
-      b.cz += WIND.z * dt * 0.4;
-      if (Math.abs(b.cx) > 260) b.cx *= -0.9;
-      if (Math.abs(b.cz) > 260) b.cz *= -0.9;
-      const x = b.cx + Math.cos(b.angle) * b.radius;
-      const z = b.cz + Math.sin(b.angle) * b.radius;
-      b.group.position.set(x, b.height + Math.sin(t * 0.2 + b.radius) * 4, z);
-      const dir = Math.sign(b.rate);
-      b.group.rotation.set(0, Math.atan2(-Math.sin(b.angle) * dir, Math.cos(b.angle) * dir), 0);
-      b.group.rotateZ(-0.35 * dir);                       // bank into the turn
-      const flap = Math.sin(t * 0.9 + b.radius) > 0.93 ? Math.sin(t * 9) * 0.5 : 0.12;
-      b.wl.rotation.z = flap;
-      b.wr.rotation.z = -flap;
-    }
+    flocks.update(dt, t);
   }
   update(0, 0);
 
@@ -629,8 +585,8 @@ export function buildWildlife(particles) {
     const k = 0.06 + 0.94 * f;
     for (const u of UNLIT) u.m.color.copy(u.base).multiplyScalar(k);
     blobs.material.opacity = 0.32 * f;
-    for (const b of birds) b.group.visible = f > 0.35;      // kites roost at night
+    flocks.setDaylight(f);
   }
 
-  return { group, update, herds, brumbies: brumbies.mob, kangaroos: natives.mob, emus: natives.birds, weeds, birds, setDaylight };
+  return { group, update, herds, brumbies: brumbies.mob, kangaroos: natives.mob, emus: natives.birds, flocks: flocks.flocks, weeds, birds, setDaylight };
 }
