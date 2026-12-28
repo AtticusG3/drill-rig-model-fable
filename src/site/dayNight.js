@@ -120,6 +120,8 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     if (scene.background && scene.background.isColor) scene.background.copy(fogColor);
 
     /* ---- sun by day, moon by night (one shadow-casting light) ---- */
+    // moonlight: as before for a full moon high in the sky, less for a part moon, none once it sets
+    const moonShare = real ? Math.pow(real.moonIllum, 1.5) * smooth(real.moonAlt, -2, 15) : 1;
     if (e > -3) {
       sun.position.copy(dir).multiplyScalar(160);
       sun.color.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 0, 22));
@@ -128,12 +130,13 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
       // a set moon casts nothing: keep the light above the ground, where the shadow fit expects it
       sun.position.copy(real && real.moonAlt < 3 ? _down.copy(dir).negate() : moonDir).multiplyScalar(160);
       sun.color.copy(KEY.moon);
-      // moonlight: as before for a full moon high in the sky, less for a part moon, none once it sets
-      sun.intensity = 0.34 * smooth(-e, 4, 14) * (real ? Math.pow(real.moonIllum, 1.5) * smooth(real.moonAlt, -2, 15) : 1);
+      sun.intensity = 0.34 * smooth(-e, 4, 14) * moonShare;
     }
     hemi.intensity = THREE.MathUtils.lerp(0.05, 0.25, day);
     hemi.color.copy(KEY.hemiNight).lerp(KEY.hemiDay, day);
-    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day);
+    // starlight and the glow of the rig's lamps: a shadowless fill that takes over as the moonlight
+    // goes, so the country off the pad stays readable on a moonless night
+    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day) + 0.08 * smooth(-e, 4, 14) * (1 - moonShare);
     renderer.toneMappingExposure = THREE.MathUtils.lerp(1.2, 1.05, day);
 
     /* ---- artificial lighting comes on at dusk ---- */

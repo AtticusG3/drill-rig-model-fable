@@ -70,10 +70,12 @@ const STAR_VERTEX = /* glsl */ `
       vec2 uv = d.xz / (d.y + 0.14) * 1.5 - wind * time * 0.012;
       cover = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, fbm(uv)) * smoothstep(0.015, 0.2, d.y) * 0.92;
     }
-    // extinction: about 0.28 magnitudes per airmass, rising fast at the horizon
+    // extinction: 0.16 magnitudes per airmass, for clear dry inland air. The dimming stops growing at
+    // 5 airmasses (about 11 deg up). Real air dims lower stars further, but the overview camera only
+    // frames the lowest 8 deg of sky, and with the full dimming that view had no stars at all.
     float alt = max(v.y, 0.0);
     float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
-    float m = aMag + 0.28 * (airmass - 1.0);
+    float m = aMag + 0.16 * min(airmass - 1.0, 4.0);
     // the moon brightens the sky most close to it
     float nearMoon = exp(-(1.0 - dot(v, uMoonDir)) / 0.03);
     float lim = uLimit - 2.2 * uMoonWash * nearMoon;
@@ -220,7 +222,7 @@ export function createNightSky({ scene, skyMat, search = '' }) {
     // limiting magnitude: twilight from the model sun (it sets the sky colour), then the rig's
     // floodlights, then the moon
     const twilight = THREE.MathUtils.lerp(0.5, 5.5, smooth(-elevation, 4, 17));
-    const limit = Math.min(twilight, 5.5 - 0.6 * lights) - 1.3 * wash;
+    const limit = Math.min(twilight, 5.5 - 0.1 * lights) - 1.3 * wash;
     state.limit = limit;
     const u = mat.uniforms;
     u.uLimit.value = limit;

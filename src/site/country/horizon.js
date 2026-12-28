@@ -47,12 +47,17 @@ function ringStrip(r, segs, height, bottomHex, topHex, yBase, jitterR = 0, seed 
   return g;
 }
 
-/** Skyline material: fog applies only in part, so the far line still shows through the haze. */
+/**
+ * Skyline material: fog applies only in part, so the far line still shows through the haze. The strips
+ * stand for land many kilometres off, so the haze never drops below what the site centre sees
+ * (SKYLINE_DEPTH), even when the camera flies out towards them.
+ */
+const SKYLINE_DEPTH = 1100;   // m
 function skylineMaterial(fogShare, key) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
-  float fogFactor = smoothstep(fogNear, fogFar, vFogDepth) * ${fogShare.toFixed(2)};
+  float fogFactor = smoothstep(fogNear, fogFar, max(vFogDepth, ${SKYLINE_DEPTH.toFixed(1)})) * ${fogShare.toFixed(2)};
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
 #endif`);
   };
@@ -62,8 +67,8 @@ function skylineMaterial(fogShare, key) {
 
 export function buildHorizon() {
   const meshes = [];
-  const rangeMat = skylineMaterial(0.72, 'country-skyline-ranges');
-  const mat = skylineMaterial(0.8, 'country-skyline-trees');
+  const rangeMat = skylineMaterial(0.9, 'country-skyline-ranges');
+  const mat = skylineMaterial(0.88, 'country-skyline-trees');
 
   // Ranges: low and long. West (the Divide) is nearer and a little higher; east is a faint line.
   // Angle 0 is +x (east), so west is about pi. Heights in metres at 1150 m read as about 0.5 to 1.5
@@ -73,7 +78,7 @@ export function buildHorizon() {
     const east = Math.exp(-((Math.atan2(Math.sin(a + 0.2), Math.cos(a + 0.2)) / 0.5) ** 2));
     const ridge = fbm(Math.cos(a) * 40, Math.sin(a) * 40, 6, 401, 4);
     const fine = fbm(Math.cos(a) * 160, Math.sin(a) * 160, 5, 402, 2);
-    return (west * 26 + east * 14) * (0.55 + ridge * 0.7) + fine * 3 * (west + east);
+    return (west * 26 + east * 14) * (0.25 + ridge * 1.25) + fine * 6 * (west + east);
   };
   const ranges = new THREE.Mesh(ringStrip(1170, 720, range, 0x7d7c82, 0x6f7786, -4, 0, 3), rangeMat);
   ranges.name = 'HorizonRanges';
