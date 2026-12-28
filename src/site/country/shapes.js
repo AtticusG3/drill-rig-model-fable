@@ -248,7 +248,7 @@ export function pricklyPear(seed) {
     return paint(g, rnd() < 0.3 ? 0x7f9450 : 0x6d8446, 0.12, rnd);
   };
   const seeds = [new THREE.Vector3(0, 0.45, 0)];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < (LOW ? 7 : 12); i++) {
     const from = seeds[Math.floor(rnd() * seeds.length)];
     const ang = rnd() * Math.PI * 2;
     const c = new THREE.Vector3(from.x + Math.cos(ang) * 0.12, from.y + 0.08 + rnd() * 0.1, from.z + Math.sin(ang) * 0.12);
@@ -271,7 +271,7 @@ export function termiteMound(seed) {
   const parts = [];
   const spire = (cx, cz, h, r, leanX, leanZ) => {
     const pts = [];
-    const N = LOW ? 7 : 14;
+    const N = LOW ? 5 : 14;
     const bulges = 2 + Math.floor(rnd() * 3);
     const ph = rnd() * 6.28;
     for (let i = 0; i <= N; i++) {
@@ -282,7 +282,7 @@ export function termiteMound(seed) {
       prof *= 1 + 0.75 * Math.max(0, 0.14 - t) / 0.14;        // flared base
       pts.push(new THREE.Vector2(Math.max(0.02 * r, prof), t * h));
     }
-    const g = prep(new THREE.LatheGeometry(pts, LOW ? 7 : 12));
+    const g = prep(new THREE.LatheGeometry(pts, LOW ? 6 : 12));
     const p = g.attributes.position;
     const ribs = 3 + Math.floor(rnd() * 3);
     const rph = rnd() * 6;

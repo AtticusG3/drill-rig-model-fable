@@ -85,7 +85,8 @@ export function buildHorizon() {
     const open = THREE.MathUtils.smoothstep(gaps, 0.42, 0.56);
     const big = fbm(Math.cos(a) * 90, Math.sin(a) * 90, 3, 412, 3);
     const leaf = fbm(Math.cos(a) * 900, Math.sin(a) * 900, 3, 413, 2);
-    return 2.5 + open * (4 + big * 10 + (leaf - 0.5) * 8);
+    // a low continuous scrub line under the gaps, so the ground's far edge never shows against the haze
+    return 3.5 + open * (4 + big * 10 + (leaf - 0.5) * 8);
   };
   const trees = new THREE.Mesh(ringStrip(1100, 2400, crowns, 0x58603f, 0x6c7448, -3, 20, 4), mat);
   trees.name = 'HorizonTreeLine';

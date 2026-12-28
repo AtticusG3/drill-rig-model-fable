@@ -62,7 +62,7 @@ function kinds() {
       h: [1.2, 4.5], shadow: true,
     },
     wattle: { variants: [lod(() => shrub(791, { leaf: 0x7d8c58, clumps: 8, wide: 0.95, stem: 0x4b4239, flowers: 0xe8c22c, low: 0.15 }))], h: [0.8, 2.2], shadow: true },
-    pear: { variants: [() => pricklyPear(811)], h: [1.0, 2.6], shadow: true },
+    pear: { variants: [lod(() => pricklyPear(811))], h: [1.0, 2.6], shadow: true },
     // variants 0 and 1 for mounds over 0.45 m; 2 and 3 are the same shapes in low detail for the
     // small ones, which are most of them and never need the full detail
     mound: { variants: [lod(() => termiteMound(820)), lod(() => termiteMound(822)), () => lowDetail(() => termiteMound(820)), () => lowDetail(() => termiteMound(822))], farAs: [2, 3, 2, 3], shadow: true },
@@ -196,6 +196,8 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
 
   const treeSpots = [];
   const white = new THREE.Color(1, 1, 1);
+  // trees a shade darker and greyer than their vertex colours, as eucalypt crowns read in strong sun
+  const leafTone = new THREE.Color(0.84, 0.84, 0.82);
 
   /**
    * Sample a candidate point in a ring around the pad. pow 0.5 gives an even spread over the
@@ -243,7 +245,7 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     const h = h0 + Math.pow(rnd(), 1.3) * (h1 - h0);
     const wide = kind === 'bottleTree' ? 0.95 + rnd() * 0.3 : 0.85 + rnd() * 0.4;
     const y = terrainHeight(x, z);
-    _c.copy(white).offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.12);
+    _c.copy(leafTone).offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.12);
     const lean = kind === 'creekGum' ? 0.05 + rnd() * 0.12 : rnd() * 0.05;
     batch[kind].add(Math.floor(rnd() * 8), x, y - 0.05, z, rnd() * Math.PI * 2, h * wide, h, h * wide, _c, lean, rnd() * 6.28);
     treeSpots.push([x, z]);
@@ -377,7 +379,7 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
   const straw = new THREE.Color(0xd4bf8e);
   const greenC = new THREE.Color(0xa0ad62);
   const greenDark = new THREE.Color(0x6f8a45);
-  for (let i = 0; i < 90000 && grass.near.length + grass.far.length < 12000; i++) {
+  for (let i = 0; i < 90000 && grass.near.length + grass.far.length < 8000; i++) {
     const [x, z] = ring(57, 460, 1.3);
     if (keepClear(x, z, 2)) continue;
     const L = landInfo(x, z);

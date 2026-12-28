@@ -11,9 +11,9 @@ import { landInfo, soilTint } from './land.js';
 import { fbm, vnoise } from './noise.js';
 
 const GROUND_HALF = 1200;          // m, the ground reaches this far each way from the well
-const INNER_HALF = 210;                    // m, 3 m cells out to here
-const INNER_STEP = 3;                      // m
-const OUTER_CELLS = 56;                    // cells each side from INNER_HALF to GROUND_HALF
+const INNER_HALF = 200;                    // m, 4 m cells out to here
+const INNER_STEP = 4;                      // m
+const OUTER_CELLS = 48;                    // cells each side from INNER_HALF to GROUND_HALF
 
 /** Grid line positions along one axis: 2 m cells near the pad, growing steadily outwards. */
 function axisLines() {
@@ -83,6 +83,9 @@ function groundColour(x, z, out) {
   // are draped over this ground (tracks.js, station.js), not painted into it.
   out.lerp(LAWN, L.lawn * 0.8);
   out.lerp(YARD, L.bare * 0.75);
+  // the old earth multiplied its texture by vertex colours of 0.76 to 1.0; match its brightness so
+  // the country is no brighter than before, by day or by night (spec 0002, V9)
+  out.multiplyScalar(0.86);
   return out;
 }
 
