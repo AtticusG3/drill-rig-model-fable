@@ -1,9 +1,14 @@
 import * as THREE from 'three';
-import { MATERIALS, registerMaterial, makeNoiseTexture } from './materials.js';
+import { MATERIALS, registerMaterial } from './materials.js';
 import { LAYOUT } from './layout.js';
 import { box, cyl, BeamBatch, v3 } from './geometry.js';
 import { skyNightUniforms, SKY_NIGHT_GLSL, SKY_NIGHT_VERTEX, SKY_NIGHT_VERTEX_MAIN } from './sky/skyChunk.js';
-import { mulberry32, terrainHeight, patchNoise, roadCenterX, nearRoad, insidePad, GATE_X, GATE_Z, ROAD_END_Z, WIND } from './site/terrain.js';
+import { mulberry32, terrainHeight, roadCenterX, GATE_X, GATE_Z, ROAD_END_Z, WIND, STOCK_BORE } from './site/terrain.js';
+import { buildGround } from './site/country/ground.js';
+import { buildTracks } from './site/country/tracks.js';
+import { buildPlants } from './site/country/plants.js';
+import { buildStation } from './site/country/station.js';
+import { buildHorizon } from './site/country/horizon.js';
 import { makeSign } from './site/signs.js';
 import { mergeStatic } from './merge.js';
 
@@ -14,47 +19,11 @@ const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const _e = new THREE.Euler();
 
-/** Plants and rocks cast shadows only within this distance of the pad edge. */
-export const NEAR_SHADOW_MARGIN = 60;
-
 /**
- * Split an instanced mesh into a near batch that casts shadows and a far batch
- * that does not, by whether each instance centre is within NEAR_SHADOW_MARGIN
- * of the pad edge. Matrices and colours are copied unchanged and keep their
- * order inside each batch; geometry and material are shared. The source mesh
- * has never been rendered, so it is only disposed, not removed from a scene.
+ * Plants and rocks cast shadows only within this distance of the pad edge. src/site/country/plants.js
+ * builds near and far copies of each kind on this line (stage 4, S4-08).
  */
-function splitByShadow(src, kind) {
-  const near = [];
-  const far = [];
-  for (let i = 0; i < src.count; i++) {
-    src.getMatrixAt(i, _m);
-    _p.setFromMatrixPosition(_m);
-    (insidePad(_p.x, _p.z, NEAR_SHADOW_MARGIN) ? near : far).push(i);
-  }
-  const make = (list, isNear) => {
-    const m = new THREE.InstancedMesh(src.geometry, src.material, Math.max(1, list.length));
-    m.count = list.length;
-    list.forEach((from, to) => {
-      src.getMatrixAt(from, _m);
-      m.setMatrixAt(to, _m);
-      if (src.instanceColor) {
-        src.getColorAt(from, _c);
-        m.setColorAt(to, _c);
-      }
-    });
-    m.castShadow = isNear;
-    m.receiveShadow = src.receiveShadow;
-    m.frustumCulled = src.frustumCulled;
-    m.name = `${kind}${isNear ? 'Near' : 'Far'}`;
-    m.userData.shadowKind = kind;
-    m.userData.nearShadow = isNear;
-    return m;
-  };
-  const out = [make(near, true), make(far, false)];
-  src.dispose();
-  return out;
-}
+export const NEAR_SHADOW_MARGIN = 60;
 
 /** Direction of the sun (matches the directional light in scene.js). */
 export const SUN_DIR = new THREE.Vector3(55, 95, 40).normalize();
@@ -334,7 +303,7 @@ function makeTuftTexture() {
 /* ------------------------------------------------------------------ */
 /*  Stock bore: windmill, tank and trough for the cattle                */
 /* ------------------------------------------------------------------ */
-export const STOCK_BORE = { x: -118, z: 92 };
+export { STOCK_BORE };
 
 function buildWindmill(g) {
   const grp = new THREE.Group();
@@ -429,29 +398,8 @@ export function buildEnvironment() {
   sky.renderOrder = -10;
   g.add(sky);
 
-  /* ---- Red earth with gentle terrain beyond the pad; colour patches via vertex colours ---- */
-  const groundGeom = new THREE.PlaneGeometry(1800, 1800, 180, 180);
-  groundGeom.rotateX(-Math.PI / 2);
-  const pos = groundGeom.attributes.position;
-  const cols = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setY(i, terrainHeight(x, z));
-    const p = patchNoise(x, z);
-    cols[i * 3] = THREE.MathUtils.lerp(1.0, 0.76, p);
-    cols[i * 3 + 1] = THREE.MathUtils.lerp(0.97, 0.68, p);
-    cols[i * 3 + 2] = THREE.MathUtils.lerp(0.94, 0.62, p);
-  }
-  groundGeom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  groundGeom.computeVertexNormals();
-  const earthMat = registerMaterial(new THREE.MeshStandardMaterial({
-    map: MATERIALS.earth.map, roughness: 1, metalness: 0, vertexColors: true,
-    bumpMap: makeNoiseTexture({ base: '#808080', variation: 120, repeat: 90, seed: 2105 }), bumpScale: 0.5,
-  }));
-  const ground = new THREE.Mesh(groundGeom, earthMat);
-  ground.receiveShadow = true;
-  ground.position.y = -0.02;
+  /* ---- The country: red earth, washouts, scalds, gravel and the dry creek (src/site/country/) ---- */
+  const ground = buildGround();
   g.add(ground);
 
   /* ---- Compacted gravel pad 110 x 90 with a graded windrow around it ---- */
@@ -541,36 +489,7 @@ export function buildEnvironment() {
   sumpMud.position.set(12, 0.61, -20);
   g.add(sumpMud);
 
-  /* ---- Vegetation: scrub, spinifex, trees, rocks, termite mounds ---- */
-  const clear = (x, z, m) => insidePad(x, z, m) || nearRoad(x, z, 2.5) || Math.hypot(x - STOCK_BORE.x - 5, z - STOCK_BORE.z) < 13;
-  const scatter = (count, rMin, rMax, pow, margin, fn, density = () => 1) => {
-    let placed = 0;
-    let guard = 0;
-    while (placed < count && guard++ < count * 30) {
-      const r = rMin + Math.pow(rnd(), pow) * (rMax - rMin);
-      const a = rnd() * Math.PI * 2;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      if (clear(x, z, margin)) continue;
-      if (rnd() > density(x, z)) continue;
-      fn(placed, x, z, terrainHeight(x, z));
-      placed++;
-    }
-    return placed;
-  };
-
-  const scrubMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }));
-  const scrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), scrubMat, 1300);
-  scrub.count = scatter(1300, 72, 640, 0.7, 8, (i, x, z, y) => {
-    const sc = 0.6 + rnd() * 1.3;
-    _q.setFromEuler(_e.set(0, rnd() * Math.PI, 0));
-    scrub.setMatrixAt(i, _m.compose(_p.set(x, y + sc * 0.4, z), _q, _s.set(sc * (0.8 + rnd() * 0.6), sc * 0.7, sc * (0.8 + rnd() * 0.6))));
-    scrub.setColorAt(i, _c.copy(rnd() < 0.5 ? MATERIALS.scrub.color : MATERIALS.scrubDry.color).offsetHSL(0, 0, (rnd() - 0.5) * 0.08));
-  }, (x, z) => 0.35 + 0.65 * patchNoise(x + 300, z - 120));
-  scrub.frustumCulled = false;
-  g.add(...splitByShadow(scrub, 'Scrub'));
-
-    // spinifex / dry grass tufts: three crossed alpha-tested blades cards per tuft
+  // grass tussocks: three crossed alpha-tested blade cards each, coloured green or straw per instance
   const tuftGeom = new THREE.BufferGeometry();
   {
     const p = [];
@@ -593,90 +512,16 @@ export function buildEnvironment() {
     tuftGeom.setIndex(ix);
   }
   const grassMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeTuftTexture(), alphaTest: 0.45, roughness: 1 }));
-  const grass = new THREE.InstancedMesh(tuftGeom, grassMat, 3200);
-  grass.count = scatter(3200, 60, 480, 0.6, 3, (i, x, z, y) => {
-    const sc = 0.3 + rnd() * 0.6;
-    _q.setFromEuler(_e.set(0, rnd() * Math.PI, 0));
-    grass.setMatrixAt(i, _m.compose(_p.set(x, y - 0.03, z), _q, _s.set(sc * 1.5, sc * 1.3, sc * 1.5)));
-    grass.setColorAt(i, _c.copy(MATERIALS.grassDry.color).offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.12));
-  }, (x, z) => 0.25 + 0.75 * (1 - patchNoise(x, z)));
-  grass.frustumCulled = false;
-  g.add(grass);
 
-  // trees: leaning trunk + three canopy clumps (mulga / small eucalypts)
-  const TREES = 130;
-  const trunkMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }));
-  const canopyMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }));
-  const trunkGeom = new THREE.CylinderGeometry(0.55, 1, 1, 6);
-  trunkGeom.translate(0, 0.5, 0);
-  const trunks = new THREE.InstancedMesh(trunkGeom, trunkMat, TREES);
-  const canopy = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), canopyMat, TREES * 3);
-  const treeSpots = [];
-  trunks.count = scatter(TREES, 85, 620, 0.8, 14, (i, x, z, y) => {
-    const h = 3.2 + rnd() * 4.2;
-    _q.setFromEuler(_e.set((rnd() - 0.5) * 0.22, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.22));
-    trunks.setMatrixAt(i, _m.compose(_p.set(x, y - 0.1, z), _q, _s.set(0.22 + h * 0.03, h * 0.72, 0.22 + h * 0.03)));
-    trunks.setColorAt(i, _c.setHSL(0.07, 0.12 + rnd() * 0.12, 0.5 + rnd() * 0.28, THREE.SRGBColorSpace));
-    for (let k = 0; k < 3; k++) {
-      const r = h * (0.28 + rnd() * 0.16);
-      _q.setFromEuler(_e.set(rnd(), rnd() * 6, rnd()));
-      canopy.setMatrixAt(i * 3 + k, _m.compose(_p.set(x + (rnd() - 0.5) * h * 0.45, y + h * (0.72 + rnd() * 0.25), z + (rnd() - 0.5) * h * 0.45), _q, _s.set(r, r * 0.62, r)));
-      canopy.setColorAt(i * 3 + k, _c.setHSL(0.21 + rnd() * 0.06, 0.2 + rnd() * 0.1, 0.3 + rnd() * 0.09, THREE.SRGBColorSpace));
-    }
-    treeSpots.push([x, z]);
-  }, (x, z) => 0.15 + 0.85 * Math.pow(patchNoise(x - 200, z + 400), 2));
-  canopy.count = trunks.count * 3;
-  for (const [m, kind] of [[trunks, 'TreeTrunks'], [canopy, 'TreeCanopy']]) {
-    m.frustumCulled = false;
-    g.add(...splitByShadow(m, kind));
-  }
+  /* ---- Trees, shrubs, grass, termite mounds, rocks and fallen branches (src/site/country/plants.js) ---- */
+  const plants = buildPlants({ nearMargin: NEAR_SHADOW_MARGIN, grassMaterial: grassMat, grassGeometry: tuftGeom });
+  g.add(...plants.meshes);
+  const { treeSpots } = plants;
 
-  const rockMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }));
-  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), rockMat, 260);
-  rocks.count = scatter(260, 62, 520, 0.75, 4, (i, x, z, y) => {
-    const sc = 0.2 + Math.pow(rnd(), 2.5) * 1.5;
-    _q.setFromEuler(_e.set(rnd() * 3, rnd() * 3, rnd() * 3));
-    rocks.setMatrixAt(i, _m.compose(_p.set(x, y + sc * 0.2, z), _q, _s.set(sc, sc * 0.6, sc * (0.7 + rnd() * 0.6))));
-    rocks.setColorAt(i, _c.setHSL(0.045 + rnd() * 0.02, 0.36, 0.3 + rnd() * 0.12, THREE.SRGBColorSpace));
-  });
-  rocks.frustumCulled = false;
-  g.add(...splitByShadow(rocks, 'Rocks'));
-
-  const moundGeom = new THREE.ConeGeometry(0.5, 1, 7);
-  moundGeom.translate(0, 0.5, 0);
-  const mounds = new THREE.InstancedMesh(moundGeom, bermMat, 70);
-  mounds.count = scatter(70, 75, 420, 0.8, 8, (i, x, z, y) => {
-    const h = 0.7 + rnd() * 1.5;
-    _q.setFromEuler(_e.set((rnd() - 0.5) * 0.15, rnd() * 3, (rnd() - 0.5) * 0.15));
-    mounds.setMatrixAt(i, _m.compose(_p.set(x, y - 0.05, z), _q, _s.set(0.6 + rnd() * 0.7, h, 0.6 + rnd() * 0.7)));
-    mounds.setColorAt(i, _c.setHSL(0.045, 0.55, 0.33 + rnd() * 0.06, THREE.SRGBColorSpace));
-  });
-  mounds.frustumCulled = false;
-  g.add(...splitByShadow(mounds, 'TermiteMounds'));
-
-  /* ---- Distant terrain: hills and flat-topped mesas in the haze ---- */
-  const hillGeom = new THREE.SphereGeometry(1, 24, 12);
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2 + rnd() * 0.3;
-    const r = 700 + rnd() * 160;
-    const h = new THREE.Mesh(hillGeom, MATERIALS.hills);
-    const w = 120 + rnd() * 180;
-    h.scale.set(w, 18 + rnd() * 30, w * (0.6 + rnd() * 0.5));
-    h.position.set(Math.cos(a) * r, -6, Math.sin(a) * r);
-    g.add(h);
-  }
-  const mesaMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xa8684c, roughness: 1, flatShading: true }));
-  for (let i = 0; i < 6; i++) {
-    const a = rnd() * Math.PI * 2;
-    const r = 640 + rnd() * 180;
-    const w = 50 + rnd() * 70;
-    const hgt = 26 + rnd() * 26;
-    const mesa = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 1, 1, 11), mesaMat);
-    mesa.scale.set(w, hgt, w * (0.6 + rnd() * 0.6));
-    mesa.rotation.y = rnd() * 3;
-    mesa.position.set(Math.cos(a) * r, hgt / 2 - 2, Math.sin(a) * r);
-    g.add(mesa);
-  }
+  /* ---- Station tracks, the fictional station, and the far tree line and ranges ---- */
+  g.add(buildTracks((x, z) => terrainHeight(x, z) - 0.02));
+  g.add(...buildStation());
+  g.add(...buildHorizon());
 
   const wheel = buildWindmill(g);
   // the windmill wheel turns; plants and rocks are named instanced meshes and stay as they are
@@ -687,5 +532,5 @@ export function buildEnvironment() {
     wheel.rotation.z -= dt * (2.2 + Math.sin(t * 0.3) * 0.7);
   }
 
-  return { group: g, update, treeSpots, skyMat };
+  return { group: g, update, treeSpots, skyMat, plantCounts: plants.counts };
 }
