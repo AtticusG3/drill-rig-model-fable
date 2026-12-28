@@ -1,94 +1,195 @@
-// Stage 7.1 Live: a stand picked up from the setback is not lifted off it, or pushed into it, until
-// the elevator doors are closed on it (fix round 2, code review N2).
+// Stage 7.1 Live pick-up check (fix rounds 2 and 3, code review N2, M-1 and L-1; QA H1, H2 and M1).
 //
-// Live trip from the RigFeed simulator, seed 7. At the first pick-up the feed is changed, one case at
-// a time, the way the round 2 code review probed it: the reported block 3 m higher, 0.2 m lower or
-// 5 m lower; the feed stopped; or the mode changed to Drilling. The plain feed is run as well.
-// On every tick of every case:
-//   - a stand that the elevator carries (attach 'elevator') is latched with the doors at least
-//     0.999 closed (the B1-02 threshold);
-//   - a stand that is not yet held stands still where it was taken: its pin on the setback deck and
-//     its top where the take put it, both within 1e-6 m.
-// Each case must reach its end: a stand taken and the case applied, and then either the stand held
-// with the doors shut, or put back in its slot with nothing latched, or (mode case) Live left.
-//
-//   node scripts/stage71-live-unlatched.mjs
+// Live from the RigFeed simulator, drilling and trip, seeds 7 and 11. Each case runs a plain feed or
+// changes the feed at one point of the first pick-up:
+//   whole run:  feed at double or triple rate, block reading 0.10 m high, block +/-0.3 m square wave
+//               (period 0.8 s), all from the first take on
+//   at a phase: the take tick, doors 0.3 closed, doors 0.7 closed, latched, or swinging (plumb 0.3):
+//               block 3 m higher for 10 s, 0.2 m lower held, 5 m lower for 10 s, feed stopped 15 s,
+//               link lost 12 s (no samples, past the lost limit), mode changed to Drilling, or a
+//               reset followed by Live again
+// On every tick:
+//   - a stand carried by the elevator (attach 'elevator') is latched with the doors at least 0.999
+//     closed (the B1-02 threshold);
+//   - a stand not yet held stands still where it was taken: pin on the setback deck and top where the
+//     take put it, within 1e-6 m;
+//   - its slot is empty while it is in hand (no stand taken twice);
+//   - every drawn elevator part is at least 0.010 m from handled pipe, the string and any stand; the
+//     gripping faces, only while the doors are at least 0.999 closed, may overlap by up to 0.002 m
+//     (the B1-01 rule, the same shared shape and distance as the B1-01 and clearance checks); a
+//     distance that is not finite fails;
+//   - the elevator turns no more than 5 degrees a tick (B1-02), apart from the tick of a reset.
+// Over the run (the ledger), from the first take until the feed has made 2 more connections or racked
+// 2 more stands than at the event:
+//   - takes, holds and returns are counted. A stand is taken at most once a visit of the block to the
+//     racking board: no take within 1 s of a return of the same slot, and at most one return a visit;
+//   - in drilling, every connection the feed makes after a pick-up has the model's stand in it: each
+//     made-up connection follows a hold (no connection with no stand carried), unless the event left
+//     Live (mode change) or the stand was never in reach;
+//   - the model's setback count ends equal to the feed's, or no further off than main's at the same
+//     point (main's offsets in trip are inherited, recorded in MAIN_SETBACK_OFFSET).
+// The plain cases must take and hold every stand the feed takes, so a check with no pick-ups fails.
+//   node scripts/stage71-live-unlatched.mjs [--quick]    (--quick: seed 7 only)
+import * as THREE from 'three';
 import { makeRig, DT, fmt, L } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
+import { STAND } from '../src/sim/rigState.js';
+import { elevatorShape } from '../src/sim/elevatorShape.js';
+import { handledPipe, partPipeGap } from './lib/elevator-gap.mjs';
 
-const CLOSED = 0.999, TOL = 1e-6;
-const CASES = [
-  ['plain feed', null],
-  ['block 3 m higher', { shift: 3 }],
-  ['block 0.2 m lower', { shift: -0.2 }],
-  ['block 5 m lower', { shift: -5 }],
-  ['feed stopped', { stop: true }],
-  ['mode changed to Drilling', { mode: 'drilling' }],
-];
+const CLOSED = 0.999, TOL = 1e-6, CLEAR = 0.010, GRIP_OVERLAP = 0.002, TURN_MAX = 5;
+const QUICK = process.argv.includes('--quick');
+const SEEDS = QUICK ? [7] : [7, 11];
+const PROGRAMS = ['drilling', 'trip'];
+const WHOLE = ['plain', 'rate2', 'rate3', 'offset10', 'wave'];
+const EVENTS = ['up3', 'dn0.2hold', 'dn5', 'stop', 'lost', 'mode', 'reset'];
+const PHASES = ['take', 'e30', 'e70', 'held', 'swing'];
+// main (be17ff7) ends trip seed 7 and 11 with the model's setback this many stands off the feed's
+// (measured with this harness: the trip program's own racking offsets, not a pick-up fault)
+const MAIN_SETBACK_OFFSET = 3;
 
-function runCase(name, c) {
-  const feed = new RigFeed({ program: 'trip', seed: 7 });
+function runCase(program, seed, kase, phase) {
+  const rate = { rate2: 2, rate3: 3 }[kase] || 1;
+  const feed = new RigFeed({ program, seed });
   const v = new TelemetryValidator();
   const rig = makeRig();
   rig.live = new LiveDriver(v);
   rig.setMode('live');
-  const r = { name, ticks: 0, unheld: 0, carried: 0, fails: [], worstPin: 0, worstTop: 0, end: '' };
+  const r = { program, seed, kase, phase, ticks: 0, takes: 0, holds: 0, returns: 0, flicker: 0, conns: 0, connNoStand: 0, leastGap: Infinity, leastAt: '', leastGrip: Infinity, worstTurn: 0, fails: [], applied: null };
   const fail = (m) => { if (r.fails.length < 6) r.fails.push(m); };
-  let now = 0, next = 0, applied = false, take = null, after = 0, slot = -1;
-  for (let n = 0; n < 1500 * 30 && after < 15 * 30; n++) {
-    feed.step(DT); now += DT * 1000;
+  const fc = () => (program === 'trip' ? feed.state.standsRacked : feed.state.connections);
+  let now = 0, next = 0, shift = 0, shiftUntil = Infinity, blockUntil = -1, applied = false, started = false, target = null;
+  let prev = null, prevHeld = false, take = null, lastReturn = { slot: -1, n: -1e9 }, heldSinceConn = false, prevConn = false;
+  let prevUp = null, resetTick = -1, leftLive = false, visitReturns = 0;
+  const whole = WHOLE.includes(kase) && kase !== 'plain';
+  for (let n = 0; n < 2400 * 30; n++) {
+    feed.step(DT * rate); now += DT * 1000;
     if (now >= next) {
       next += 200;
       const m = feed.sample();
-      if (!(applied && c && c.stop)) {
-        if (applied && c && c.shift) m.blockHeight = +(m.blockHeight + c.shift).toFixed(3);
-        m.ts = 1.7e12 + Math.round(now);
-        v.ingest(JSON.stringify(m), now);
-      }
+      if (now >= shiftUntil) shift = 0;
+      if (started && kase === 'offset10') m.blockHeight = +(m.blockHeight + 0.10).toFixed(3);
+      if (started && kase === 'wave') m.blockHeight = +(m.blockHeight + (Math.floor(now / 400) % 2 ? 0.3 : -0.3)).toFixed(3);
+      if (shift) m.blockHeight = +(m.blockHeight + shift).toFixed(3);
+      if (!(now < blockUntil)) { m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
     }
     rig.update(DT, now);
     r.ticks++;
-    const s = rig.state, st = rig.live && rig.live.stand, t = s.stand;
-    if (t && t.attach === 'elevator') {
-      r.carried++;
-      if (!(s.elevator >= CLOSED) || !t.latched) fail(`stand carried by the elevator with the doors ${fmt(s.elevator, 3)} closed, latched ${t.latched} at tick ${n}`);
+    let s = rig.state, live = rig.live, st = live ? live.stand : null, t = s.stand;
+    // ledger
+    if (st && st !== prev) {
+      r.takes++;
+      if (st.slot === lastReturn.slot && n - lastReturn.n < 30) r.flicker++;
+      take = { top: t.top.clone(), axis: t.axis.clone() };
+      if (!started) { started = true; target = null; }
     }
-    if (st && !st.held && t) {
-      r.unheld++;
-      if (!take) { take = { top: t.top.clone(), axis: t.axis.clone() }; slot = st.slot; }
-      const pinY = t.top.y + t.axis.y * t.len;
-      const dPin = Math.abs(pinY - L.setbackY), dTop = t.top.distanceTo(take.top) + t.axis.distanceTo(take.axis);
-      if (!(dPin <= r.worstPin)) r.worstPin = Number.isFinite(dPin) ? dPin : Infinity;
-      if (!(dTop <= r.worstTop)) r.worstTop = Number.isFinite(dTop) ? dTop : Infinity;
-      if (!(dPin <= TOL)) fail(`stand not yet held has its pin ${fmt(pinY - L.setbackY, 4)} m off the setback deck at tick ${n}, doors ${fmt(s.elevator, 3)}`);
-      if (!(dTop <= TOL)) fail(`stand not yet held moved ${fmt(dTop, 4)} m from where it was taken at tick ${n}, doors ${fmt(s.elevator, 3)}`);
-      if (!applied && c) { applied = true; if (c.mode) rig.setMode(c.mode); }
-      if (!c) applied = true;
+    if (!st && prev && !prevHeld && !prev.stabbed && s.setback[prev.slot]) { r.returns++; lastReturn = { slot: prev.slot, n }; visitReturns++; }
+    if (st && st.held && !prevHeld) { r.holds++; heldSinceConn = true; }
+    if (s.connected && !prevConn && started && program === 'drilling') { r.conns++; if (!heldSinceConn && !leftLive) r.connNoStand++; heldSinceConn = false; }
+    prevConn = s.connected;
+    // the event, once, at its phase of the first pick-up
+    if (!applied && started && !whole && kase !== 'plain') {
+      const hit = phase === 'take' ? !!st : phase === 'e30' ? st && !st.held && s.elevator > 0.3 : phase === 'e70' ? st && !st.held && s.elevator > 0.7
+        : phase === 'held' ? st && st.held : phase === 'swing' ? st && st.plumb > 0.3 : false;
+      if (hit) {
+        applied = true; target = fc() + 2;
+        r.applied = { n, doors: +s.elevator.toFixed(3), held: !!(st && st.held) };
+        if (kase === 'up3') { shift = 3; shiftUntil = now + 10000; } else if (kase === 'dn0.2hold') shift = -0.2;
+        else if (kase === 'dn5') { shift = -5; shiftUntil = now + 10000; } else if (kase === 'stop') blockUntil = now + 15000;
+        else if (kase === 'lost') blockUntil = now + 12000;
+        else if (kase === 'mode') { rig.setMode('drilling'); leftLive = true; resetTick = n; }
+        else if (kase === 'reset') { rig.reset(); rig.setMode('live'); resetTick = n; }
+        // the rest of this tick is measured on the state the event left
+        s = rig.state; st = live.stand; t = s.stand;
+        if (!st) prevHeld = false;
+      }
     }
-    if (!st) take = null;
-    if (applied) after++;
-    if (c && c.mode && applied && rig.mode !== 'live') { after = Math.max(after, 15 * 30 - 30); }
+    if ((whole || kase === 'plain') && started && target === null) { applied = true; target = fc() + 2; r.applied = { n }; }
+    // per tick: a stand in hand
+    if (t && st) {
+      if (t.attach === 'elevator' && !(t.latched && s.elevator >= CLOSED)) fail(`stand carried by the elevator with the doors ${fmt(s.elevator, 3)} closed, latched ${t.latched}, tick ${n}`);
+      if (!st.held && take) {
+        const pinY = t.top.y + t.axis.y * STAND, dPin = Math.abs(pinY - L.setbackY), dTop = t.top.distanceTo(take.top) + t.axis.distanceTo(take.axis);
+        if (!(dPin <= TOL) || !(dTop <= TOL)) fail(`stand not yet held moved: pin ${fmt(pinY - L.setbackY, 4)} m off the deck, top ${fmt(dTop, 4)} m, tick ${n}, doors ${fmt(s.elevator, 3)}`);
+      }
+      if (s.setback[t.slot]) fail(`slot ${t.slot} full while its stand is in hand, tick ${n}`);
+    }
+    // per tick: elevator to pipe
+    if (started) {
+      const pieces = handledPipe(s, L.rotaryTopY);
+      if (pieces.length) {
+        const closed = s.elevator >= CLOSED;
+        for (const p of elevatorShape(s).parts) {
+          const { gap, who } = partPipeGap(p, pieces);
+          if (!Number.isFinite(gap)) { fail(`non-finite distance ${p.name}, tick ${n}`); continue; }
+          if (p.kind === 'grip' && closed) {
+            if (gap < r.leastGrip) r.leastGrip = gap;
+            if (gap < -GRIP_OVERLAP - 1e-9) fail(`${p.name} into ${who} by ${fmt(-gap, 4)} m (closed faces may overlap ${GRIP_OVERLAP}), tick ${n}`);
+            continue;
+          }
+          if (gap < r.leastGap) { r.leastGap = gap; r.leastAt = `${p.name} to ${who}, tick ${n}, q ${fmt(s.q, 2)}, doors ${fmt(s.elevator, 2)}, "${s.label}"`; }
+          if (gap < CLEAR - 1e-9) fail(`${p.name} ${fmt(gap, 4)} m from ${who} (limit ${CLEAR}), tick ${n}, doors ${fmt(s.elevator, 2)}, "${s.label}"`);
+        }
+      }
+      const up = new THREE.Vector3().fromArray(s.elevatorUp);
+      // a reset and a Live hand-back settle the elevator at once: the ticks the contract exempts
+      if (prevUp && n !== resetTick && n !== resetTick + 1) {
+        const a = prevUp.angleTo(up) * 180 / Math.PI;
+        if (a > r.worstTurn) r.worstTurn = a;
+        if (a > TURN_MAX + 1e-9) fail(`elevator turned ${fmt(a, 2)} deg in one tick (limit ${TURN_MAX}), tick ${n}`);
+      }
+      prevUp = up;
+    }
+    if (st && st.held) visitReturns = 0;
+    if (visitReturns > 1) fail(`${visitReturns} returns in one visit of the block, tick ${n}`);
+    if (!st && live && live.visit === null) visitReturns = 0;
+    prev = st; prevHeld = !!(st && st.held);
+    if (applied && target !== null && fc() >= target && !s.stand) break;
+    if (leftLive && rig.mode !== 'live' && applied && n > r.applied.n + 30 * 30) break;
   }
-  const s = rig.state, st = rig.live && rig.live.stand;
-  const latched = ['stand', 'single', 'build'].filter((k) => s[k] && s[k].latched && s[k].attach === 'elevator');
-  if (!applied) r.end = 'no stand was picked up: NOT reached';
-  else if (c && c.mode) r.end = rig.mode !== 'live' ? `left Live for ${rig.mode}; slot ${slot} ${s.setback[slot] ? 'full' : 'empty'}` : 'still in Live: NOT reached';
-  else if (st && st.held) r.end = `stand from slot ${slot} held, doors ${fmt(s.elevator, 3)}`;
-  else if (!st && s.setback[slot] && !latched.length) r.end = `stand back in slot ${slot}, nothing latched`;
-  else if (!st && !s.stand) r.end = `stand taken from slot ${slot} into the string or racked`;
-  else r.end = `stand from slot ${slot} still not held after 15 s: NOT reached`;
-  r.ok = !r.fails.length && !/NOT reached/.test(r.end) && r.unheld > 0;
+  const s = rig.state;
+  r.setback = s.setback.filter(Boolean).length; r.feedSetback = feed.state.setback.filter(Boolean).length;
+  if (!started) fail('no stand was ever taken');
+  else if (!applied) fail('the event never applied');
+  else if (!leftLive && fc() < target) fail(`the feed made ${fc()} of ${target} connections or stands by the end`);
+  if (r.flicker) fail(`${r.flicker} takes within 1 s of a return of the same slot`);
+  if (r.connNoStand) fail(`${r.connNoStand} connections made with no stand carried`);
+  const off = Math.abs(r.setback - r.feedSetback);
+  if (!leftLive && kase !== 'reset' && off > (program === 'trip' ? MAIN_SETBACK_OFFSET : 0)) fail(`setback ${r.setback} in the model, ${r.feedSetback} in the feed`);
+  if ((kase === 'plain' || whole) && r.holds < r.takes - (program === 'trip' ? r.returns : 0)) fail(`${r.takes} stands taken, ${r.holds} held`);
+  if (kase === 'plain' && r.holds === 0) fail('no stand was held on the plain feed');
+  r.ok = !r.fails.length;
   return r;
 }
 
+let cases = [];
+for (const program of PROGRAMS) for (const seed of SEEDS) {
+  for (const k of WHOLE) cases.push([program, seed, k, '-']);
+  // in trip the feed racks stands: a stand the model takes at the board is never swung to the well
+  // (main takes and puts it back the same way), so there is no swinging phase to change the feed in
+  for (const e of EVENTS) for (const p of PHASES) if (!(program === 'trip' && p === 'swing')) cases.push([program, seed, e, p]);
+}
+// --case program:seed:kind[:phase] runs the cases that match (any part may be *)
+const pick = process.argv.indexOf('--case');
+if (pick > 0) {
+  const want = process.argv[pick + 1].split(':');
+  cases = cases.filter((c) => want.every((w, i) => w === '*' || String(c[i]) === w));
+}
 let failed = 0;
-for (const [name, c] of CASES) {
-  const r = runCase(name, c);
+const tot = { takes: 0, holds: 0, returns: 0, conns: 0, connNoStand: 0 };
+let least = { gap: Infinity, at: '' }, leastGrip = Infinity, worstTurn = 0;
+for (const c of cases) {
+  const r = runCase(...c);
+  for (const k of Object.keys(tot)) tot[k] += r[k];
+  if (r.leastGap < least.gap) least = { gap: r.leastGap, at: `${r.program} ${r.seed} ${r.kase}@${r.phase}: ${r.leastAt}` };
+  leastGrip = Math.min(leastGrip, r.leastGrip); worstTurn = Math.max(worstTurn, r.worstTurn);
   if (!r.ok) failed++;
-  console.log(`${r.ok ? 'PASS' : 'FAIL'}  Live trip, ${name}: ${r.ticks} ticks, ${r.unheld} with a stand not yet held, ${r.carried} with a stand carried; pin off the deck at most ${fmt(r.worstPin, 6)} m, top moved at most ${fmt(r.worstTop, 6)} m (limit ${TOL}); end: ${r.end}`);
+  console.log(`${r.ok ? 'PASS' : 'FAIL'}  Live ${r.program} seed ${r.seed} ${r.kase}${r.phase === '-' ? '' : '@' + r.phase}: takes ${r.takes}, holds ${r.holds}, returns ${r.returns}${r.program === 'drilling' ? `, connections ${r.conns} (${r.connNoStand} with no stand)` : ''}; least elevator gap ${fmt(r.leastGap, 4)} m, closed faces ${Number.isFinite(r.leastGrip) ? fmt(r.leastGrip, 4) : '-'} m, largest turn ${fmt(r.worstTurn, 2)} deg; setback ${r.setback} (feed ${r.feedSetback}); ${r.ticks} ticks`);
   for (const f of r.fails) console.log(`      ${f}`);
 }
-console.log(`\n${CASES.length - failed}/${CASES.length} Live unlatched stand checks passed`);
+console.log(`\ntotals: takes ${tot.takes}, holds ${tot.holds}, returns ${tot.returns}, drilling connections ${tot.conns} (${tot.connNoStand} with no stand)`);
+console.log(`least elevator gap to pipe ${fmt(least.gap, 4)} m (limit ${CLEAR}) at ${least.at}; closed gripping faces ${fmt(leastGrip, 4)} m (overlap limit ${GRIP_OVERLAP}); largest turn ${fmt(worstTurn, 2)} deg a tick (limit ${TURN_MAX})`);
+console.log(`\n${cases.length - failed}/${cases.length} Live pick-up checks passed`);
 process.exit(failed ? 1 : 0);
