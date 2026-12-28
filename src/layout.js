@@ -104,6 +104,10 @@ export const LAYOUT = Object.freeze({
   handlerEarCheekX: 0.05,            // m, cheek centres either side of the link eye plane, assumption (clears the 0.028 m eye half thickness)
   handlerEarCheekUp: 0.1,            // m, cheeks stand this far above the pin, so the eye and link show below, assumption
   handlerEarPinR: 0.045,             // m, pipe handler link ear pin radius, assumption (same as the elevator trunnion)
+  handlerEarPinOverhang: 0.03,       // m, the ear pin stands this much longer than the two cheeks it crosses, assumption
+  handlerEarWeb: [0.34, 0.12],       // m, web from each ear back to the handler ring: length across, height, assumption (depth is the cheek depth)
+  handlerEarWebIn: 0.2,              // m, web centre this far inboard of the link pivot, so it reaches the handler ring, assumption
+  handlerEarWebDrop: 0.06,           // m, web top this far below the cheek top, assumption
   // Elevator door and link tilt hydraulics (stage 7 part B1, src/sim/hydraulicsShape.js). Model values
   // from the job 4 cylinder study, all assumptions: no maker's drawing is followed.
   // Door cylinders: one each side on top of the elevator, on the hinge side clear of the bore. Elevator
@@ -202,7 +206,6 @@ export const LAYOUT = Object.freeze({
   // Power slips, bowl and lift cylinders (stage 7 part B1, src/sim/slipsShape.js). Model values are
   // marked as assumptions; none are taken from one maker's drawing.
   slipsTaperDeg: 9.46,        // bowl and segment back taper a side: 4 inches per foot on the diameter, from published handling tool catalogues
-  slipsPipeR: 0.0635,         // die face radius when set: the 0.127 m pipe body (pipeOD / 2)
   slipsToe: 0.045,            // segment thickness at its bottom, die face to back, assumption
   slipsSetTop: 8.24,          // segment top when set, recessed 0.21 m in the bowl so the elevator clears it, assumption from the stage 7 slips study
   slipsHeight: 0.40,          // segment height, assumption (catalogue slips are about 0.4 m long)
@@ -418,6 +421,10 @@ export const LAYOUT = Object.freeze({
   inletBracketStart: [-0.53, 4.6, -0.41],   // m, lug bracket root on the motor casing, local to the quill datum, assumed
   inletBracketCorner: [-0.95, 4.6, -0.55],  // m, bend that takes the bracket behind the hose, assumed
   inletBracketR: 0.03,         // m, bracket bar radius, assumed
+  inletPipeInset: 0.04,        // m, the gooseneck pipe starts this far inside the swivel housing wall, so no seam shows, assumed
+  inletUnionTop: 0.02,         // m, top of the hammer union nut above the hose inlet point, assumed
+  inletCollarLength: 0.1,      // m, flange collar where the pipe leaves the housing, assumed
+  inletCollarOver: 0.03,       // m, collar radius over the pipe radius, assumed
 
   // Hydraulic catwalk: trough tail rides on the base, rig end lifts to the V-door
   catwalkZ0: 6.5,

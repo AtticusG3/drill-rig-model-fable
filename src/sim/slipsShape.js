@@ -10,7 +10,7 @@ import { LAYOUT as L } from '../layout.js';
  * marked joint 'fitting' are centred on a hose end (on the first crosshead and on the bowl flange).
  */
 export const SLIPS = {
-  taperDeg: L.slipsTaperDeg, pipeR: L.slipsPipeR, toe: L.slipsToe, setTop: L.slipsSetTop, height: L.slipsHeight, lift: L.slipsLift,
+  taperDeg: L.slipsTaperDeg, pipeR: L.pipeOD / 2, toe: L.slipsToe, setTop: L.slipsSetTop, height: L.slipsHeight, lift: L.slipsLift,
   halfArc: L.slipsHalfArc, mids: L.slipsMids, handleDrop: L.slipsHandleDrop, slotHalf: L.slipsSlotHalf, wellHalf: L.slipsWellHalf,
   bowlBottom: L.slipsBowlBottom, bowlOuter: L.slipsBowlOuter, flangeOuter: L.slipsFlangeOuter, armHalf: L.slipsArmHalf,
   cylR: L.slipsCylR, mountSide: L.slipsMountSide, barrelR: L.slipsBarrelR, rodR: L.slipsRodR, barrelLen: L.slipsBarrelLen, rodLen: L.slipsRodLen,

@@ -7,7 +7,7 @@ import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
 import { buildGroupMeshes, placeGroupMeshes, groupParts, RodChain } from './primMeshes.js';
 import { hydraulicsShape } from '../sim/hydraulicsShape.js';
-import { hoseInletFittings, topDriveInletMount } from '../structure.js';
+import { hoseInletFittings, topDriveInletMount, handlerEarParts } from '../structure.js';
 
 /**
  * Hoisting assembly: integrated travelling block-hook + top drive. The group
@@ -67,11 +67,11 @@ export function buildHoistingAssembly(mast) {
     handlerGroup.add(box(0.14, 0.75, 0.18, MATERIALS.topDriveDark, sx * 0.34, 0.15, 0));     // backup wrench legs
     handlerGroup.add(box(0.14, 0.12, 0.3, MATERIALS.topDriveDark, sx * 0.19, -0.18, 0));     // backup jaws at the saver sub
   }
-  for (const sx of [-1, 1]) {
-    // link ear: two forged cheeks with a pin across them; the link's upper eye hangs on the pin between them
-    for (const k of [-1, 1]) handlerGroup.add(box(L.handlerEarCheek[0], L.handlerEarCheek[1], L.handlerEarCheek[2], MATERIALS.topDriveDark, sx * L.linkPivotX + k * L.handlerEarCheekX, L.linkPivotLocal + L.handlerEarCheekUp, 0));
-    handlerGroup.add(cylX(L.handlerEarPinR, 2 * L.handlerEarCheekX + L.handlerEarCheek[0] + 0.03, MATERIALS.forgedSteel, 12, sx * L.linkPivotX, L.linkPivotLocal, 0));
-    handlerGroup.add(box(0.34, 0.12, L.handlerEarCheek[2], MATERIALS.topDriveDark, sx * (L.linkPivotX - 0.2), L.linkPivotLocal + L.handlerEarCheekUp + L.handlerEarCheek[1] / 2 - 0.06, 0));   // web back to the handler ring
+  // link ears: two forged cheeks each side with a pin across them (the link's upper eye hangs on the
+  // pin between them) and a web back to the handler ring, from the shared part list in src/structure.js
+  for (const p of handlerEarParts()) {
+    if (p.box) handlerGroup.add(box(...p.box, MATERIALS.topDriveDark, ...p.at));
+    else handlerGroup.add(cylX(...p.cylX, MATERIALS.forgedSteel, 12, ...p.at));
   }
   group.add(handlerGroup);
   // mud inlet gooseneck on top (rotary hose attaches here)

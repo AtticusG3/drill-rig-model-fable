@@ -15,7 +15,7 @@
 import * as THREE from 'three';
 import { LAYOUT } from '../../src/layout.js';
 import { primMatrix, primFlip } from '../../src/rig/primMeshes.js';
-import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings, topDriveInletMount } from '../../src/structure.js';
+import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings, topDriveInletMount, handlerEarParts } from '../../src/structure.js';
 import { hoseSag } from '../../src/hoseSag.js';
 import { slipsShape } from '../../src/sim/slipsShape.js';
 import { roughneckShape } from '../../src/sim/roughneckShape.js';
@@ -413,15 +413,12 @@ export function movedOnPurposeRules() {
   // the well centre at the hoist, turned by handlerYaw, pi at reset; every piece is symmetric about its
   // own centre, so the turn only mirrors x): per side two cheek boxes, a 12 sided pin along x
   // (geometry box: half length along x, +-r across), and a web box back to the handler ring
-  const handlerEars = [-1, 1].flatMap((sx0) => {
-    const sx = -sx0, q = L.qReset, [ct, ch, cd] = L.handlerEarCheek;
-    const bx = (w, h, d, x, y, z) => [[x - w / 2, q + y - h / 2, z - d / 2], [x + w / 2, q + y + h / 2, z + d / 2]];
-    const pinLen = 2 * L.handlerEarCheekX + ct + 0.03, r = L.handlerEarPinR;
-    return [
-      ...[-1, 1].map((k) => bx(ct, ch, cd, sx * L.linkPivotX + k * L.handlerEarCheekX, L.linkPivotLocal + L.handlerEarCheekUp, 0)),
-      [[sx * L.linkPivotX - pinLen / 2, q + L.linkPivotLocal - r, -r], [sx * L.linkPivotX + pinLen / 2, q + L.linkPivotLocal + r, r]],
-      bx(0.34, 0.12, cd, sx * (L.linkPivotX - 0.2), L.linkPivotLocal + L.handlerEarCheekUp + ch / 2 - 0.06, 0),
-    ];
+  // the pipe handler link ears, from the same part list the view draws (src/structure.js), at reset:
+  // the handler turned to yaw pi, so local x is world -x (z is symmetric), raised by the reset q
+  const handlerEars = handlerEarParts().map((p) => {
+    const q = L.qReset, [x, y, z] = [-p.at[0], q + p.at[1], -p.at[2]];
+    const [w, h, d] = p.box ?? [p.cylX[1], 2 * p.cylX[0], 2 * p.cylX[0]];
+    return [[x - w / 2, y - h / 2, z - d / 2], [x + w / 2, y + h / 2, z + d / 2]];
   });
   const STAND = L.pipeJointLength * L.standJoints;
   const halfX = mastHalfXAtY;

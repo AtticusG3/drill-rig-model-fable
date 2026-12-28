@@ -177,19 +177,38 @@ export function hoseInletFittings() {
  * behind the hose and carries the safety cable anchor lug. Plain segments [a, b, r] so the view draws
  * and the clearance check measures the same parts. Sizes are the assumed values in src/layout.js.
  */
+/**
+ * The pipe handler link ears, in the pipe handler's local frame (x across, y up from the quill datum):
+ * for each side two forged cheeks, the pin across them and a web back to the handler ring. Boxes are
+ * { box: [w, h, d], at: [x, y, z] }; the pin is { cylX: [r, length], at }. The view draws these and the
+ * stage 4 moved-equipment rule predicts its boxes from them. Sizes are in src/layout.js.
+ */
+export function handlerEarParts() {
+  const [ct, ch, cd] = L.handlerEarCheek, [ww, wh] = L.handlerEarWeb;
+  const cheekY = L.linkPivotLocal + L.handlerEarCheekUp;
+  const out = [];
+  for (const sx of [-1, 1]) {
+    const x = sx * L.linkPivotX;
+    for (const k of [-1, 1]) out.push({ side: sx, kind: 'cheek', box: [ct, ch, cd], at: [x + k * L.handlerEarCheekX, cheekY, 0] });
+    out.push({ side: sx, kind: 'pin', cylX: [L.handlerEarPinR, 2 * L.handlerEarCheekX + ct + L.handlerEarPinOverhang], at: [x, L.linkPivotLocal, 0] });
+    out.push({ side: sx, kind: 'web', box: [ww, wh, cd], at: [sx * (L.linkPivotX - L.handlerEarWebIn), cheekY + ch / 2 - L.handlerEarWebDrop, 0] });
+  }
+  return out;
+}
+
 export function topDriveInletMount(n = 8) {
   const [ix, iy, iz] = L.hoseInlet;
   const d = Math.hypot(ix, iz), ux = ix / d, uz = iz / d;                  // outward toward the inlet
-  const r0 = L.swivelHousingR - 0.04;                                    // starts just inside the housing wall
+  const r0 = L.swivelHousingR - L.inletPipeInset;                                    // starts just inside the housing wall
   const p0 = [ux * r0, L.swivelHousingY, uz * r0];
   const p1 = [ux * (r0 + L.inletPipeReach), L.swivelHousingY, uz * (r0 + L.inletPipeReach)];
-  const p3 = [ix, iy + 0.02, iz];                                        // top of the hammer union nut
-  const p2 = [ix, iy + 0.02 + L.inletPipeRise, iz];
+  const p3 = [ix, iy + L.inletUnionTop, iz];                                        // top of the hammer union nut
+  const p2 = [ix, iy + L.inletUnionTop + L.inletPipeRise, iz];
   const at = (t) => p0.map((_, i) => (1 - t) ** 3 * p0[i] + 3 * (1 - t) ** 2 * t * p1[i] + 3 * (1 - t) * t * t * p2[i] + t ** 3 * p3[i]);
   const pipe = [];
   for (let i = 0; i < n; i++) pipe.push([at(i / n), at((i + 1) / n), L.inletPipeR]);
   // flange collar where the pipe leaves the housing
-  pipe.push([p0, [ux * (r0 + 0.1), p0[1], uz * (r0 + 0.1)], L.inletPipeR + 0.03]);
+  pipe.push([p0, [ux * (r0 + L.inletCollarLength), p0[1], uz * (r0 + L.inletCollarLength)], L.inletPipeR + L.inletCollarOver]);
   const a = L.hoseInletAnchor;
   const bracket = [L.inletBracketStart, L.inletBracketCorner, a].reduce((out, p, i, all) => {
     if (i > 0) out.push([all[i - 1], p, L.inletBracketR]);

@@ -208,8 +208,11 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 The floor tools are drawn from the pure shapes in `src/sim/`. Every size, position and speed they use
 is in `src/layout.js`, down to bolt heads, pins and hose handle lengths, and each has a source or is
 marked as an assumption there. Values that follow from another size (the door top from the elevator
-section, the link bar radius) are worked out from it, not copied. Only plain maths factors (halves,
-angle conversions) stay in the shape files.
+section, the link bar radius, the slips die radius from the pipe body) are worked out from it, not
+copied. Only plain maths factors (halves, angle conversions) stay in the shape files. The same holds
+for what B1 added outside them: the pipe handler link ears (`handlerEarParts` in `src/structure.js`)
+and the top drive hose inlet gooseneck (`topDriveInletMount`) take every size from `src/layout.js`,
+and the view and the checks read those same functions.
 
 - **Power slips.** Three tapered segments with dies in a bowl in the rotary. Three lift cylinders, one
   behind each segment, raise and lower them on arms, and a hose runs to the first cylinder's crosshead.
