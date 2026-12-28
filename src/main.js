@@ -16,6 +16,8 @@ import { ParticleSystem } from './site/particles.js';
 import { buildTraffic } from './site/vehicles.js';
 import { buildWildlife } from './site/wildlife.js';
 import { createDayNight } from './site/dayNight.js';
+import { createNightSky } from './sky/nightSky.js';
+import { buildSeasonal } from './site/seasonal/index.js';
 import { TelemetryValidator } from './telemetry/validator.js';
 import { LiveDriver } from './telemetry/liveDriver.js';
 import { TelemetryClient } from './telemetry/client.js';
@@ -65,7 +67,8 @@ const traffic = buildTraffic(particles);
 const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
-const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife });
+const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
+const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
 /* ---------------- Sun shadow fit ----------------
  * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
@@ -80,13 +83,14 @@ const live = { validator, driver: new LiveDriver(validator), client: new Telemet
 
 const labels = createLabels(scene, hoist);
 const rig = {
-  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, live,
+  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, sky, live,
   obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group],
 };
 const animator = new RigAnimator(rig);
 rig.animator = animator;
 animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
+rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
 const ui = createUI({ animator, rig, cameraRig, labels, renderer });
 
 // keyboard camera presets
@@ -107,6 +111,7 @@ function stepSite(sdt) {
   if (site.enabled) wildlife.update(sdt, site.time);
   particles.update(sdt);
   dayNight.update(sdt);
+  rig.seasonal.update(sdt);
 }
 site.step = stepSite;
 

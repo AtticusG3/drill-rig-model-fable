@@ -38,6 +38,8 @@ npm run check:elevator  # stage 7 part B1 elevator against handled pipe (about 9
 npm run check:slips     # power slips: set, pulled, taper, cylinders and hose (about 1 min)
 npm run check:roughneck # iron roughneck: grip, travel clearance, cylinders and hoses (about 1 min)
 npm run check:hydraulics # elevator door and link tilt cylinders and hoses (about 2 min)
+npm run check:eggs   # headless calendar easter egg checks; add -- <id> for one day (see docs/easter-eggs.md)
+npm run check:sky    # night sky positions against the almanac, and the mirror test (see section 8)
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
 node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
 ```
@@ -58,7 +60,9 @@ The code is split into a **pure simulation** (no meshes, runs in Node) and a **v
 | Animator | `src/animations.js` | Owns state + sequencer, mode changes, manual control, pushes state into the scene each frame |
 | Floor tool shapes | `src/sim/elevatorShape.js`, `slipsShape.js`, `roughneckShape.js`, `hydraulicsShape.js` | Pure shapes (boxes, rods, rings) of the elevator, power slips, iron roughneck and the elevator door and link tilt hydraulics for a rig state. The view draws them and the checks measure them, so both use the same geometry |
 | Rig views | `src/rig/*.js` | `mast`, `substructure`, `topDrive` (block, top drive, links, elevator, drilling line), `drillString`, `floorEquipment` (slips, iron roughneck, setback stands), `drawworks`, `pipeHandling` (racks, catwalk, transfer joint), `mudSystem`, `wellControl`, `auxiliary`, `thirdParty` (DD office, MWD/LWD unit, mud engineer lab, utes, windsock, signage) |
+| Night sky | `src/sky/*.js` | `astro` (sidereal time, precession, sun and moon), `starCodec` and `starData` (packed catalogue stars), `nightSky` (star points, moon, calendar day), `skyChunk` (Milky Way and moon in the sky dome shader) |
 | Site | `src/site/*.js` | `terrain` (ground height, road centreline, wind), `vehicles` (truck models, routes, traffic controller, dust, spray, wet ground), `wildlife` (cattle, horses, kites, tumbleweeds), `dayNight` (sun / moon, sky colours, rig lighting), `particles`, `signs` |
+| Calendar easter eggs | `src/site/seasonal/` | `holidays` (date rules), `catalogue`, `controller` (picks the day, stops and removes it), `kit` (shared helpers), `days/` (one module per day, holding its own sizes). Reads the rig state, never writes to it |
 | Live telemetry | `src/telemetry/*.js` | `validator` (units, plausibility, spike filter, cross-checks, link state), `liveDriver` (maps the validated feed onto the rig state and infers pipe handling), `client` (WebSocket with reconnect) |
 | Rendering | `src/scene.js`, `src/materials.js`, `src/environment.js`, `src/geometry.js` | Renderer, lights, procedural sky with drifting clouds (also baked into the image-based lighting), terrain, road, vegetation, stock bore, PBR materials and procedural textures, geometry helpers |
 | UI / labels / checks | `src/ui.js`, `src/labels.js`, `src/validation.js` | Control panel, CSS2D labels, 18 spatial + procedural checks |
@@ -73,7 +77,7 @@ Y-up, metres. **Well centre = (0, 0, 0); the wellbore axis is X = 0, Z = 0.**
 | −X | Drawworks, driller's cabin, standpipe (inside the mast on the drawworks face, behind well centre), VFD house, generators, fuel tank, toolpusher office, **DD office (−18.5, 15)** and **MWD/LWD unit (−29.5, 15)** |
 | +Z (front) | V-door, setback and fingerboard (16 slots either side of a 1.33 m centre lane, Z 2.9 and 3.3, fingerboard and walkway off the open V-door face), hydraulic catwalk (Z 6.5 → 38.8) |
 | −Z (rear) | Top drive guide rails, flowline, shakers, mud tanks, mud pumps, **mud engineer lab (14.5, −27)** |
-| Off the pad | Access road north of the gate (cattle grid, entry board), stock bore with windmill to the north-west (cattle), horse paddock to the east |
+| Off the pad | Access road south of the gate (cattle grid, entry board), stock bore with windmill to the south-west (cattle), horse paddock to the east, a dry creek to the north, and a fictional cattle station about 690 m north-west. Compass: north is −Z, east is +X (section 8). See [The country around the rig](docs/country.md) |
 
 Key elevations: drill floor 8.0 · rotary 8.45 · string in slips: tool joint 0.7 m above the rotary ·
 racking board 35 · water table / crown base 48 · crown sheaves ≈ 49.3 · hoist travel 9.35 → 39.8 m
@@ -251,7 +255,7 @@ contract runs.
 | *Live Telemetry* → address + *Connect* | Connects to a WebSocket feed and switches to Live telemetry mode |
 | *Reset* | String made up off bottom, setback and rack restocked |
 | *Run validation* | Re-runs all checks; results in the browser console |
-| *Traffic, livestock and tumbleweeds* | Turns the ambient site life on or off |
+| *Traffic, livestock and tumbleweeds* | Turns the ambient site life on or off, including any calendar easter egg |
 | *Call water truck* / *Call fuel truck* | Sends that truck in now (one truck on site at a time) |
 
 **Panel line and readouts.** The top of the panel always shows what the rig is doing, for example
@@ -314,6 +318,10 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   Paddocks are fenced off in logic: animals never enter the pad or the road corridor.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
+- **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date
+  picks the day. Nothing shows in Live telemetry or with site life off, and nothing in them moves if
+  the visitor's device asks for reduced motion. See
+  [Calendar easter eggs](docs/easter-eggs.md) for the days and how to preview them.
 
 ## 8. Day and night
 
@@ -325,6 +333,24 @@ the view looks along it, and the pad and rig keep their shadows when zoomed all 
 horizon haze, fog, clouds and the image-based lighting follow the sun, with a warm glow at dawn and
 dusk and stars at night. At dusk the four floodlight towers, the mast and racking-board lights, the
 cabin windows and the red crown beacon switch on; kites roost and dust dims with the light.
+
+**Night sky.** The site is set near Alpha, Queensland (23.65° S, 146.64° E, Australian Eastern
+Standard Time). In the model **north is −Z and east is +X**, so the access road runs south from the
+gate and the sun rises over the pipe racks. The stars, Milky Way and moon are the real sky over that
+place on a calendar day, turning with the site clock about the south celestial pole, 23.65° above
+the southern (+Z) horizon. The day starts as today's date at the site; add `?sky_date=YYYY-MM-DD`
+to the address to see another, and the automatic cycle moves on one day at each midnight. Code is in
+`src/sky/` (`astro` for the astronomy, `nightSky` for the star layer and moon, `skyChunk` for the
+Milky Way and moon in the sky dome). Stars fade toward the horizon, behind the painted clouds, in
+twilight, near a bright moon and a little under the rig's floodlights. `npm run check:sky` compares
+the computed altitude and azimuth of 74 star positions, the moon and the sun on five dates with the
+US Naval Observatory almanac and JPL Horizons, and fails if the sky is mirrored.
+
+| Part | Source | Licence |
+|---|---|---|
+| 2,865 stars to magnitude 5.5 (`src/sky/starData.js`) | [HYG database](https://github.com/astronexus/HYG-Database) v4.1 by David Nash, from Hipparcos, Yale Bright Star and Gliese. Cut to magnitude 5.5, moved to epoch 2025 and packed by `scripts/build-star-data.mjs` | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the packed table is shared under the same licence |
+| Milky Way (`src/sky/milkyway.jpg`, 1024 × 512) | [Gaia EDR3 colour of the sky](https://sci.esa.int/web/gaia/-/the-colour-of-the-sky-from-gaia-s-early-data-release-3-equirectangular-projection), ESA/Gaia/DPAC, acknowledgement A. Moitinho. Point stars removed with a median filter, black level lifted out, resized | [CC BY-SA 3.0 IGO](https://creativecommons.org/licenses/by-sa/3.0/igo/); the edited image is shared under the same licence |
+| Reference positions (`scripts/sky/reference.json`) | [USNO celestial navigation data](https://aa.usno.navy.mil/data/celnav) and [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) | US government works, public domain |
 
 ## 9. Live telemetry (external rig control)
 
@@ -666,7 +692,7 @@ portrait) and fails if any pad or mast point in view falls outside the sun's sha
 - Thread make-up advance (≈0.1 m) is not modelled; the derrickman and floor crew are implied by the motion, not modelled as figures.
 - The drill string below ground is a fixed 95 m visual. The simulator tracks bit depth and hole depth, but there is no hookload or torque.
 - Over-crown drilling-line wraps are straight links rather than arcs.
-- Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 361 with shadows on and 201 with shadows off at 1280x720 (4096 PCF soft shadow map); 477 with shadows on and 199 with shadows off at 390x844 with touch (2048 PCF shadow map).
+- Draw calls for one frame at the Overview preset, 11:00, pixel ratio 1, counted with `node scripts/stage4-check.mjs counts` (shadow pass and main pass): 403 with shadows on and 233 with shadows off at 1280x720 (4096 PCF soft shadow map); 456 with shadows on and 228 with shadows off at 390x844 with touch (2048 PCF shadow map).
 - The directional-drilling side is surface kit only (DD and MWD cabins); there is no well path, survey or toolface display.
 - Live telemetry animates the hoist, rotation, slips, pumps and stand handling at well centre. The catwalk, mousehole and iron roughneck are not driven by the feed, and trip-in on elevators is shown as made up to the top drive until the block geometry says otherwise.
 - **Live hole depth falls short when the feed sends no hole depth.** With no depths sent, or only bit depth, one weight on bit reading of 15 kN or less can end a spell of drilling, and the hole loses the ground the model's block had still to cover. In tests, normal sensor noise left it 0.3 to 0.4 m short over 10 m, and one low reading in five left it 16 to 27 m short over 67 m. If block height stops while bit depth keeps coming, the hole can stop deepening: in the worst test it gained 0.14 m while the feed drilled 9.8 m. Send `holeDepth` to avoid this.
@@ -675,5 +701,5 @@ portrait) and fails if any pad or mast point in view falls outside the sun's sha
 - In Live near the floor, the links tilt to clear it and the elevator can be drawn up to 0.78 m away from the string it is holding. Raising the block from there can straighten the links in one frame. Starting the pumps with the string in the elevator can move the string top 1.15 m in one frame.
 - A fault that persists (for example a block-height sensor reading feet as metres) is accepted after three agreeing samples, then clamped if it leaves the model's travel.
 - Stand building assumes a deep, cased mousehole that takes a double; rigs with a single-joint mousehole build doubles only.
-- Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time.
+- Animals and trucks are low-poly and do not react to each other; only one truck is on site at a time. On Driftmas the trucks do give way to the ute and trailer on the access road.
 - Livestock and tumbleweeds roam mostly outside the area that casts sun shadows (the pad and 60 m around it), so they use simple blob shadows.

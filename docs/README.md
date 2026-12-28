@@ -1,11 +1,13 @@
 # Docs home
 
-> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** everyone · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 | Page | What it covers |
 |---|---|
 | [Project README](../README.md) | Running it, architecture, procedures, controls, telemetry, limitations |
 | [AGENTS.md](../AGENTS.md) | Rules and commands for coding agents |
+| [Calendar easter eggs](easter-eggs.md) | The days built so far, how to preview, check and add one |
+| [The country around the rig](country.md) | Ground, trees, grass, termite mounds, creek and station near Alpha, with sources |
 | [Issue tracker](agents/issue-tracker.md) | Reading and writing issues in Gitea |
 | [Triage labels](agents/triage-labels.md) | What each issue label means |
 | [Domain docs](agents/domain.md) | Where terms and decisions are recorded |
@@ -28,6 +30,8 @@ The images in this folder are the screenshots used by the project README.
 
 <!-- backlinks:start -->
 - [AGENTS.md](../AGENTS.md)
+- [Calendar easter eggs](easter-eggs.md)
+- [The country around the rig](country.md)
 - [Domain docs](agents/domain.md)
 - [Grill: feed hardening (2026-12-23)](grill/2026-12-23-feed-hardening.md)
 - [Issue tracker](agents/issue-tracker.md)

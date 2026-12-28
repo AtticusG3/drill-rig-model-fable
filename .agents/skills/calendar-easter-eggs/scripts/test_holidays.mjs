@@ -33,6 +33,9 @@ eq("programmers' day 2026 (day 256)", first('programmers', 2026), ['2026-09-13',
 eq("programmers' day 2028 (leap year)", first('programmers', 2028), ['2028-09-12', '2028-09-12']);
 eq('leap day 2028', first('leapday', 2028), ['2028-02-29', '2028-02-29']);
 eq('no leap day 2027', first('leapday', 2027), null);
+eq('no leap day 1900 (century, not /400)', first('leapday', 1900), null);
+eq('no leap day 2100 (century, not /400)', first('leapday', 2100), null);
+eq('leap day 2000 (century, /400)', first('leapday', 2000), ['2000-02-29', '2000-02-29']);
 eq('lunar new year 2027 (eve to day 2)', first('lunar', 2027), ['2027-02-05', '2027-02-07']);
 eq('easter 2027 (Good Fri to Easter Mon)', first('easter', 2027), ['2027-03-26', '2027-03-29']);
 eq('new year spans the year end', first('newyear', 2026), ['2026-12-31', '2027-01-01']);
