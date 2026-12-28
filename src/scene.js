@@ -4,7 +4,8 @@ import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 /** Camera presets: elevated three-quarter overview first (initial view). */
 export const CAMERA_PRESETS = [
-  { id: 'overview', name: 'Overview', position: [72, 46, 84], target: [0, 18, 0] },
+  // low enough to frame the sky to about 18 deg up, so the night view has stars in it
+  { id: 'overview', name: 'Overview', position: [77, 30, 90], target: [0, 22, 0] },
   { id: 'front', name: 'Front (+Z)', position: [0, 24, 98], target: [0, 20, 0] },
   { id: 'side', name: 'Side (along X)', position: [98, 24, 0], target: [0, 20, 0] },
   { id: 'top', name: 'Top', position: [0, 170, 0.6], target: [0, 0, 0] },
