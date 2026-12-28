@@ -6,6 +6,10 @@
 //             comparison is shown to be able to fail on every run
 //   exhaust   the generator plume follows the load: thin at idle, thicker while pumping and while
 //             the block lifts the string; the stacks are read from the layout
+//   dust      wind dust rises only in gusts over the lift speed, off bare ground and the road, never
+//             on the pad's working area; every dust particle and every shared particle (trucks,
+//             animals, eggs) rests on the ground under it and fades toward it, so none is cut by
+//             the ground or sinks under a rise
 //   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
 //             within the pools; switching the effects off empties every pool at once
 // It does not render anything: look at the effects in a browser before you merge them.
@@ -17,6 +21,9 @@ import { Report } from './lib/stage7-harness.mjs';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { createRigEffects } from '../src/site/effects/index.js';
 import { generatorLoad } from '../src/site/effects/exhaust.js';
+import { windSpeed } from '../src/site/effects/index.js';
+import { ParticleSystem } from '../src/site/particles.js';
+import { insidePad, terrainHeight } from '../src/site/terrain.js';
 import { LAYOUT as L } from '../src/layout.js';
 
 const DT = 1 / 30;
@@ -44,7 +51,7 @@ function snapshot(rig) {
  */
 function session(effects, each) {
   const rig = buildRigScene();
-  rig.dayNight.setTime(10);
+  rig.dayNight.setTime(13);      // early afternoon: the wind gusts over the dust lift speed and drops below it
   rig.dayNight.state.auto = false;
   const feed = new RigFeed({ program: 'drilling', seed: 11 });
   let fx = null;
@@ -88,6 +95,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
+const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
 const loadBy = {};
 const on = session('on', (rig, fx, tick) => {
@@ -103,6 +111,23 @@ const on = session('on', (rig, fx, tick) => {
   for (const p of Object.values(fx.pools)) {
     if (p.live > p.capacity) overCap++;
     if (tick % 30 === 0) for (let i = 0; i < p.pos.length; i++) if (!Number.isFinite(p.pos[i])) { finite = false; break; }
+  }
+  const dp = fx.pools.dust;
+  const dc = fx.parts[1].counts;
+  const raised = dc.wind - dustSeen.wind;
+  const skirt = dc.truck - dustSeen.truck;      // the truck's skirt is raised after the wind dust on each tick
+  dustSeen.wind = dc.wind;
+  dustSeen.truck = dc.truck;
+  if (raised > 0) {
+    if (fx.state.windSpeed > fx.parts[1].LIFT_FROM) dustSeen.inGust += raised; else dustSeen.calm += raised;
+    // the wind dust just raised: the newest slots in the ring before the skirt's
+    for (let k = skirt + 1; k <= skirt + raised; k++) {
+      const i = (dp.cursor - k + dp.capacity) % dp.capacity;
+      if (insidePad(dp.pos[i * 3], dp.pos[i * 3 + 2], 0)) dustSeen.onPad++;
+    }
+  }
+  if (tick % 15 === 0) for (let i = 0; i < dp.capacity; i++) {
+    if (dp.life[i] > 0 && dp.pos[i * 3 + 1] < dp.floor[i] - 1e-6) dustSeen.below++;
   }
   const act = rig.animator.mode === 'idle' && !rig.animator.busy ? 'idleMode' : rig.animator.state.activity;
   (loadBy[act] ||= []).push(fx.state.load);
@@ -147,6 +172,34 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   // stacks come from the layout, not typed in
   const ok = on.fx.parts[0].stacks.length === L.generatorZs.length && on.fx.parts[0].stacks.every((p, i) => Math.abs(p.z - (L.generatorZs[i] + 0.6)) < 1e-9 && Math.abs(p.x - (L.generatorX - 4.5)) < 1e-9);
   report.check('FX-9', 'one exhaust plume per generator, at the stack read from the layout', ok, on.fx.parts[0].stacks.map((p) => `(${p.x}, ${p.z})`).join(' '));
+}
+
+/* ---------------- dust ---------------- */
+{
+  let lo = Infinity, hi = 0;
+  for (let t = 0; t < 600; t += 0.5) for (const h of [7, 15]) { const w = windSpeed(t, h); lo = Math.min(lo, w); hi = Math.max(hi, w); }
+  const lift = on.fx.parts[1].LIFT_FROM;
+  report.check('FX-10', 'wind dust rises in gusts over the lift speed and not in the calm between them, and never on the pad',
+    dustSeen.inGust > 50 && dustSeen.calm === 0 && dustSeen.onPad === 0 && lo < lift && hi > lift,
+    `${dustSeen.inGust} raised in gusts, ${dustSeen.calm} in calm, ${dustSeen.onPad} started on the pad; wind ${lo.toFixed(1)} to ${hi.toFixed(1)} m/s, lifts above ${lift} m/s`);
+  report.check('FX-11', 'no dust particle ever sits below the ground under it', dustSeen.below === 0, `${dustSeen.below} below`);
+  // shared particles (trucks, animals, eggs): floor is the ground where they were emitted, off the pad too
+  const ps = new ParticleSystem(50);
+  const spots = [[0, 0], [120, 40], [-150, -90], [24, 300], [200, -200]];
+  const c = new THREE.Color(1, 1, 1);
+  let bad = 0, rise = 0;
+  for (const [x, z] of spots) {
+    const g = terrainHeight(x, z);
+    const i = ps.cursor;
+    ps.emit(x, g + 0.3, z, 0, -3, 0, { life: 3, color: c });
+    rise = Math.max(rise, Math.abs(g));
+    if (ps.floor[i] !== Math.fround(g)) bad++;
+  }
+  for (let k = 0; k < 60; k++) ps.update(DT);
+  let sunk = 0;
+  for (let k = 0; k < spots.length; k++) if (ps.pos[k * 3 + 1] < terrainHeight(spots[k][0], spots[k][1]) + 0.05 - 1e-6) sunk++;
+  report.check('FX-12', 'shared particles keep the ground height where they were emitted and rest on it, on the pad and off it', bad === 0 && sunk === 0 && rise > 0.2,
+    `${bad} wrong floors, ${sunk} sunk, ground up to ${rise.toFixed(2)} m off zero at the test spots`);
 }
 
 process.exit(report.print() ? 1 : 0);

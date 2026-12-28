@@ -12,14 +12,17 @@ The rig effects show what the rig is doing: smoke from the engines, dust in the 
 |---|---|---|
 | Generator exhaust | A soft plume from each generator stack. It bends with the wind. Thin and pale at idle, thicker, darker and faster under load, with a short dark puff when the load steps up | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
 | Truck exhaust | Puffs from the truck's stack, harder as it pulls away, a thin haze while it stands | The truck's speed and acceleration |
+| Wind dust | Low, wide, soft sheets of red dust lifted off the bare ground round the pad and off the access road, running with the wind | Wind speed: the same gusts as the tumbleweeds, stronger in the afternoon. Nothing lifts below 2.8 m/s. None rises on the gravel pad |
+| Truck dust | A soft low skirt behind the truck's wheels, lighter on the pad than on the road. The truck's own dust and spray in `src/site/vehicles.js` are unchanged | The truck's speed |
 
 The code is in `src/site/effects/`: `index.js` runs the effects and sets their light, `pool.js` holds the particle pools and their shaders, and each effect has its own file. The plume colours, rates and sizes are model values, chosen by eye.
 
 ## Rules
 
 - **One-way link.** The effects read the rig state, the layout, the trucks and the light. They never write to any of them. Every random number comes from the effects' own seeded generator.
-- **Positions come from the layout.** Generator stacks come from `LAYOUT.generatorX` and `LAYOUT.generatorZs`, and the wind from `WIND` in `src/site/terrain.js`, so moved equipment and a turned wind need no change here.
+- **Positions come from the layout.** Generator stacks come from `LAYOUT.generatorX` and `LAYOUT.generatorZs`, the pad from `LAYOUT.siteX` and `LAYOUT.siteZ`, the road and ground from `src/site/terrain.js`, and the wind from `WIND` in `src/site/terrain.js`, so moved equipment and a turned wind need no change here.
 - **Cheap.** Each pool is one `Points` draw call while it has live particles, and none when it is empty. Nothing is drawn in the shadow pass. Nothing is allocated per frame.
+- **Soft at the ground.** Every particle keeps the ground height under the point it was emitted, rests on it, and fades out toward it, so no puff has a hard edge where the ground cuts it. This applies to the shared particles used by the trucks, animals and eggs too (`src/site/particles.js`). Their `particles.emit` interface is unchanged: the ground height is worked out when they do not give one.
 - **Lit like the scene.** Smoke takes the sun's colour and direction, scatters it forward when you look toward the sun, takes the sky colour by day, and is lit by the floodlights at night only near the ground they light.
 
 ## Checks
@@ -37,6 +40,9 @@ The code is in `src/site/effects/`: `index.js` runs the effects and sets their l
 | FX-7 | Generator load is low in Idle and in a flow check, high while drilling, and raised while pulling a stand |
 | FX-8 | The load rule raises the load for pumping and hoisting, and never writes to the state |
 | FX-9 | There is one exhaust plume per generator, at the stack read from the layout |
+| FX-10 | Wind dust rises only in gusts over the lift speed, never in the calm between them, and never on the pad |
+| FX-11 | No dust particle ever sits below the ground under it |
+| FX-12 | Shared particles keep the ground height where they were emitted and rest on it, on the pad and off it |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 

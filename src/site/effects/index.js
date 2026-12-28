@@ -4,6 +4,7 @@ import { WIND, mulberry32 } from '../terrain.js';
 import { sunDirection } from '../dayNight.js';
 import { EffectPool, createEffectLight, LAMP_COUNT } from './pool.js';
 import { createExhaust } from './exhaust.js';
+import { createDust } from './dust.js';
 
 /*
  * Rig effects: diesel exhaust, wind dust, flowing mud and vapour, driven by what the rig is doing.
@@ -37,6 +38,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   const uScale = particles.material.uniforms.uScale;
   const pools = {
     smoke: new EffectPool(phone ? 420 : 700, 'smoke', light, uScale, 'EffectSmoke'),
+    dust: new EffectPool(phone ? 260 : 450, 'dust', light, uScale, 'EffectDust'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
 
@@ -50,7 +52,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     time: 0,
   };
   const ctx = { rig, pools, rnd, state, phone, reducedMotion, L };
-  const parts = [createExhaust(ctx)];
+  const parts = [createExhaust(ctx), createDust(ctx)];
 
   const sunDir = new THREE.Vector3();
   const lowSun = new THREE.Color(1.0, 0.55, 0.3);
