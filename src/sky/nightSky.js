@@ -29,9 +29,9 @@ function starTint(bv, out) {
   let b = k >= 66 ? 255 : k <= 19 ? 0 : 138.5177312231 * Math.log(k - 10) - 305.0447927307;
   const c = (v) => { v = Math.min(255, Math.max(0, v)) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   r = c(r); g = c(g); b = c(b);
-  // the eye sees star colours weakly: keep about 45% of the saturation
+  // the eye sees star colours weakly: keep about 70% of the saturation
   const m = Math.max(r, g, b);
-  r = 0.55 + 0.45 * (r / m); g = 0.55 + 0.45 * (g / m); b = 0.55 + 0.45 * (b / m);
+  r = 0.3 + 0.7 * (r / m); g = 0.3 + 0.7 * (g / m); b = 0.3 + 0.7 * (b / m);
   const n = Math.max(r, g, b);
   out[0] = r / n; out[1] = g / n; out[2] = b / n;
   return out;
@@ -81,7 +81,8 @@ const STAR_VERTEX = /* glsl */ `
     float vis = smoothstep(lim + 0.25, lim - 1.1, m) * clear * clear * step(0.0, v.y) * uNight;
     // brightness: half the real magnitude scale (a display cannot show 100 to 1), so a first
     // magnitude star is 6 times a fifth magnitude one; the brightest also spread wider
-    float peak = vis * min(1.6, pow(10.0, -0.25 * (m - 1.2)));
+    // the core stops at 0.9 so bright stars keep their colour; brighter ones grow wider instead
+    float peak = vis * min(0.9, pow(10.0, -0.25 * (m - 1.2)));
     vSigma = max(0.62, (0.5 + max(0.0, 2.2 - m) * 0.38) * uPixelRatio);
     vColor = aTint * peak;
     vec4 wp = vec4(cameraPosition + v * ${STAR_RADIUS.toFixed(1)}, 1.0);
