@@ -5,6 +5,22 @@ import { UNIT_BOX, BeamBatch, addTrussBay, ringNodes, box, cylZ, makeRailing, be
 import { mergeStatic } from '../merge.js';
 import { fingerboardGeometry } from '../structure.js';
 
+const CROWN_LIGHT_R = 0.18;      // m, obstruction light on its corner pole
+/** Centre of the obstruction light: on a pole at a corner of the crown walkway. Lit by src/site/dayNight.js. */
+export const CROWN_LIGHT = { r: CROWN_LIGHT_R, x: LAYOUT.mastTopHalfX + 0.4, y: LAYOUT.mastTopY + 2.62, z: LAYOUT.mastHalfZ + 0.2 };
+
+/** Wire rope along an arc in the X-Y plane round a sheave centre, from angle a0 to a1 (radians from +X). */
+function ropeArc(c, r, a0, a1) {
+  const n = Math.max(6, Math.ceil(Math.abs(a1 - a0) / 0.16));
+  const pts = Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + ((a1 - a0) * i) / n;
+    return v3(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, c.z);
+  });
+  const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 2, 0.02, 6), MATERIALS.wireRope);
+  m.castShadow = m.receiveShadow = true;      // the same as the parts round it, so they share a draw call
+  return m;
+}
+
 /**
  * Lattice drilling mast: four tapering corner legs, horizontal rings at every
  * bay, X-bracing on each face (the V-door face open up to mastFrontOpenTopY so
@@ -171,13 +187,19 @@ export function buildMast() {
     crown.add(cylZ(0.06, 0.45, MATERIALS.galvanised, 10, p.x, p.y, p.z));
     crown.add(box(0.5, 0.3, 0.6, MATERIALS.subSteel, p.x, crownBeamY, p.z));
   }
-  // drilling line over the top: fast sheave -> cluster -> ... -> deadline sheave
-  const ropeTop = sheaveY + sheaveR;
-  const fsTop = fastSheave.y + fsR;
-  crown.add(beamBetween(v3(fastSheave.x, fsTop, fastSheave.z), v3(-0.62, ropeTop, sheaveZs[0]), 0.02, MATERIALS.wireRope));
-  crown.add(beamBetween(v3(deadSheave.x, fsTop, deadSheave.z), v3(0.62, ropeTop, sheaveZs[4]), 0.02, MATERIALS.wireRope));
-  for (let k = 0; k < sheaveZs.length - 1; k++) {
-    crown.add(beamBetween(v3(0.62, ropeTop, sheaveZs[k]), v3(-0.62, ropeTop, sheaveZs[k + 1]), 0.02, MATERIALS.wireRope));
+  // Drilling line over the cluster: on each sheave it follows the groove from one vertical run to the
+  // other. The runs (src/rig/topDrive.js) hang at x = +-0.62 and meet the groove below the axle.
+  const ropeR = sheaveR + 0.06;
+  const meet = Math.acos(0.62 / ropeR);
+  for (const z of sheaveZs) crown.add(ropeArc(v3(0, sheaveY, z), ropeR, -meet, Math.PI + meet));
+  // fast line and deadline: up the outboard side, over the sheave, then straight to the end sheave of
+  // the cluster, touching both wheels where the straight part leaves them
+  for (const [p, end, sx] of [[fastSheave, sheaveZs[0], -1], [deadSheave, sheaveZs[4], 1]]) {
+    const dx = Math.abs(p.x), dy = sheaveY - p.y;
+    const a = Math.atan2(dy, dx) + Math.PI / 2 + Math.asin((ropeR - fsR) / Math.hypot(dx, dy));   // measured on the fast line side
+    const on = (c, r, z) => v3(c.x - sx * Math.cos(a) * r, c.y + Math.sin(a) * r, z);
+    crown.add(ropeArc(p, fsR, sx < 0 ? Math.PI : 0, sx < 0 ? a : Math.PI - a));
+    crown.add(beamBetween(on(p, fsR, p.z), on(v3(0, sheaveY, end), ropeR, end), 0.02, MATERIALS.wireRope));
   }
   group.add(crown);
 
@@ -197,11 +219,9 @@ export function buildMast() {
     group.add(w);
   }
   group.add(makeRailing([v3(-px, platY, -pz), v3(px, platY, -pz), v3(px, platY, pz), v3(-px, platY, pz)], { closed: true, postSpacing: 1.3 }));
-  // aviation obstruction light on a corner mast
-  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8), new THREE.MeshStandardMaterial({ color: 0xff2020, emissive: 0xff2020, emissiveIntensity: 1.5 }));
-  beacon.position.set(px - 0.2, platY + 2.6, pz - 0.2);
-  group.add(beacon);
-  group.add(beamBetween(v3(px - 0.2, platY, pz - 0.2), v3(px - 0.2, platY + 2.4, pz - 0.2), 0.04, MATERIALS.galvanised));
+  // pole for the obstruction light; the lamp itself flashes, so src/site/dayNight.js draws it
+  const lamp = CROWN_LIGHT;
+  group.add(beamBetween(v3(lamp.x, platY, lamp.z), v3(lamp.x, lamp.y - lamp.r * 0.8, lamp.z), 0.04, MATERIALS.galvanised));
 
   /* ---- Racking board and fingerboard, cantilevered off the face the stands rack against ---- */
   // the same numbers the clearance check measures (src/structure.js)
