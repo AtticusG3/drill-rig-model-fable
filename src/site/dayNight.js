@@ -134,9 +134,11 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     }
     hemi.intensity = THREE.MathUtils.lerp(0.05, 0.25, day);
     hemi.color.copy(KEY.hemiNight).lerp(KEY.hemiDay, day);
-    // starlight and the glow of the rig's lamps: a shadowless fill that takes over as the moonlight
-    // goes, so the country off the pad stays readable on a moonless night
-    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day) + 0.08 * smooth(-e, 4, 14) * (1 - moonShare);
+    // starlight and the glow of the rig's lamps: a shadowless fill that makes up only what the moon
+    // does not already put on flat ground, so the country off the pad stays readable on a moonless
+    // night and does not get brighter as the moon sets (0.45 is the brightness of the moon's colour)
+    const moonOnGround = 0.45 * sun.intensity * Math.max(0, sun.position.y / 160);
+    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day) + (real ? Math.max(0, 0.08 * smooth(-e, 4, 14) - moonOnGround) : 0);
     renderer.toneMappingExposure = THREE.MathUtils.lerp(1.2, 1.05, day);
 
     /* ---- artificial lighting comes on at dusk ---- */

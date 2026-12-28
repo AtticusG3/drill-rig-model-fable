@@ -41,10 +41,11 @@ export const SKY_NIGHT_GLSL = /* glsl */ `
       /** Milky Way and moon for view direction v (unit, world), under cloud cover 0..1. */
       vec3 nightSky(vec3 col, vec3 v, float cover) {
         float up = smoothstep(-0.004, 0.03, v.y);
-        // extinction and horizon haze: about 0.3 magnitudes per airmass
+        // extinction: the same as the stars in src/sky/nightSky.js, 0.16 magnitudes per airmass and
+        // no more dimming past 5 airmasses (0.921 turns magnitudes into a natural exponent)
         float alt = max(v.y, 0.0);
         float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
-        float ext = exp(-0.28 * (airmass - 1.0));
+        float ext = exp(-0.921 * 0.16 * min(airmass - 1.0, 4.0));
         float cm = dot(v, moonDir);
         float nearMoon = exp(-(1.0 - cm) / 0.03);
         float dim = (1.0 - 0.7 * moonWash) * (1.0 - 0.9 * moonWash * nearMoon);

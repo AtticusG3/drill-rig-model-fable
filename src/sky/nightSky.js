@@ -72,7 +72,7 @@ const STAR_VERTEX = /* glsl */ `
     }
     // extinction: 0.16 magnitudes per airmass, for clear dry inland air. The dimming stops growing at
     // 5 airmasses (about 11 deg up). Real air dims lower stars further, but the overview camera only
-    // frames the lowest 8 deg of sky, and with the full dimming that view had no stars at all.
+    // frames the lowest 18 deg or so of sky, and the full dimming leaves the bottom of it empty.
     float alt = max(v.y, 0.0);
     float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
     float m = aMag + 0.16 * min(airmass - 1.0, 4.0);
