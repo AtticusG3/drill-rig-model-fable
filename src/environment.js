@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS, registerMaterial, makeNoiseTexture } from './materials.js';
 import { LAYOUT } from './layout.js';
 import { box, cyl, BeamBatch, v3 } from './geometry.js';
+import { skyNightUniforms, SKY_NIGHT_GLSL, SKY_NIGHT_VERTEX, SKY_NIGHT_VERTEX_MAIN } from './sky/skyChunk.js';
 import { mulberry32, terrainHeight, patchNoise, roadCenterX, nearRoad, insidePad, GATE_X, GATE_Z, ROAD_END_Z, WIND } from './site/terrain.js';
 import { makeSign } from './site/signs.js';
 import { mergeStatic } from './merge.js';
@@ -83,11 +84,14 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
       glow: { value: 0 },
       glowColor: { value: new THREE.Color(0xff8a3c) },
       cloudTint: { value: new THREE.Color(1, 1, 1) },
+      ...skyNightUniforms(),
     },
     vertexShader: `
       varying vec3 vDir;
+      ${SKY_NIGHT_VERTEX}
       void main() {
         vDir = normalize(position);
+        ${SKY_NIGHT_VERTEX_MAIN}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
@@ -96,6 +100,7 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
       uniform float time; uniform vec2 wind; uniform float cloudAmount;
       uniform float sunVis; uniform float night; uniform vec3 moonDir; uniform float glow; uniform vec3 glowColor; uniform vec3 cloudTint;
       varying vec3 vDir;
+      ${SKY_NIGHT_GLSL}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
         vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -126,16 +131,8 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
         }
         float sd = max(dot(d, sunDir), 0.0);
         col += sunColor * sunVis * (pow(sd, 2200.0) * sunIntensity + pow(sd, 90.0) * 0.22 + pow(sd, 10.0) * 0.07);
-        if (night > 0.01 && d.y > 0.0) {
-          // stars: one candidate per cell of a 3D grid sampled on the sky sphere
-          vec3 p = d * 170.0;
-          vec3 ip = floor(p);
-          float hs = fract(sin(dot(ip, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          float star = step(0.986, hs) * smoothstep(0.38, 0.0, length(fract(p) - 0.5));
-          col += vec3(0.9, 0.93, 1.0) * star * night * (1.0 - cover) * (0.35 + 0.65 * fract(hs * 91.7)) * smoothstep(0.0, 0.12, d.y);
-          float md = max(dot(d, moonDir), 0.0);
-          col += vec3(0.92, 0.95, 1.0) * night * (1.0 - cover * 0.7) * (smoothstep(0.99975, 0.99990, md) * 1.6 + pow(md, 260.0) * 0.1);
-        }
+        // Milky Way and moon (src/sky/skyChunk.js); the stars are a point layer (src/sky/nightSky.js)
+        if (night > 0.01) col = nightSky(col, normalize(vWorld - cameraPosition), cover);
         col = mix(col, groundCol, smoothstep(0.0, -0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
