@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { registerMaterial } from '../materials.js';
 import { terrainHeight, WIND, mulberry32, insidePad, nearRoad } from './terrain.js';
 import { STOCK_BORE } from '../environment.js';
+import { buildCattle, BREEDS, cattleCoat, strideLength } from './animals/cattle.js';
 
 const mat = (color, roughness = 0.9) => registerMaterial(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }));
 const geomCache = new Map();
@@ -19,13 +20,6 @@ function part(w, h, d, material, x, y, z, parent) {
 }
 
 const COATS = {
-  cattle: [
-    { body: mat(0x8a4a2c), face: mat(0xeee6d8) },   // Hereford-type red with white face
-    { body: mat(0xb9b2a6), face: mat(0x9a948a) },   // grey Brahman
-    { body: mat(0x9c5a34), face: mat(0x9c5a34) },   // Droughtmaster red
-    { body: mat(0x2b2623), face: mat(0x2b2623) },   // black
-    { body: mat(0xd8cdb8), face: mat(0xd8cdb8) },   // cream
-  ],
   horse: [
     { body: mat(0x6a3a22), mane: mat(0x1c1512) },   // bay
     { body: mat(0x9a5a30), mane: mat(0xb88a58) },   // chestnut
@@ -35,73 +29,84 @@ const COATS = {
 };
 const UNLIT = [];      // unlit materials that must be dimmed by hand at night
 const HOOF = mat(0x2a2420);
-const HORN = mat(0xd8d0bc);
 
 /**
- * Low-poly quadruped built from boxes. Local +Z is forward, origin on the ground.
- * Returns pivots for the legs, neck and tail so the gait can be animated.
+ * Low-poly horse built from boxes (replaced by a smooth one in a later piece). Local +Z is forward,
+ * origin on the ground. Returns pivots for the legs, neck and tail so the gait can be animated.
  */
-function buildAnimal(kind, coat, scale) {
+function buildBoxHorse(coat, scale) {
   const g = new THREE.Group();
-  const cow = kind === 'cattle';
-  const legH = cow ? 0.72 : 0.95;
-  const bodyL = cow ? 1.9 : 1.95;
-  const bodyW = cow ? 0.72 : 0.56;
-  const bodyH = cow ? 0.82 : 0.7;
+  const legH = 0.95, bodyL = 1.95, bodyW = 0.56, bodyH = 0.7;
   const body = new THREE.Group();
   body.position.y = legH + bodyH / 2;
   g.add(body);
   part(bodyW, bodyH, bodyL, coat.body, 0, 0, 0, body);
-  if (cow) {
-    part(bodyW * 0.8, 0.16, bodyL * 0.6, coat.body, 0, -bodyH / 2 - 0.05, -0.1, body);     // belly
-    if (coat === COATS.cattle[1] || coat === COATS.cattle[2]) part(0.34, 0.26, 0.5, coat.body, 0, bodyH / 2 + 0.1, 0.55, body);   // Brahman hump
-  } else {
-    part(bodyW * 0.92, bodyH * 0.9, 0.5, coat.body, 0, 0.03, -bodyL / 2 + 0.1, body);      // hindquarters
-  }
-
-  // neck + head on a pivot at the shoulders
+  part(bodyW * 0.92, bodyH * 0.9, 0.5, coat.body, 0, 0.03, -bodyL / 2 + 0.1, body);      // hindquarters
   const neck = new THREE.Group();
-  neck.position.set(0, bodyH * (cow ? 0.2 : 0.3), bodyL / 2 - 0.1);
+  neck.position.set(0, bodyH * 0.3, bodyL / 2 - 0.1);
   body.add(neck);
-  const neckLen = cow ? 0.55 : 0.95;
-  part(cow ? 0.36 : 0.26, cow ? 0.42 : 0.36, neckLen, coat.body, 0, 0, neckLen / 2, neck);
+  const neckLen = 0.95;
+  part(0.26, 0.36, neckLen, coat.body, 0, 0, neckLen / 2, neck);
   const head = new THREE.Group();
   head.position.set(0, 0, neckLen);
   neck.add(head);
-  part(cow ? 0.36 : 0.24, cow ? 0.36 : 0.28, cow ? 0.52 : 0.6, cow ? coat.face : coat.body, 0, -0.04, 0.2, head);
-  part(cow ? 0.26 : 0.18, cow ? 0.22 : 0.18, 0.16, cow ? coat.face : coat.body, 0, -0.1, 0.52, head);   // muzzle
-  for (const sx of [-1, 1]) part(0.06, 0.14, 0.1, coat.body, sx * (cow ? 0.24 : 0.1), cow ? 0.12 : 0.2, 0.0, head);   // ears
-  if (cow) for (const sx of [-1, 1]) part(0.22, 0.05, 0.05, HORN, sx * 0.26, 0.18, 0.08, head);
-  else part(0.06, 0.3, neckLen + 0.25, coat.mane, 0, 0.26, neckLen / 2 - 0.05, neck);                    // mane
-
-  // legs on hip / shoulder pivots
+  part(0.24, 0.28, 0.6, coat.body, 0, -0.04, 0.2, head);
+  part(0.18, 0.18, 0.16, coat.body, 0, -0.1, 0.52, head);   // muzzle
+  for (const sx of [-1, 1]) part(0.06, 0.14, 0.1, coat.body, sx * 0.1, 0.2, 0.0, head);   // ears
+  part(0.06, 0.3, neckLen + 0.25, coat.mane, 0, 0.26, neckLen / 2 - 0.05, neck);         // mane
   const legs = [];
   for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
     const hip = new THREE.Group();
     hip.position.set(sx * (bodyW / 2 - 0.1), legH, sz * (bodyL / 2 - 0.18));
     g.add(hip);
-    part(cow ? 0.17 : 0.13, legH - 0.1, cow ? 0.19 : 0.15, coat.body, 0, -(legH - 0.1) / 2, 0, hip);
-    part(cow ? 0.18 : 0.14, 0.1, cow ? 0.2 : 0.16, HOOF, 0, -legH + 0.05, 0, hip);
+    part(0.13, legH - 0.1, 0.15, coat.body, 0, -(legH - 0.1) / 2, 0, hip);
+    part(0.14, 0.1, 0.16, HOOF, 0, -legH + 0.05, 0, hip);
     legs.push(hip);
   }
-
   const tail = new THREE.Group();
   tail.position.set(0, bodyH / 2 - 0.05, -bodyL / 2);
   body.add(tail);
-  if (cow) {
-    part(0.05, 0.75, 0.05, coat.body, 0, -0.38, -0.03, tail);
-    part(0.09, 0.2, 0.09, HOOF, 0, -0.82, -0.03, tail);
-  } else {
-    part(0.12, 0.85, 0.12, coat.mane, 0, -0.4, -0.08, tail);
-  }
-
+  part(0.12, 0.85, 0.12, coat.mane, 0, -0.4, -0.08, tail);
   g.scale.setScalar(scale);
-  return { group: g, body, neck, head, legs, tail, kind, legH: legH * scale };
+  return { group: g, body, neck, head, legs, tail, legH: legH * scale };
 }
+
+/** Pose a box horse from its herd state (the old gait, kept until the smooth horse lands). */
+function poseBoxHorse(a, t) {
+  const g = a.group;
+  const canter = a.speed > 3;
+  g.position.set(a.x, terrainHeight(a.x, a.z) + (canter ? Math.abs(Math.sin(a.phase)) * 0.12 : 0), a.z);
+  g.rotation.y = a.heading;
+  const amp = Math.min(0.75, a.speed * (canter ? 0.12 : 0.42));
+  const sw = Math.sin(a.phase) * amp;
+  if (canter) {
+    a.legs[0].rotation.x = sw; a.legs[1].rotation.x = Math.sin(a.phase + 0.5) * amp;
+    a.legs[2].rotation.x = -sw; a.legs[3].rotation.x = -Math.sin(a.phase + 0.5) * amp;
+    a.body.rotation.x = Math.sin(a.phase) * 0.06;
+  } else {
+    a.legs[0].rotation.x = sw; a.legs[3].rotation.x = sw;
+    a.legs[1].rotation.x = -sw; a.legs[2].rotation.x = -sw;
+    a.body.rotation.x = 0;
+  }
+  a.neck.rotation.x = a.neckPitch;
+  a.head.rotation.x = a.state === 'graze' ? -0.25 : 0.75;
+  a.head.rotation.y = a.state === 'idle' ? Math.sin(t * 0.4 + a.tailPhase) * 0.5 : 0;
+  const swish = Math.max(0, Math.sin(t * 0.9 + a.tailPhase * 3) - 0.6) * 2.5;
+  a.tail.rotation.z = Math.sin(t * 7 + a.tailPhase) * 0.5 * swish;
+  a.tail.rotation.x = canter ? -0.9 : -0.08;
+}
+
+/*
+ * A mob of cattle on a station. Breeds from the owner's list, in the mix a commercial mob near
+ * Alpha might carry: mostly Droughtmaster and Brahman-type, with some Santa Gertrudis and Brangus.
+ */
+const MOB = [
+  ['droughtmaster', 7], ['brahman', 6], ['santa', 4], ['brangus', 4],
+];
 
 /** Wandering herd inside a rectangular paddock zone (convex, so straight walks never leave it). */
 class Herd {
-  constructor(kind, count, zone, rnd, group) {
+  constructor(kind, count, zone, rnd, make) {
     this.kind = kind;
     this.zone = zone;
     this.rnd = rnd;
@@ -111,11 +116,9 @@ class Herd {
     this.moveTimer = 20 + rnd() * 30;
     this.spook = 0;
     this.held = false;           // true while something else directs the animals (see sendTo)
+    this.restBias = 0;           // how much the herd wants to lie down now (heat of the day, night)
     for (let i = 0; i < count; i++) {
-      const coats = COATS[kind];
-      const coat = coats[Math.floor(rnd() * coats.length)];
-      const calf = kind === 'cattle' && rnd() < 0.22;
-      const a = buildAnimal(kind, coat, calf ? 0.6 : 0.92 + rnd() * 0.18);
+      const a = make(i);
       const p = this.pickNear(this.center, 16);
       a.x = p.x;
       a.z = p.y;
@@ -123,13 +126,19 @@ class Herd {
       a.state = 'graze';
       a.timer = rnd() * 12;
       a.phase = rnd() * 6;
+      a.cyc = a.phase;
       a.neckPitch = 0.9;
+      a.headPitch = -0.25;
+      a.headYaw = 0;
+      a.graze = 1;
+      a.rest = 0;
       a.speed = 0;
       a.tx = a.x;
       a.tz = a.z;
       a.tailPhase = rnd() * 6;
+      a.side = rnd() < 0.5 ? 1 : -1;
+      a.creep = rnd() * 4;
       this.animals.push(a);
-      group.add(a.group);
     }
   }
 
@@ -179,6 +188,7 @@ class Herd {
   update(dt, t, particles, dustColor) {
     const rnd = this.rnd;
     const horse = this.kind === 'horse';
+    const cattle = this.kind === 'cattle';
     // the herd centre drifts to a new spot every so often; horses sometimes canter there together
     if (!this.held) this.moveTimer -= dt;
     if (this.moveTimer <= 0) {
@@ -191,11 +201,12 @@ class Herd {
       this.moveTimer = (horse ? 35 : 70) + rnd() * 60;
       this.spook = horse && rnd() < 0.7 ? 1 : 0;
       for (const a of this.animals) {
+        if (a.state === 'rest' && rnd() < 0.7) continue;      // most of the lying cattle stay put
         if (rnd() < (horse ? 1 : 0.6)) {
           const p = this.pickNear(this.centerTarget, horse ? 12 : 18);
           a.tx = p.x;
           a.tz = p.y;
-          a.state = 'walk';
+          a.state = a.state === 'rest' ? 'rise' : 'walk';
           a.run = this.spook;
           a.timer = rnd() * (horse ? 1.5 : 6);     // staggered start
         }
@@ -203,24 +214,59 @@ class Herd {
     }
     this.center.lerp(this.centerTarget, Math.min(1, dt * 0.05));
 
+    // keep a body length apart: nudge any pair that has drifted into each other
+    const gap = horse ? 2.2 : 2.0;
+    for (let i = 0; i < this.animals.length; i++) {
+      const a = this.animals[i];
+      for (let j = i + 1; j < this.animals.length; j++) {
+        const b = this.animals[j];
+        const dx = b.x - a.x, dz = b.z - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d > gap || d < 1e-6 || this.held) continue;
+        const push = Math.min(0.5, (gap - d) * 0.5) * dt;
+        const ux = dx / d, uz = dz / d;
+        if (this.ok(a.x - ux * push, a.z - uz * push)) { a.x -= ux * push; a.z -= uz * push; }
+        if (this.ok(b.x + ux * push, b.z + uz * push)) { b.x += ux * push; b.z += uz * push; }
+      }
+    }
+
     for (const a of this.animals) {
       a.timer -= dt;
       let wantSpeed = 0;
       if (a.state === 'graze' || a.state === 'idle') {
         if (a.timer <= 0 && !this.held) {
           const r = rnd();
-          if (r < 0.45) {
+          const lie = cattle ? 0.12 + 0.35 * this.restBias : 0;
+          if (r < 0.45 * (1 - lie)) {
             const p = this.pickNear(new THREE.Vector2(a.x, a.z).lerp(this.centerTarget, 0.35), 9);
             a.tx = p.x;
             a.tz = p.y;
             a.state = 'walk';
             a.run = 0;
             a.timer = 0;
+          } else if (r > 1 - lie) {
+            a.state = 'rest';
+            a.timer = 40 + rnd() * 90;
           } else {
             a.state = r < 0.8 ? 'graze' : 'idle';
             a.timer = 5 + rnd() * 14;
           }
         }
+        // grazing cattle step forward a pace or two at a time, head still down
+        if (a.state === 'graze' && cattle) {
+          a.creep -= dt;
+          if (a.creep < 0) {
+            if (a.creep < -1.6) a.creep = 3 + rnd() * 6;
+            const nx = a.x + Math.sin(a.heading) * 0.8, nz = a.z + Math.cos(a.heading) * 0.8;
+            if (this.ok(nx, nz)) wantSpeed = 0.3;
+            else a.heading += dt * 0.8;
+          }
+        }
+      } else if (a.state === 'rest') {
+        if (a.timer <= 0 && !this.held) { a.state = 'rise'; a.timer = 0; }
+      } else if (a.state === 'rise') {
+        // stands up first, then goes wherever it was sent
+        if (a.rest <= 0.001 && a.timer <= 0) { a.state = Math.hypot(a.tx - a.x, a.tz - a.z) > 0.6 ? 'walk' : 'idle'; a.timer = a.state === 'idle' ? 4 + rnd() * 6 : 0; }
       } else if (a.timer <= 0) {
         const dx = a.tx - a.x;
         const dz = a.tz - a.z;
@@ -234,51 +280,53 @@ class Herd {
           let dh = want - a.heading;
           dh = Math.atan2(Math.sin(dh), Math.cos(dh));
           a.heading += THREE.MathUtils.clamp(dh, -dt * (a.run ? 2.4 : 1.3), dt * (a.run ? 2.4 : 1.3));
-          const top = a.topSpeed ? a.topSpeed : a.run ? 6.5 : horse ? 1.35 : 0.85;
+          const top = a.topSpeed ? a.topSpeed : a.run ? 6.5 : horse ? 1.35 : 0.95;
           wantSpeed = Math.min(top, 0.4 + dist * 0.8) * (Math.abs(dh) > 1 ? 0.35 : 1);
         }
       }
+      // lying down and getting up take a few seconds
+      const restWant = a.state === 'rest' ? 1 : 0;
+      a.rest = THREE.MathUtils.clamp(a.rest + Math.sign(restWant - a.rest) * dt / 3.2, 0, 1);
+      if (a.rest > 0) wantSpeed = 0;
       a.speed += THREE.MathUtils.clamp(wantSpeed - a.speed, -dt * 3, dt * (a.run ? 3 : 1));
       if (a.speed > 0.01) {
         a.x += Math.sin(a.heading) * a.speed * dt;
         a.z += Math.cos(a.heading) * a.speed * dt;
-        a.phase += (Math.min(a.speed, 7) * dt * 2.6) / a.legH * 0.72;      // a gallop is a longer stride, not a faster one
+        if (horse) a.phase += (Math.min(a.speed, 7) * dt * 2.6) / a.legH * 0.72;      // a gallop is a longer stride, not a faster one
+        else a.cyc += (a.speed * dt) / strideLength(this.kind, a.speed, a.scale);
       }
+      if (!horse) a.phase = a.cyc;
 
-      // pose
-      const g = a.group;
-      const canter = a.speed > 3;
-      g.position.set(a.x, terrainHeight(a.x, a.z) + (canter ? Math.abs(Math.sin(a.phase)) * 0.12 : 0), a.z);
-      g.rotation.y = a.heading;
-      const amp = Math.min(0.75, a.speed * (canter ? 0.12 : 0.42));
-      const sw = Math.sin(a.phase) * amp;
-      if (canter) {
-        // fore pair and hind pair swing roughly together
-        a.legs[0].rotation.x = sw; a.legs[1].rotation.x = Math.sin(a.phase + 0.5) * amp;
-        a.legs[2].rotation.x = -sw; a.legs[3].rotation.x = -Math.sin(a.phase + 0.5) * amp;
-        a.body.rotation.x = Math.sin(a.phase) * 0.06;
-      } else {
-        // walk: diagonal pairs
-        a.legs[0].rotation.x = sw; a.legs[3].rotation.x = sw;
-        a.legs[1].rotation.x = -sw; a.legs[2].rotation.x = -sw;
-        a.body.rotation.x = 0;
-      }
-      const neckRest = horse ? -0.75 : -0.12;                     // negative pitch raises the head
-      const neckGraze = horse ? 1.0 : 1.2;
-      const neckWant = a.state === 'graze' && a.speed < 0.1 ? neckGraze + Math.sin(t * 1.7 + a.tailPhase) * 0.05 : canter ? neckRest + 0.3 : neckRest + Math.sin(a.phase * 2) * 0.03;
+      // head carriage: down on the grass, up to look about, level when walking
+      const grazing = a.state === 'graze' && a.speed < 0.5 ? 1 : 0;
+      a.graze += (grazing - a.graze) * Math.min(1, dt * 1.6);
+      const run = a.speed > 3;
+      const neckRest = horse ? -0.75 : cattle ? (a.state === 'idle' ? -0.25 : -0.1) : 0;      // negative pitch raises the head
+      const neckWant = horse && grazing ? 1.0 + Math.sin(t * 1.7 + a.tailPhase) * 0.05 : run ? neckRest + 0.3 : neckRest;
       a.neckPitch += (neckWant - a.neckPitch) * Math.min(1, dt * 2.2);
-      a.neck.rotation.x = a.neckPitch;
-      a.head.rotation.x = a.state === 'graze' ? -0.25 : horse ? 0.75 : 0.2;
-      a.head.rotation.y = a.state === 'idle' ? Math.sin(t * 0.4 + a.tailPhase) * 0.5 : 0;
-      const swish = Math.max(0, Math.sin(t * 0.9 + a.tailPhase * 3) - 0.6) * 2.5;
-      a.tail.rotation.z = Math.sin(t * 7 + a.tailPhase) * 0.5 * swish;
-      a.tail.rotation.x = canter ? -0.9 : -0.08;
+      const headWant = grazing ? -0.25 + Math.sin(t * 0.8 + a.tailPhase) * 0.06 : horse ? 0.75 : 0;
+      a.headPitch += (headWant - a.headPitch) * Math.min(1, dt * 2.2);
+      const yawWant = a.state === 'idle' || a.state === 'rest' ? Math.sin(t * 0.25 + a.tailPhase) * 0.55 : grazing ? Math.sin(t * 0.5 + a.tailPhase * 2) * 0.25 : 0;
+      a.headYaw += (yawWant - a.headYaw) * Math.min(1, dt * 1.5);
 
-      if (canter && particles && rnd() < dt * 9) {
-        particles.emit(a.x - Math.sin(a.heading) * 0.8, g.position.y + 0.2, a.z - Math.cos(a.heading) * 0.8, WIND.x + (rnd() - 0.5), 0.5 + rnd() * 0.5, WIND.z + (rnd() - 0.5), { life: 2 + rnd(), size: 0.7, grow: 3, alpha: 0.22, color: dustColor });
+      if (horse) poseBoxHorse(a, t);
+      else a.group.position.set(a.x, terrainHeight(a.x, a.z), a.z);
+
+      if (run && particles && rnd() < dt * 9) {
+        particles.emit(a.x - Math.sin(a.heading) * 0.8, a.group.position.y + 0.2, a.z - Math.cos(a.heading) * 0.8, WIND.x + (rnd() - 0.5), 0.5 + rnd() * 0.5, WIND.z + (rnd() - 0.5), { life: 2 + rnd(), size: 0.7, grow: 3, alpha: 0.22, color: dustColor });
       }
     }
   }
+}
+
+/** Copy a herd animal's state into the fields its instanced kind draws from. */
+function placeItem(a) {
+  a.px = a.x;
+  a.pz = a.z;
+  a.py = terrainHeight(a.x, a.z);
+  const s = Math.sin(a.heading), c = Math.cos(a.heading);
+  const half = 0.8 * a.scale;
+  a.pitch = Math.atan2(terrainHeight(a.x - s * half, a.z - c * half) - terrainHeight(a.x + s * half, a.z + c * half), 2 * half);
 }
 
 /* ---------------- Tumbleweeds ---------------- */
@@ -337,8 +385,31 @@ export function buildWildlife(particles) {
   const rnd = mulberry32(4242);
   const DUST = new THREE.Color(0xc98e68);
 
-  const cattle = new Herd('cattle', 11, { x0: -210, x1: -68, z0: -70, z1: 160, cx: STOCK_BORE.x + 18, cz: STOCK_BORE.z - 14 }, rnd, group);
-  const horses = new Herd('horse', 4, { x0: 68, x1: 210, z0: -130, z1: 26, cx: 96, cz: -22 }, rnd, group);
+  const clock = { t: 0 };
+  const cattleN = MOB.reduce((n, [, k]) => n + k, 0);
+  const cattleKind = buildCattle(cattleN, clock);
+  const breedOf = MOB.flatMap(([b, k]) => Array(k).fill(b));
+  const cattle = new Herd('cattle', cattleN, { x0: -210, x1: -68, z0: -70, z1: 160, cx: STOCK_BORE.x + 18, cz: STOCK_BORE.z - 14 }, rnd, (i) => {
+    const breed = BREEDS[breedOf[i]];
+    const calf = i > 0 && rnd() < 0.2;
+    const bull = i === 0 || i === 7;          // a Droughtmaster and a Brahman bull run with the mob
+    const a = cattleKind.add({
+      kind: 'cattle', breed, breedName: breedOf[i], calf, bull, group: new THREE.Object3D(),
+      scale: breed.scale * (calf ? 0.56 : bull ? 1.12 : 0.93 + rnd() * 0.12),
+      humpK: bull ? 1.35 : calf ? 0.45 : 0.85 + rnd() * 0.3,
+      horned: !calf && rnd() < breed.horned,
+      colours: cattleCoat(breed, rnd()),
+    });
+    return a;
+  });
+  group.add(...cattleKind.meshes);
+  const horses = new Herd('horse', 4, { x0: 68, x1: 210, z0: -130, z1: 26, cx: 96, cz: -22 }, rnd, () => {
+    const coats = COATS.horse;
+    const a = buildBoxHorse(coats[Math.floor(rnd() * coats.length)], 0.92 + rnd() * 0.18);
+    a.kind = 'horse';
+    group.add(a.group);
+    return a;
+  });
   const herds = [cattle, horses];
 
   // soft blob shadows (the sun shadow map only covers the pad)
@@ -398,7 +469,10 @@ export function buildWildlife(particles) {
   }
 
   function update(dt, t) {
+    clock.t = t;
     for (const h of herds) h.update(dt, t, particles, DUST);
+    for (const a of cattle.animals) placeItem(a);
+    cattleKind.prepare();
 
     if (t >= nextWeed) spawnWeed(t);
     const gust = 1 + 0.45 * Math.sin(t * 0.37) + 0.2 * Math.sin(t * 1.3);
@@ -430,7 +504,7 @@ export function buildWildlife(particles) {
     all.forEach((a, i) => {
       const len = a.kind === 'cattle' ? 1.25 : 1.2;
       _q.setFromAxisAngle(UP, a.heading);
-      const sc = a.group.scale.x;
+      const sc = a.kind === 'cattle' ? a.scale * (1 + 0.25 * a.rest) : a.group.scale.x;
       blobs.setMatrixAt(i, _m.compose(_p.set(a.x + 0.25, a.group.position.y + 0.07, a.z - 0.15), _q, _s.set(0.55 * sc, 1, len * sc)));
     });
     blobs.instanceMatrix.needsUpdate = true;
@@ -455,6 +529,8 @@ export function buildWildlife(particles) {
   update(0, 0);
 
   function setDaylight(f) {
+    // cattle camp in the heat of the middle of the day and at night
+    cattle.restBias = f < 0.2 ? 1 : 0;
     const k = 0.06 + 0.94 * f;
     for (const u of UNLIT) u.m.color.copy(u.base).multiplyScalar(k);
     blobs.material.opacity = 0.32 * f;

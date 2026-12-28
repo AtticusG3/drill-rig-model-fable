@@ -32,9 +32,12 @@ import { LAYOUT as L } from '../src/layout.js';
 const DT = 1 / 30;
 const MAX_CALLS = 8;
 const ORDINARY = '2026-06-03';
-// What the trucks and animals do in the session in scripts/lib/site-trace.mjs, recorded on main at be17ff7,
-// before the eggs. If you change the trucks or animals on purpose, record the new value from the failure line.
-const SITE_TRACE = '32a0f061c39f6f91f1621c938c5feeb20cee3fab7209d50efc43da334e4b6832';
+// What the trucks and animals do in the session in scripts/lib/site-trace.mjs. First recorded on main at
+// be17ff7, before the eggs; recorded again when the cattle were rebuilt on purpose (they now lie down,
+// step on while grazing and keep apart). The trucks half of the trace is the same as main's,
+// 3939938c30d3acf022a13a2b4fcd91e196ed87cfd2b31f85080fcd5dfb9e9041. If you change the trucks or animals on
+// purpose, record the new value from the failure line.
+const SITE_TRACE = '2d3366f332ab1c46ceaad239a1c775875771e90fff0a4f487202e954a331fade';
 const root = new URL('../', import.meta.url);
 const daysDir = new URL('src/site/seasonal/days/', root);
 const files = fs.existsSync(daysDir) ? fs.readdirSync(daysDir).filter((f) => f.endsWith('.js')).sort() : [];
