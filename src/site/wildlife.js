@@ -4,6 +4,7 @@ import { terrainHeight, WIND, mulberry32, insidePad, nearRoad } from './terrain.
 import { STOCK_BORE } from '../environment.js';
 import { buildCattle, BREEDS, cattleCoat, strideLength } from './animals/cattle.js';
 import { buildHorses, STOCK_HORSE_COATS, BRUMBY_COATS, horseCoat } from './animals/horses.js';
+import { buildKangaroos, buildEmus, ROO_COATS, rooCoat, EMU_COATS, emuCoat, HOP_RATE, emuStride } from './animals/natives.js';
 
 const UNLIT = [];      // unlit materials that must be dimmed by hand at night
 
@@ -279,6 +280,128 @@ function buildBrumbies(kind, rnd) {
   return { mob, update };
 }
 
+/*
+ * Red kangaroos: a mob of seven, a big red male, does and a young one. They lie up in the shade by
+ * day and come out to graze in the open at dusk and dawn, crawling slowly on all fours with the
+ * tail as a fifth leg, sitting up to look about, and hopping off now and then. At night they keep
+ * grazing (they are mostly nocturnal), and in the morning they hop back to the trees.
+ *
+ * Emus: a group of three walking the fence line west of the pad, pecking at the ground as they go,
+ * sometimes breaking into a run.
+ *
+ * Both keep at least 25 m off the pad and clear of the road, and never enter the cattle or horse
+ * herd logic, so trucks, herds and the Melbourne Cup are not affected.
+ */
+const ROO_N = 7;
+const EMU_N = 3;
+const ROO_SHADE = new THREE.Vector2(-150, -150);     // a stand of trees to the south-west where they lie up
+const ROO_FEED = new THREE.Vector2(-110, -40);       // open grass they come out to at dusk
+const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along, west of the pad
+
+/** Daylight 1 at noon to 0 at night; dusk and dawn are the in-between. */
+const activeRoo = (daylight) => daylight < 0.55;
+
+function okWild(x, z) {
+  return !insidePad(x, z, 25) && !nearRoad(x, z, 10) && Math.hypot(x - STOCK_BORE.x, z - STOCK_BORE.z) > 15;
+}
+
+function buildNatives(roos, emus, rnd) {
+  const mob = [];
+  for (let i = 0; i < ROO_N; i++) {
+    const male = i === 0, joey = i === ROO_N - 1;
+    const coats = male ? ROO_COATS.male : ROO_COATS.female;
+    mob.push(roos.add({
+      kind: 'kangaroo', male, x: ROO_SHADE.x + (rnd() - 0.5) * 20, z: ROO_SHADE.y + (rnd() - 0.5) * 20, heading: rnd() * 6.3,
+      speed: 0, cyc: rnd(), mode: 'rest', alert: 0, look: 0, headYaw: 0, phase0: rnd() * 6, t: 0,
+      scale: male ? 1.12 : joey ? 0.55 : 0.75 + rnd() * 0.1, timer: rnd() * 8, tx: 0, tz: 0, off: new THREE.Vector2((rnd() - 0.5) * 26, (rnd() - 0.5) * 26),
+      colours: rooCoat(coats[Math.floor(rnd() * coats.length)]),
+    }));
+  }
+  const birds = [];
+  for (let i = 0; i < EMU_N; i++) {
+    birds.push(emus.add({
+      kind: 'emu', x: EMU_LINE[0][0] + (rnd() - 0.5) * 6, z: EMU_LINE[0][1] + 40 + i * 6, heading: 0, speed: 0, cyc: rnd(), peck: 0, headYaw: 0,
+      scale: 0.92 + rnd() * 0.12, u: 0.2 + i * 0.03, dir: 1, timer: rnd() * 5, state: 'walk', run: 0,
+      colours: emuCoat(EMU_COATS[i % EMU_COATS.length]),
+    }));
+  }
+  let daylight = 1;
+
+  function steer(a, tx, tz, top, dt, turn = 1.5) {
+    const dx = tx - a.x, dz = tz - a.z;
+    const d = Math.hypot(dx, dz);
+    const want = d > 0.8 ? Math.min(top, 0.3 + d * 0.6) : 0;
+    a.speed += THREE.MathUtils.clamp(want - a.speed, -dt * 3, dt * 2);
+    if (d > 0.3) {
+      const h = Math.atan2(dx, dz);
+      const dh = Math.atan2(Math.sin(h - a.heading), Math.cos(h - a.heading));
+      a.heading += THREE.MathUtils.clamp(dh, -dt * turn, dt * turn);
+    }
+    const nx = a.x + Math.sin(a.heading) * a.speed * dt, nz = a.z + Math.cos(a.heading) * a.speed * dt;
+    if (okWild(nx, nz)) { a.x = nx; a.z = nz; } else a.speed *= 0.5;
+    return d;
+  }
+
+  function update(dt, t) {
+    const night = activeRoo(daylight);
+    for (const r of mob) {
+      r.t = t;
+      r.timer -= dt;
+      const home = night ? ROO_FEED : ROO_SHADE;
+      const gx = home.x + r.off.x, gz = home.y + r.off.y;
+      const far = Math.hypot(gx - r.x, gz - r.z);
+      if (far > 20) {
+        // hop over to the feeding ground at dusk, or back to the shade in the morning
+        r.mode = 'hop';
+        const v = r.male ? 6.5 : 5.5;
+        steer(r, gx, gz, v * r.scale + 1, dt, 2);
+        r.cyc += dt * HOP_RATE;
+        r.alert = 0;
+      } else if (!night) {
+        // lying up in the shade: sitting, sometimes standing tall to look about
+        if (r.timer <= 0) { r.alert = rnd() < 0.25 ? 1 : 0; r.timer = 6 + rnd() * 14; r.headYaw = (rnd() - 0.5) * 1.2; }
+        r.mode = 'rest';
+        r.speed = Math.max(0, r.speed - dt * 3);
+      } else {
+        // grazing: crawl on a step at a time, sit up and look, or hop a few metres
+        if (r.timer <= 0) {
+          const k = rnd();
+          if (k < 0.5) { r.mode = 'graze'; r.timer = 4 + rnd() * 8; r.look = 0; }
+          else if (k < 0.75) { r.mode = 'crawl'; r.timer = 2 + rnd() * 3; r.tx = r.x + (rnd() - 0.5) * 4; r.tz = r.z + (rnd() - 0.5) * 4; }
+          else if (k < 0.92) { r.mode = 'rest'; r.alert = rnd() < 0.5 ? 1 : 0; r.timer = 3 + rnd() * 5; r.headYaw = (rnd() - 0.5) * 1.2; }
+          else { r.mode = 'hop'; r.timer = 1.2 + rnd(); r.tx = gx + (rnd() - 0.5) * 16; r.tz = gz + (rnd() - 0.5) * 16; }
+        }
+        if (r.mode === 'crawl') { steer(r, r.tx, r.tz, 0.35 * r.scale, dt); r.cyc += dt * 0.9; }
+        else if (r.mode === 'hop') { steer(r, r.tx, r.tz, 4.5 * r.scale, dt, 2); r.cyc += dt * HOP_RATE; }
+        else r.speed = Math.max(0, r.speed - dt * 3);
+        r.look += ((r.mode === 'graze' && Math.sin(t * 0.5 + r.phase0) > 0.85 ? 1 : 0) - r.look) * Math.min(1, dt * 2);
+      }
+      placeItem(r);
+    }
+    for (const e of birds) {
+      e.timer -= dt;
+      if (e.timer <= 0) {
+        const k = rnd();
+        e.state = k < 0.55 ? 'walk' : k < 0.9 ? 'peck' : 'run';
+        e.timer = e.state === 'run' ? 3 + rnd() * 3 : 3 + rnd() * 8;
+      }
+      // walk up and down the fence line, turning at each end
+      const top = e.state === 'run' ? 7 + rnd() * 0.5 : e.state === 'walk' ? 1.2 : 0;
+      e.u += (e.dir * e.speed * dt) / 180;
+      if (e.u > 0.95) e.dir = -1;
+      if (e.u < 0.05) e.dir = 1;
+      const tx = EMU_LINE[0][0] + (EMU_LINE[1][0] - EMU_LINE[0][0]) * (e.u + e.dir * 0.05) + Math.sin(e.u * 20 + e.scale * 9) * 3;
+      const tz = EMU_LINE[0][1] + (EMU_LINE[1][1] - EMU_LINE[0][1]) * (e.u + e.dir * 0.05);
+      if (top > 0) steer(e, tx, tz, top, dt, 2.5);
+      else e.speed = Math.max(0, e.speed - dt * 3);
+      e.peck += ((e.state === 'peck' && Math.sin(t * 2.5 + e.scale * 30) > 0 ? 1 : 0) - e.peck) * Math.min(1, dt * 5);
+      e.cyc += (e.speed * dt) / (emuStride(e.speed) * e.scale);
+      placeItem(e);
+    }
+  }
+  return { mob, birds, update, setDaylight: (f) => { daylight = f; } };
+}
+
 /** Copy a herd animal's state into the fields its instanced kind draws from. */
 function placeItem(a) {
   a.px = a.x;
@@ -372,6 +495,10 @@ export function buildWildlife(particles) {
   group.add(...horseKind.meshes);
   const herds = [cattle, horses];
   const brumbies = buildBrumbies(horseKind, rnd);
+  const rooKind = buildKangaroos(ROO_N);
+  const emuKind = buildEmus(EMU_N);
+  const natives = buildNatives(rooKind, emuKind, mulberry32(7171));      // own random stream: the herds see no change
+  group.add(...rooKind.meshes, ...emuKind.meshes);
 
   // soft blob shadows (the sun shadow map only covers the pad)
   const all = [...cattle.animals, ...horses.animals];
@@ -435,8 +562,11 @@ export function buildWildlife(particles) {
     for (const a of cattle.animals) placeItem(a);
     for (const a of horses.animals) placeItem(a);
     brumbies.update(dt, t);
+    natives.update(dt, t);
     cattleKind.prepare();
     horseKind.prepare();
+    rooKind.prepare();
+    emuKind.prepare();
 
     if (t >= nextWeed) spawnWeed(t);
     const gust = 1 + 0.45 * Math.sin(t * 0.37) + 0.2 * Math.sin(t * 1.3);
@@ -495,11 +625,12 @@ export function buildWildlife(particles) {
   function setDaylight(f) {
     // cattle camp in the heat of the middle of the day and at night
     cattle.restBias = f < 0.2 ? 1 : 0;
+    natives.setDaylight(f);
     const k = 0.06 + 0.94 * f;
     for (const u of UNLIT) u.m.color.copy(u.base).multiplyScalar(k);
     blobs.material.opacity = 0.32 * f;
     for (const b of birds) b.group.visible = f > 0.35;      // kites roost at night
   }
 
-  return { group, update, herds, brumbies: brumbies.mob, weeds, birds, setDaylight };
+  return { group, update, herds, brumbies: brumbies.mob, kangaroos: natives.mob, emus: natives.birds, weeds, birds, setDaylight };
 }
