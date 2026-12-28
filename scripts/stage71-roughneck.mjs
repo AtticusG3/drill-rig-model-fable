@@ -117,10 +117,11 @@ function partPipe(part, pieces, limit) {
     part._b = { c, r: Math.max(...bs.map((b) => b.c.distanceTo(c) + b.r)) };
   }
   let far = Infinity, fw = '';
-  for (const pc of pieces) { const g = segDist(part._b.c, pc.a, pc.b) - part._b.r - pc.r; if (g < far) { far = g; fw = pc.name; } }
+  for (const pc of pieces) { const g = finite(segDist(part._b.c, pc.a, pc.b) - part._b.r - pc.r, `${part.name} bound to pipe`); if (g < far) { far = g; fw = pc.name; } }
   if (far > limit + REFINE) return { lo: finite(far, `${part.name} to pipe`), hi: Infinity, who: fw };
   for (const pr of part.prims) for (const pc of pieces) {
     const g = primPipe(pr, pc, limit);
+    finite(g.lo, `${part.name} (a ${pr.type}) to ${pc.name}`);   // one bad primitive fails: g.lo < lo is false for NaN
     if (g.lo < lo) { lo = g.lo; who = pc.name; }
     hi = Math.min(hi, g.hi);
   }
@@ -239,7 +240,7 @@ function gaps(P, pieces, pkey) {
     if (poseLast && poseLast.key === P.key) poseLast.sphere = P.sphere;
   }
   let far = Infinity;
-  for (const pc of pieces) far = Math.min(far, segDist(P.sphere.c, pc.a, pc.b) - P.sphere.r - pc.r);
+  for (const pc of pieces) far = Math.min(far, finite(segDist(P.sphere.c, pc.a, pc.b) - P.sphere.r - pc.r, 'roughneck bound to pipe'));
   if (far > TRAVEL_CLEAR + REFINE) {
     for (const part of P.shape.parts) out.set(part.name, { lo: far, hi: Infinity, who: 'all pipe (whole roughneck bound)' });
     return out;

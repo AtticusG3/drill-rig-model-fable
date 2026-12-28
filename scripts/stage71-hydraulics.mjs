@@ -64,7 +64,7 @@ function primCap(pr, a, b, r) {
 }
 function partCaps(part, caps) {
   let best = Infinity, who = '';
-  for (const pr of part.prims) for (const c of caps) { const g = primCap(pr, c.a, c.b, c.r); if (g < best) { best = g; who = c.name; } }
+  for (const pr of part.prims) for (const c of caps) { const g = primCap(pr, c.a, c.b, c.r); finite(g, `${part.name} to ${c.name}`); if (g < best) { best = g; who = c.name; } }
   return { gap: finite(best, `${part.name} to ${who || 'nothing'}`), who };
 }
 
@@ -204,8 +204,8 @@ function measure(rec, rig, label) {
       const sb = slipsBound(pr);
       for (const hp of part.prims) {
         const hb = bound(hp), far = hb.c.distanceTo(sb.c) - hb.r - sb.r;
-        if (far > FAR) { if (far < best) { best = far; who = `slips ${sp.name}`; } continue; }
-        for (const c of primCover(pr, 0.01)) { const g = primCap(hp, c.a, c.b, c.r); if (g < best) { best = g; who = `slips ${sp.name}`; } }
+        if (far > FAR) { finite(far, `${part.name} to slips ${sp.name}`); if (far < best) { best = far; who = `slips ${sp.name}`; } continue; }
+        for (const c of primCover(pr, 0.01)) { const g = finite(primCap(hp, c.a, c.b, c.r), `${part.name} to slips ${sp.name}`); if (g < best) { best = g; who = `slips ${sp.name}`; } }
       }
     }
     finite(best, `${part.name} to the slips`);

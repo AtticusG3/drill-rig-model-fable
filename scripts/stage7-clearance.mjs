@@ -106,10 +106,12 @@ const seg = (a, b, r) => ({ t: 'seg', a, b, r });
 function primDist(pr, O) {
   const bd = primBound(pr);
   const far = dist(seg(bd.c, bd.c, bd.r), O);
+  if (!Number.isFinite(far)) return NaN;
   if (far > 0.25) return far;          // well over every limit: the sphere's gap is enough
   let best = Infinity;
   for (const c of primCover(pr)) {
     const d = dist(seg(c.a, c.b, c.r), O);
+    if (!Number.isFinite(d)) return NaN;   // one bad cover piece fails the primitive (NaN < best is false)
     if (d < best) best = d;
   }
   return Math.max(best, far);

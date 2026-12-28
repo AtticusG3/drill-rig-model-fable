@@ -54,12 +54,15 @@ function pointBoxDist(p, bx) {
   return Math.sqrt(s2);
 }
 const GR = (Math.sqrt(5) - 1) / 2;
-function golden(f, lo, hi, it = 40) {
+function golden(f0, lo, hi, it = 40) {
+  let bad = false;   // any evaluation that is not a finite number makes the result NaN
+  const f = (x) => { const v = f0(x); if (!Number.isFinite(v)) bad = true; return v; };
   let a = lo, b = hi, c = b - GR * (b - a), d = a + GR * (b - a), fc = f(c), fd = f(d);
   for (let i = 0; i < it; i++) {
     if (fc < fd) { b = d; d = c; fd = fc; c = b - GR * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GR * (b - a); fd = f(d); }
   }
-  return Math.min(fc, fd, f(lo), f(hi));
+  const m = Math.min(fc, fd, f(lo), f(hi));
+  return bad ? NaN : m;
 }
 function arcPoint(pr, a, out = V()) {
   return out.copy(pr.centre).addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
@@ -118,6 +121,7 @@ function primGap(pr, pc) {
     let best = Infinity, bi = 0;
     for (let i = 0; i <= N; i++) {
       const d = cylGap(arcPoint(pr, pr.a0 + (pr.a1 - pr.a0) * (i / N)), pc);
+      if (!Number.isFinite(d)) return NaN;
       if (d < best) { best = d; bi = i; }
     }
     const step = (pr.a1 - pr.a0) / N;
@@ -137,18 +141,30 @@ function rodGap(pr, pc) {
   for (let i = 0; i <= n; i++) best = Math.min(best, cylGap(_q.copy(pr.a).lerp(pr.b, i / n), pc));
   return best - pr.r - len / n / 2;
 }
-/** Smallest gap (negative is overlap) from a shape part to the pipe pieces. */
-export function partPipeGap(part, pieces) {
+/**
+ * Smallest gap (negative is overlap) from a shape part to the pipe pieces, shared by the clearance
+ * check and the B1-01 elevator check. Pieces whose bounding spheres are over 0.05 m apart give the
+ * sphere gap (a lower bound); nearer ones use primGap. Any non-finite primitive distance (NaN or
+ * Infinity) makes the result NaN. primGap and bound are passed in, so each check keeps its own primitive distances.
+ */
+export function partGapWith(part, pieces, primGap, bound = primBound) {
   let best = Infinity, who = '';
   for (const pr of part.prims) {
-    const bd = primBound(pr);
+    const bd = bound(pr);
     for (const pc of pieces) {
       const far = segDist(bd.c, pc.a, pc.b) - bd.r - pc.r;
       const g = far > 0.05 ? far : primGap(pr, pc);
+      // a primitive distance that is not a finite number fails the whole part: g < best is false for
+      // NaN, so without this one bad primitive would drop out of the minimum unseen
+      if (!Number.isFinite(g)) return { gap: NaN, who: `${pc.name} (non-finite ${g} from a ${pr.type})` };
       if (g < best) { best = g; who = pc.name; }
     }
   }
   return { gap: best, who };
+}
+/** Smallest gap (negative is overlap) from a shape part to the pipe pieces. */
+export function partPipeGap(part, pieces) {
+  return partGapWith(part, pieces, primGap);
 }
 
 /* ---------------- sphere and capsule covers for obstacles ---------------- */

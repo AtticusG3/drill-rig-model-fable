@@ -11,6 +11,7 @@ import { elevatorShape, ELEVATOR_REQUIRED_PARTS } from '../src/sim/elevatorShape
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
+import { partGapWith } from './lib/elevator-gap.mjs';
 let idleFloor = null;
 
 const args = process.argv.slice(2);
@@ -76,12 +77,15 @@ function pointBoxDist(p, bx) {
 }
 const GR = (Math.sqrt(5) - 1) / 2;
 /** Minimum of a convex function on [lo, hi] by golden section. */
-function golden(f, lo, hi, it = 40) {
+function golden(f0, lo, hi, it = 40) {
+  let bad = false;   // any evaluation that is not a finite number makes the result NaN
+  const f = (x) => { const v = f0(x); if (!Number.isFinite(v)) bad = true; return v; };
   let a = lo, b = hi, c = b - GR * (b - a), d = a + GR * (b - a), fc = f(c), fd = f(d);
   for (let i = 0; i < it; i++) {
     if (fc < fd) { b = d; d = c; fd = fc; c = b - GR * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GR * (b - a); fd = f(d); }
   }
-  return Math.min(fc, fd, f(lo), f(hi));
+  const m = Math.min(fc, fd, f(lo), f(hi));
+  return bad ? NaN : m;
 }
 const _pt = V();
 function arcPoint(pr, a, out = _pt) {
@@ -141,6 +145,7 @@ function primGap(pr, pc) {
     for (let i = 0; i <= N; i++) {
       const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
       const d = cylGap(arcPoint(pr, a), pc);
+      if (!Number.isFinite(d)) return NaN;
       if (d < best) { best = d; bi = i; }
     }
     const step = (pr.a1 - pr.a0) / N;
@@ -152,18 +157,10 @@ function primGap(pr, pc) {
   for (const p of ringPoints(pr)) best = Math.min(best, cylGap(p, pc));
   return best;
 }
-/** Smallest gap from a part to the pipe pieces; far pieces give a lower bound from bounding spheres. */
+/** Smallest gap from a part to the pipe pieces; far pieces give a lower bound from bounding spheres.
+ * The loop is the one shared with the clearance check; a non-finite primitive gives NaN. */
 function partGap(part, pieces) {
-  let best = Infinity, who = '';
-  for (const pr of part.prims) {
-    const bd = primBound(pr);
-    for (const pc of pieces) {
-      const far = segDist(bd.c, pc.a, pc.b) - bd.r - pc.r;
-      const g = far > 0.05 ? far : primGap(pr, pc);
-      if (g < best) { best = g; who = pc.name; }
-    }
-  }
-  return { gap: best, who };
+  return partGapWith(part, pieces, primGap, primBound);
 }
 
 /* ---------------- main's elevator (labelled reference, not the shape under test) ---------------- */

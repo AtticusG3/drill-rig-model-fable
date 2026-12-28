@@ -191,6 +191,7 @@ function bound(pr) {
 function primPairGap(p, q, limit) {
   const bp = bound(p), bq = bound(q);
   const far = bp.c.distanceTo(bq.c) - bp.r - bq.r;
+  if (!Number.isFinite(far)) throw new Error(`non-finite distance between primitive bounds (${p.type}, ${q.type})`);
   if (far > limit + REFINE) return far;
   const run = (step) => {
     const A = cover(p, step), B = cover(q, step);
@@ -198,7 +199,11 @@ function primPairGap(p, q, limit) {
     // only cover pieces that can be nearer than the coarse figure to the other primitive's bound
     const nearA = A.filter((c) => segSeg(c.a, c.b, bq.c, bq.c) - c.r - bq.r <= limit + REFINE);
     const nearB = B.filter((c) => segSeg(c.a, c.b, bp.c, bp.c) - c.r - bp.r <= limit + REFINE);
-    for (const c of nearA) for (const d of nearB) { const g = capGap(c, d); if (g < best) best = g; }
+    for (const c of nearA) for (const d of nearB) {
+      const g = capGap(c, d);
+      if (!Number.isFinite(g)) throw new Error(`non-finite distance between primitives (${p.type}, ${q.type})`);
+      if (g < best) best = g;
+    }
     return best;
   };
   let g = run(COARSE);
