@@ -71,7 +71,8 @@ varying vec2 vFinUv;
 varying vec4 vFinP;
 
 const vec3 FIN_DUST = vec3(0.36, 0.19, 0.11);
-const vec3 FIN_MUD_WET = vec3(0.034, 0.023, 0.015);
+// drilling mud here is made from the local red clay: a dark wet red-brown, not black like oil
+const vec3 FIN_MUD_WET = vec3(0.062, 0.03, 0.016);
 const vec3 FIN_MUD_DRY = vec3(0.16, 0.085, 0.045);
 const vec3 FIN_OIL = vec3(0.018, 0.015, 0.012);
 const vec3 FIN_GREASE = vec3(0.028, 0.022, 0.015);
@@ -200,9 +201,13 @@ FinOut finishSurface(vec3 base) {
     float wet = smoothstep(0.25, 0.75, mk.g * (0.65 + 0.7 * fine));
     col = mix(col, FIN_MUD_WET * (0.85 + 0.3 * fine), wet * 0.92);
     rough = mix(rough, 0.16 + 0.12 * fine, wet);
-    float oil = smoothstep(0.15, 0.6, mk.b * (0.7 + 0.6 * finNoise2(w * 0.9 + 4.0)));
-    col = mix(col, FIN_OIL * 1.6 + col * 0.12, oil * 0.92);
-    rough = mix(rough, 0.3, oil);
+    // oil: a black, glossy core with a sharp edge, inside a wider ring of soaked, darkened dust
+    float oilN = mk.b * (0.7 + 0.6 * finNoise2(w * 0.9 + 4.0));
+    col *= 1.0 - 0.4 * smoothstep(0.05, 0.3, oilN);
+    float oil = smoothstep(0.28, 0.45, oilN);
+    col = mix(col, FIN_OIL * 1.3 + col * 0.05, oil * 0.95);
+    // satin, not mirror: a mirror finish shows the blue sky and reads as water from above
+    rough = mix(rough, 0.42, oil);
     col *= 1.0 - mk.a * 0.7;
     o.ao = (1.0 - mk.a * 0.75) * mix(gnr.a * 0.6 + 0.4, 1.0, max(wet, toEarth));
     col *= mix(mix(0.85, 1.0, gnr.a), 1.0, max(wet, toEarth));
@@ -238,9 +243,11 @@ FinOut finishSurface(vec3 base) {
     float smear = smoothstep(0.45, 0.8, finNoise(P * 0.55) * 0.7 + finNoise(P * 2.1) * 0.3);
     col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), smear * 0.55);
     vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
-    col = mix(col, FIN_MUD_WET, smoothstep(0.3, 0.8, mk.g) * 0.8);
+    // wet mud lies on the mats round the rig and along the catwalk; it shines
+    float mwet = smoothstep(0.2, 0.6, mk.g * (0.7 + 0.6 * finNoise(P * 0.9)));
+    col = mix(col, FIN_MUD_WET * (0.85 + 0.3 * grime), mwet * 0.9);
     col *= 1.0 - mk.a * 0.45;
-    rough = mix(0.8, 0.95, tn.z); roughW = 1.0; metal = 0.0; metalW = 1.0;
+    rough = mix(mix(0.8, 0.95, tn.z), 0.3, mwet); roughW = 1.0; metal = 0.0; metalW = 1.0;
     if (an2.y > 0.5) { o.n = finNormal(tn, N, vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), 0.8); o.nW = 1.0; }
     dirtK = 0.5;
   } else if (kind > 7.5 && kind < 8.5) {

@@ -97,6 +97,12 @@ export function buildPadMask({ routes = {}, boxes = [] } = {}) {
   const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth;
   const wet = (x, z, d, w) => 1 - smooth(0, w, d + ragged(x, z));
   stamp(F, 'g', -9, -9, 9, 9, (x, z) => wet(x, z, Math.hypot(x, z) - 3.2, 3.0));                         // round the cellar
+  // the substructure stands in it: mud run off the floor spreads past the footprint, so it shows from above
+  stamp(F, 'g', -L.floorX / 2 - 6, -L.floorZ / 2 - 6, L.floorX / 2 + 6, L.floorZ / 2 + 6,
+    (x, z) => 0.9 * wet(x, z, boxDist(x, z, 0, 0, L.floorX / 2, L.floorZ / 2) - 0.5 + ragged(x, z) * 1.6, 4.5) * (0.6 + 0.6 * nz1(x, z, 0.5)));
+  // carried out on boots and pipe from the V-door along the catwalk, and back to the shakers
+  stamp(F, 'g', -3, L.floorZ / 2, 3, L.floorZ / 2 + 14, (x, z) => 0.8 * wet(x, z, Math.abs(x) - 2.4, 2.0) * (1 - smooth(3, 14, z - L.floorZ / 2)));
+  stamp(F, 'g', -3, L.shakerTankZ, 4, -L.floorZ / 2, (x, z) => 0.55 * wet(x, z, Math.abs(x - 0.6) - 1.0, 1.8) * (0.4 + 0.8 * nz2(x, z, 0.4)));
   stamp(F, 'g', -2, -15, 3, 1, (x, z) => 0.8 * wet(x, z, boxDist(x, z, 0.6, -7, 0.4, 7), 1.0));          // drips under the flowline
   stamp(F, 'g', tankX - tl / 2 - 4, L.shakerTankZ - tw / 2 - 4, tankX + tl / 2 + 4, L.shakerTankZ + tw / 2 + 4,
     (x, z) => wet(x, z, boxDist(x, z, tankX, L.shakerTankZ, tl / 2, tw / 2) - 0.4, 2.4));                // round the shakers
