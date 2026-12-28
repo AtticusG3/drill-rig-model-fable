@@ -2,7 +2,7 @@
 
 # Calendar easter eggs
 
-> **Type:** Reference · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 On certain days of the year something small changes on site. The eggs reward people who look around. They never move the camera, make a sound, show a message or touch the rig.
 
@@ -38,8 +38,8 @@ The catalogue has 33 days. 29 are built and 4 are waiting for crew.
 | Halloween | `halloween` | 25 to 31 October | A carved pumpkin on the directional driller's office landing. Battery light, no flame | All day | 6 | 6 |
 | Melbourne Cup | `melbourne-cup` | First Tuesday in November | The four paddock horses race along the fence, then go back to grazing. Rests of 70 to 80 s | 06:30 to 17:30 | 0 | 0 |
 | Remembrance Day | `remembrance` | 11 November | One red poppy on the toolpusher's office door. No words | All day | 2 | 2 |
-| World Kindness Day | `kindness` | 13 November | An open tin of biscuits on an esky, with a card saying to help yourself | All day | 5 | 5 |
-| International Men's Day | `mens-day` | 19 November | A flask, two mugs and a card on a crate by the toolpusher's office | All day | 5 | 5 |
+| World Kindness Day | `kindness` | 13 November | An open tin of biscuits on an esky, with a card saying to help yourself | All day | 3 | 3 |
+| International Men's Day | `mens-day` | 19 November | A flask, two mugs and a card on a crate by the toolpusher's office | All day | 3 | 3 |
 | International Day of People with Disability | `disability` | 3 December | An accessible parking sign at the free bay beside the utes | All day | 3 | 3 |
 | Christmas | `christmas` | 18 to 30 December | Light strings on two site offices and a 1.55 m tree in a pot | All day | 3 | 3 |
 | New Year | `newyear` | 31 December and 1 January | Fireworks low on the horizon, about 690 m from the well. No red, which could pass for a distress flare. Each burst opens with one short flash and outshines the stars. Bursts are at least 1.4 s apart, so it never strobes. 32 s shows, 40 to 70 s of dark between | Night only | 1 | 1 |
@@ -56,6 +56,23 @@ The catalogue has 33 days. 29 are built and 4 are waiting for crew.
 ### Draw calls
 
 Draw calls are the most the egg can add with shadows on. `npm run check:eggs` counts each day twice and prints both figures: at the hour the day's own `check` sets, and at 20:00, so a lamp that only lights after dusk is counted too. The limit is 8 for any one day. An ordinary day adds none.
+
+## Reduced motion
+
+Some visitors set their device to ask for reduced motion. For them the eggs hold still:
+
+| Day | With reduced motion |
+|---|---|
+| Anzac Day | The flag holds one shape. It is at half mast before midday and at full mast after, with no slow hoist between |
+| Easter | The bilby sits beside its burrow for the whole of dusk |
+| Driftmas | The ute and trailer are parked on the verge outside the gate, all day. Their lamps still come on after dark, and the trucks drive as on any other day |
+| Melbourne Cup | No race. The horses graze as usual |
+| New Year | No fireworks, so there is nothing to see |
+| Every other day | No change: nothing on those days moves |
+
+- Lighting that follows the simulator clock still works, such as the Christmas lights and Earth Hour's dimmed windows.
+- Changing the setting takes effect at once, with no reload. The egg is removed and started again in its other form.
+- Only the eggs follow the setting. Trucks, animals and the rig move as usual.
 
 ## How a day is picked
 
@@ -109,7 +126,10 @@ A preview still follows the site clock. For the bilby, set *Time of day* to dusk
 - shows nothing in Live telemetry mode or with site life off
 - leaves the rig state identical, tick by tick, with the egg on and off
 - leaves the trucks and animals identical too. A day marked `onRoad` may slow the trucks, but only through `state.roadUser`. A day marked `herd` may direct the animals
+- holds still with reduced motion on, raises no dust and leaves the trucks and animals alone. A day that moves is marked `moves`, and is also checked for the setting changing while the page is open
 - throws no error in any of those runs, nor in one that steps through all 24 hours.
+
+Some days have checks of their own in `scripts/seasonal/`. For example, printed cards must show from behind, and the Driftmas headlamps must not be buried in the ute.
 
 It does not draw a picture. Look at the egg in a browser before you merge it.
 
@@ -118,10 +138,11 @@ It does not draw a picture. Look at the egg in a browser before you merge it.
 1. Find the day's id in `src/site/seasonal/holidays.js`.
 2. Add `src/site/seasonal/days/<id>.js`. Copy the shape of `kindness.js` for a still prop, or `easter.js` for something that moves. The interface is described at the top of `controller.js`.
 3. If the day has rules of its own, add `scripts/seasonal/<id>.mjs`.
-4. Run `npm run check:eggs -- <id>`, then preview it in a browser.
-5. Move it to the built table on this page.
+4. If anything moves, set `moves: true` in the day's `check`, and use `still` in `start` to show the prop at rest. Add `restsHidden: true` if it shows nothing at rest.
+5. Run `npm run check:eggs -- <id>`, then preview it in a browser, with reduced motion on and off.
+6. Move it to the built table on this page.
 
-The page picks up new files by itself, so there is no list to edit. Never add a light: it makes the renderer rebuild every shader on site. Use a glowing material instead. `kit.js` has helpers for painted parts, signs, petals, cloth and wire.
+The page picks up new files by itself, so there is no list to edit. Never add a light: it makes the renderer rebuild every shader on site. Use a glowing material instead. `kit.js` has helpers for painted parts, signs, printed cards, petals, cloth and wire. Use `card` or `tentCard` for a card people can see from behind, because `face` alone shows from the front only.
 
 ## Where the sizes live
 

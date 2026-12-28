@@ -5,7 +5,7 @@ import { once } from '../kit.js';
 /*
  * New Year: small silent fireworks far off, over a station homestead below the horizon. Night only.
  * One draw call: every spark is a point moved in the vertex shader, and each shell has one more point
- * for the flash as it bursts. No light is cast on the site.
+ * for the flash as it bursts. No light is cast on the site. With reduced motion there are none.
  */
 const HOMESTEAD = [-640, -250];     // m, x and z: about 690 m from the well, north-west, off the pad and road
 const SPREAD = 45;                  // m, how far apart the shells are let off
@@ -92,8 +92,9 @@ const sparkMaterial = (uScale) => once('fireworks', () => new THREE.ShaderMateri
 
 export default {
   id: 'newyear',
-  check: { date: '2026-12-31', hour: 21, seconds: 120, event: true },
-  start({ group, clock, particles }) {
+  check: { date: '2026-12-31', hour: 21, seconds: 120, event: true, moves: true, restsHidden: true },
+  start({ group, clock, particles, still }) {
+    if (still) return { active: false };
     const rnd = mulberry32(3112);
     const points = new THREE.Points(sparkGeometry(rnd), sparkMaterial(particles.material.uniforms.uScale));
     points.name = 'DistantFireworks';

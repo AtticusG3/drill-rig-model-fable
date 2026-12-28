@@ -5,7 +5,8 @@ import { paint, once, mesh, loft, bake } from '../kit.js';
 /*
  * Driftmas: now and then a ute tows a sports coupe on a car trailer down the access road, turns round
  * on the dirt outside the gate and goes back the way it came. Normal driving at road speed: no skids.
- * It never enters the pad. The site trucks and the ute give way to each other.
+ * It never enters the pad. The site trucks and the ute give way to each other. With reduced motion the
+ * ute and trailer are parked on the verge outside the gate, and the trucks drive as on any other day.
  * The ute, trailer and coupe are made up: no maker's shape, badge or livery.
  */
 const LANE = 2.3;                   // m from the road centreline, keep left: a little wider than the site trucks, so they pass easily
@@ -20,6 +21,8 @@ const BRAKE = 1.5;                  // m/s2
 const PULL = 0.9;                   // m/s2
 const FIRST_AFTER = 2;              // s after the day starts
 const REST = 150;                   // s between passes
+const PARK = { x: 31, z: 63.5 };    // m, back of the trailer when parked on the outbound verge: clear of the trucks, posts, signs and rocks
+const PARK_TAIL = 9.8;              // m, back of the trailer to the ute's origin in a straight line
 const WHEELBASE = 3.1;              // m, ute; origin midway between its axles
 const HITCH = -2.75;                // m, tow ball behind the ute's origin
 const DRAWBAR = 4.3;                // m, tow ball to the middle of the trailer axles
@@ -232,9 +235,9 @@ function buildRoute() {
 
 export default {
   id: 'driftmas',
-  check: { date: '2026-09-25', hour: 10, seconds: 150, event: true, onRoad: true },
-  start({ group, clock, particles, traffic, guard }) {
-    const route = buildRoute();
+  check: { date: '2026-09-25', hour: 10, seconds: 150, event: true, onRoad: true, moves: true },
+  start({ group, clock, particles, traffic, still, guard }) {
+    const route = still ? null : buildRoute();
     const ute = buildUte();
     const trailer = buildTrailer();
     const wheelMesh = buildWheel();
@@ -303,9 +306,8 @@ export default {
       wheels.setMatrixAt(i, m.premultiply(owner.matrix));
     };
 
-    function place(dt, first) {
-      point(s + WHEELBASE / 2, front);
-      point(s - WHEELBASE / 2, rear);
+    /** Stand the ute on `front` and `rear`, the middle of its axles on the ground, with the trailer behind it. */
+    function pose(first) {
       const heading = Math.atan2(front.x - rear.x, front.z - rear.z);
       ute.position.addVectors(front, rear).multiplyScalar(0.5);
       const yf = ground(front.x, front.z), yr = ground(rear.x, rear.z);
@@ -324,15 +326,33 @@ export default {
       trailer.rotation.set(-Math.atan2(hitch.y - ya, DRAWBAR), Math.atan2(dx, dz), 0, 'YXZ');
       trailer.updateMatrix();
 
-      spin += v * dt;
       let i = 0;
       for (const sx of [-1, 1]) {
         for (const z of [WHEELBASE / 2, -WHEELBASE / 2]) setWheel(i++, ute, sx * 0.8, z, WHEEL_R, 0.26);
         for (const z of [-0.42, 0.42]) setWheel(i++, trailer, sx * 1.16, z, 0.31, 0.2);
       }
       wheels.instanceMatrix.needsUpdate = true;
-      head.visible = tail.visible = clock.lights > 0.3;
     }
+    const setLamps = () => { head.visible = tail.visible = clock.lights > 0.3; };
+
+    if (still) {
+      const heading = Math.atan2(roadCenterX(PARK.z + 12) - roadCenterX(PARK.z), 12);      // along the road
+      for (const [p, d] of [[front, PARK_TAIL + WHEELBASE / 2], [rear, PARK_TAIL - WHEELBASE / 2]]) p.set(PARK.x + Math.sin(heading) * d, 0, PARK.z + Math.cos(heading) * d);
+      pose(true);
+      group.visible = true;
+      return { active: true, vehicles: { ute, trailer }, update: setLamps };
+    }
+
+    function place(dt, first) {
+      point(s + WHEELBASE / 2, front);
+      point(s - WHEELBASE / 2, rear);
+      spin += v * dt;
+      pose(first);
+      setLamps();
+    }
+
+    const puffs = [];                   // [slot, life] of the dust raised, to take it away with the egg
+    const clearDust = () => { for (const [i, life] of puffs) if (particles.span[i] === life) particles.life[i] = particles.alpha[i] = 0; };
 
     // the trucks call these from their own update, so a fault here must drop the egg, not stop the site
     traffic.state.roadUser = { safeSpeed: guard(truckSpeed, Infinity), clear: guard(clear, true) };
@@ -358,9 +378,12 @@ export default {
         if (v > 1.5 && Math.random() < v * 1.3 * dt) {      // the same road dust the site trucks raise, a little less
           const side = Math.random() < 0.5 ? -1 : 1;
           const h = trailer.rotation.y;
+          const slot = particles.cursor;
           particles.emit(axle.x + Math.cos(h) * side - Math.sin(h) * 1.4, trailer.position.y + 0.25, axle.z - Math.sin(h) * side - Math.cos(h) * 1.4,
             WIND.x * 1.3 + (Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.7, WIND.z * 1.3 + (Math.random() - 0.5) * 0.8,
             { life: 2.5 + Math.random() * 2, size: 0.8 + Math.random() * 0.7, grow: 3.6, alpha: 0.24, color: DUST });
+          puffs.push([slot, particles.span[slot]]);
+          if (puffs.length > 120) puffs.shift();             // the oldest has long settled
         }
         if (s >= route.length - 4) {
           running = false;
@@ -368,7 +391,7 @@ export default {
           wait = REST;
         }
       },
-      stop() { traffic.state.roadUser = null; },
+      stop() { traffic.state.roadUser = null; clearDust(); },
     };
   },
 };

@@ -4,7 +4,8 @@ import { paint, mesh, loft, bake } from '../kit.js';
 
 /*
  * Easter: a bilby comes out of its burrow outside the front fence at dusk, hops about digging for
- * food, and goes home. Life size, so it is easy to miss. The burrow is there all day.
+ * food, and goes home. Life size, so it is easy to miss. The burrow is there all day. With reduced
+ * motion it sits by the burrow for the whole of dusk.
  */
 const BURROW = [7.6, 52.2];         // m, x and z: 7 m outside the front fence, 11 m west of the gate
 const BURROW_YAW = 2.2;             // rad, way the mouth faces: along the fence toward the gate
@@ -15,6 +16,7 @@ const HOME_FOR = 35;                // s underground before it may come out agai
 const HOP_SPEED = 0.85;             // m/s
 const HOP_LENGTH = 0.32;            // m
 const TURN_RATE = 4;                // rad/s
+const SIT_AT = 1.3;                 // m from the burrow, where it sits with reduced motion: clear of the loose earth
 
 function buildBurrow() {
   const g = new THREE.Group();
@@ -108,12 +110,20 @@ function buildBilby() {
 
 export default {
   id: 'easter',
-  check: { date: '2026-04-04', hour: 17.5, seconds: 130, event: true },
-  start({ group, clock }) {
+  check: { date: '2026-04-04', hour: 17.5, seconds: 130, event: true, moves: true },
+  start({ group, clock, still }) {
     const rnd = mulberry32(405);
     const bilby = buildBilby();
     group.add(buildBurrow(), bilby.group);
     bilby.group.visible = false;
+    const dusk = () => clock.hours >= DUSK[0] && clock.hours < DUSK[1];
+    if (still) {
+      const [x, z] = [BURROW[0] + Math.sin(BURROW_YAW) * SIT_AT, BURROW[1] + Math.cos(BURROW_YAW) * SIT_AT];
+      bilby.group.position.set(x, terrainHeight(x, z) - 0.02, z);
+      bilby.group.rotation.y = BURROW_YAW;
+      bilby.head.rotation.x = -0.3;      // head up, as when it stops to look about
+      return { get active() { return bilby.group.visible; }, update() { bilby.group.visible = dusk(); } };
+    }
     const door = [BURROW[0] + Math.sin(BURROW_YAW) * 0.75, BURROW[1] + Math.cos(BURROW_YAW) * 0.75];
 
     let phase = 'home';               // home, out (leaving the hole), hop, dig, look, back, in
@@ -151,13 +161,12 @@ export default {
       get active() { return bilby.group.visible; },
       get phase() { return phase; },
       update(dt, t) {
-        const dusk = clock.hours >= DUSK[0] && clock.hours < DUSK[1];
         timer -= dt;
         if (phase === 'home') {
-          if (dusk && timer <= 0) { phase = 'out'; outFor = OUT_FOR; [x, z] = BURROW; heading = BURROW_YAW; target = door; bilby.group.visible = true; }
+          if (dusk() && timer <= 0) { phase = 'out'; outFor = OUT_FOR; [x, z] = BURROW; heading = BURROW_YAW; target = door; bilby.group.visible = true; }
         } else {
           outFor -= dt;
-          const goHome = !dusk || outFor <= 0;
+          const goHome = !dusk() || outFor <= 0;
           if (goHome && ['hop', 'dig', 'look'].includes(phase)) { phase = 'back'; target = door; }
           if (phase === 'out' && hop(dt)) { phase = 'look'; timer = 2.5; }
           else if (phase === 'hop' && hop(dt)) { phase = 'dig'; timer = 3 + rnd() * 4; }

@@ -20,7 +20,7 @@ export default function ({ makeSite, check }) {
     ...[...s.rig.dayNight.spots, ...s.rig.dayNight.points].map((l) => [l.visible, l.intensity]),
     ...['lightFixture', 'glassDark'].map((k) => [MATERIALS[k].emissiveIntensity, MATERIALS[k].opacity, MATERIALS[k].color.getHex(), MATERIALS[k].emissive.getHex()]),
   ]);
-  const run = (search, hour) => { const s = makeSite({ search, hour }); s.rig.dayNight.state.auto = false; s.run(1); return s; };
+  const run = (search, hour, reduced = false) => { const s = makeSite({ search, hour, reduced }); s.rig.dayNight.state.auto = false; s.run(1); return s; };
   const plain = windows(run('?egg=off', 21).rig);
   const hourOn = { ...plain, toolpusher: { lit: 0, dim: 4 }, driller: { lit: 0, dim: 4 } };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -31,6 +31,13 @@ export default function ({ makeSite, check }) {
     check(`office windows at ${hour}: ${want ? 'dimmed, and no others' : 'all as usual'}`, same(got, want ? hourOn : plain), say(got));
     check(`every lamp and shared light material at ${hour} is the same as without the egg`, lit === lighting(run('?egg=off', hour)));
   }
+
+  // dimming is slow lighting, not motion
+  const calm = run('?egg=earth-hour', 21, true);
+  const during = windows(calm.rig);
+  calm.rig.dayNight.setTime(21.6);
+  calm.run(1);
+  check('reduced motion: the windows still dim and come back', same(during, hourOn) && same(windows(calm.rig), plain), say(during));
 
   // the windows belong to the offices, so they must be handed back however the hour is cut short
   for (const [name, cut] of [['Live telemetry mode', (s) => s.rig.animator.setMode('live')], ['site life switched off', (s) => { s.rig.site.enabled = false; }], ['the next day', (s) => { s.calendar.date = new Date(2026, 2, 29, 12); }]]) {

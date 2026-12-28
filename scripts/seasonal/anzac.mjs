@@ -17,4 +17,15 @@ export default function ({ makeSite, check, eggGroups }) {
   const pm = makeSite({ search: '?egg=anzac', hour: 15 });
   pm.run(0.1);
   check('a page opened in the afternoon shows it at full mast at once', eggGroups(pm.rig)[0].getObjectByName('AustralianFlag').position.y > 7.8);
+
+  const still = makeSite({ search: '?egg=anzac', hour: 11.9, reduced: true });
+  still.rig.dayNight.state.auto = false;
+  still.run(1);
+  const cloth = eggGroups(still.rig)[0].getObjectByName('AustralianFlag');
+  const am = cloth.position.y;
+  still.rig.dayNight.setTime(12);
+  still.run(0.1);
+  cloth.geometry.computeBoundingBox();
+  const { min, max } = cloth.geometry.boundingBox;
+  check('reduced motion: half mast before midday and full mast after, with no hoist between, and the cloth hangs in folds', Math.abs(am - 16 / 3) < 0.01 && cloth.position.y > 7.8 && max.z - min.z > 0.05, `${am.toFixed(2)} m, then ${cloth.position.y.toFixed(2)} m, folds ${((max.z - min.z) * 100).toFixed(0)} cm deep`);
 }

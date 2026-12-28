@@ -279,7 +279,8 @@ both truck routes are swept against every mesh on the pad and must keep more tha
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
 - **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date
-  picks the day. Nothing shows in Live telemetry or with site life off. See
+  picks the day. Nothing shows in Live telemetry or with site life off, and nothing in them moves if
+  the visitor's device asks for reduced motion. See
   [Calendar easter eggs](docs/easter-eggs.md) for the days and how to preview them.
 
 ## 8. Day and night

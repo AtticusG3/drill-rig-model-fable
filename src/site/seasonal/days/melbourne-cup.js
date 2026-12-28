@@ -3,7 +3,7 @@ import { mulberry32 } from '../../terrain.js';
 /*
  * Melbourne Cup: now and then the four paddock horses line up, race along the pad's east fence, pull
  * up and go back to grazing. It moves horses that are already there, so it adds no draw calls.
- * Horses only: no riders, colours, names or betting.
+ * Horses only: no riders, colours, names or betting. With reduced motion they are left to graze.
  */
 const START_Z = 21;                 // m, just inside the south end of the paddock
 const FINISH_Z = -62;               // m, past the north end of the pad
@@ -18,8 +18,9 @@ const DAY_HOURS = [6.5, 17.5];
 
 export default {
   id: 'melbourne-cup',
-  check: { date: '2026-11-03', hour: 8, seconds: 150, event: true, herd: true },
-  start({ clock, wildlife }) {
+  check: { date: '2026-11-03', hour: 8, seconds: 150, event: true, herd: true, moves: true, restsHidden: true },
+  start({ clock, wildlife, still }) {
+    if (still) return { active: false };
     const herd = wildlife.herds.find((h) => h.kind === 'horse');
     const rnd = mulberry32(1103);
     let phase = 'graze';

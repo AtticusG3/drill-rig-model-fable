@@ -18,17 +18,23 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
  * ctx.offices holds the toolpusher's and directional driller's office groups, for Earth Hour's windows.
  * A day that changes how they look must put them back in `stop`.
  *
+ * ctx.still is true when the visitor's device asks for reduced motion. The day must then show its prop
+ * at rest, or nothing, and leave the trucks and animals alone. Lighting may still follow the clock. If
+ * the setting changes, the day is stopped and started again, so `start` is the only place to read it.
+ *
  * A day module (one file per day in ./days/) exports by default:
  *   id        the catalogue id
  *   start(ctx) builds into ctx.group and returns { update(dt, t), active, stop() }. `active` is true
  *             while there is something to see. `stop` is only for things outside ctx.group; the
  *             controller takes the group away and frees it.
- *   check     what scripts/seasonal-check.mjs runs: { date, hour, seconds, event, onRoad, herd }
+ *   check     what scripts/seasonal-check.mjs runs: { date, hour, seconds, event, onRoad, herd, moves,
+ *             restsHidden }. `moves` is for a day with motion, `restsHidden` for one that shows nothing
+ *             when still
  *
  * Preview: ?egg=<id> or ?egg=off, &egg_date=YYYY-MM-DD (with THH:MM if wanted), and
  * &egg_overlay=<id> to add an overlay day to whatever is on.
  */
-export function createSeasonal({ rig, particles, days, search = '', now = () => new Date() }) {
+export function createSeasonal({ rig, particles, days, search = '', now = () => new Date(), reducedMotion = () => false }) {
   const modules = new Map(days.map((d) => [d.id, d]));
   const preview = fromQuery(search, { theme: 'egg', date: 'egg_date', overlay: 'egg_overlay' });
   // Only days with an egg compete, so one without cannot hide one that has. The list is fixed here: an egg
@@ -41,7 +47,7 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
   const opened = now().getTime();
   // a previewed date runs on from there, like a real clock
   const today = () => (preview.date ? new Date(preview.date.getTime() + now().getTime() - opened) : now());
-  const state = { day: null, overlayDays: [], running: null, overlays: [], active: false, error: null };
+  const state = { day: null, overlayDays: [], running: null, overlays: [], active: false, still: reducedMotion(), error: null };
   let checkedAt = -Infinity;
   const runs = new Map();      // id -> { group, handle }
   let time = 0;
@@ -86,7 +92,7 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     const run = { group, handle: null };
     runs.set(id, run);
     try {
-      run.handle = modules.get(id).start({ group, clock, particles, wildlife, traffic, offices, guard: guardFor(id) });
+      run.handle = modules.get(id).start({ group, clock, particles, wildlife, traffic, offices, still: state.still, guard: guardFor(id) });
       rig.scene.add(group);
       if (overlayId(id)) state.overlays.push(id); else state.running = id;
     } catch (e) { fail(id, e); }
@@ -103,7 +109,9 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     }
     const allowed = rig.site.enabled && rig.animator.mode !== 'live';
     const want = allowed ? [state.day, ...state.overlayDays].filter((id) => modules.has(id)) : [];
-    for (const id of [...runs.keys()]) if (!want.includes(id)) stop(id);
+    const changed = reducedMotion() !== state.still;
+    if (changed) state.still = !state.still;
+    for (const id of [...runs.keys()]) if (changed || !want.includes(id)) stop(id);
     for (const id of want) if (!runs.has(id)) start(id);
     state.active = false;
     for (const [id, run] of [...runs]) {

@@ -9,6 +9,8 @@
 //              the rig state is identical, tick by tick, with the egg on and off
 //              so are the trucks and animals, apart from what the day may direct: a day with onRoad may
 //              slow trucks through traffic.state.roadUser, and a day with herd may send animals about
+//              with reduced motion on, it holds still, raises no dust and leaves trucks and animals alone
+//              a day that moves says so with check.moves, and changes over when the setting changes
 //              it throws no error in any of these runs, nor at any hour of the day
 //   extras     scripts/seasonal/<id>.mjs, if there is one, checks what is special to that day
 // It does not render anything: look at a day in a browser before you merge it.
@@ -58,13 +60,15 @@ const sites = [];              // every site made for the day being checked, to 
 const running = (rig, id) => rig.seasonal.state.running === id || rig.seasonal.state.overlays.includes(id);
 
 /** A site with the eggs wired in and a calendar the check can move. */
-function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true, days: modules = allDays } = {}) {
+function makeSite({ date = ORDINARY, search = '', hour = 10, eggs = true, days: modules = allDays, reduced = false } = {}) {
   const rig = buildRigScene();
   rig.dayNight.setTime(hour);
   const calendar = { date: dateOf(date) };
-  if (eggs) rig.seasonal = createSeasonal({ rig, particles: rig.particles, days: modules, search, now: () => calendar.date });
+  const visitor = { reduced, puffs: 0, dust: [] };      // the device's reduced motion setting, and [slot, life] of each particle the eggs have raised
+  const particles = Object.create(rig.particles, { emit: { value: (...a) => { const slot = rig.particles.cursor; rig.particles.emit(...a); visitor.puffs++; visitor.dust.push([slot, rig.particles.span[slot]]); } } });
+  if (eggs) rig.seasonal = createSeasonal({ rig, particles, days: modules, search, now: () => calendar.date, reducedMotion: () => visitor.reduced });
   sites.push(rig);
-  return { rig, calendar, run(seconds, each) { for (let i = 0; i < Math.round(seconds / DT); i++) { rig.step(DT); if (each && each(i * DT) === false) break; } } };
+  return { rig, calendar, visitor, run(seconds, each) { for (let i = 0; i < Math.round(seconds / DT); i++) { rig.step(DT); if (each && each(i * DT) === false) break; } } };
 }
 
 /** Most draw calls a group can cost: one per visible part in the picture, one more if it casts a shadow. */
@@ -80,6 +84,26 @@ function drawCalls(group) {
   };
   visit(group);
   return n;
+}
+
+/** Where every part of an egg is and what shape it has: changes when anything in it moves. */
+function pose(group) {
+  const out = [];
+  group.traverse((o) => {
+    const { geometry: g, material: m } = o;
+    out.push(o.visible, ...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray());
+    if (g) out.push(g.attributes.position.version);
+    if (o.isInstancedMesh) out.push(o.count, o.instanceMatrix.version);
+    if (m && m.uniforms) for (const [k, u] of Object.entries(m.uniforms)) if (k !== 'uScale') out.push(JSON.stringify(u.value));
+  });
+  return out.join();
+}
+
+/** How every part of an egg is lit: constant while the site clock is held, unless something flickers. */
+function glow(group) {
+  const out = [];
+  group.traverse((o) => { for (const m of [].concat(o.material || [])) out.push(m.uuid, m.color?.getHex(), m.color?.r, m.emissive?.getHex(), m.emissiveIntensity, m.opacity); });
+  return out.join();
 }
 
 /** World boxes of the visible parts of a group, one per part that was baked into a merged mesh. */
@@ -119,9 +143,9 @@ function rigTrace({ search, hour }) {
 
 /** What the trucks and animals do at `hour`, with an egg or without. */
 const plainTraces = new Map();
-function traceAt(hour, id, unplugRoadUser = false) {
+function traceAt(hour, id, unplugRoadUser = false, reduced = false) {
   if (!id && plainTraces.has(hour)) return plainTraces.get(hour);
-  const { rig } = makeSite({ hour, search: `?egg=${id || 'off'}` });
+  const { rig } = makeSite({ hour, search: `?egg=${id || 'off'}`, reduced });
   // with the hook unplugged, anything that still changes the trucks was written to them directly
   if (unplugRoadUser) Object.defineProperty(rig.traffic.state, 'roadUser', { get: () => null, set() {} });
   const trace = siteTrace(rig);
@@ -191,7 +215,7 @@ for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day']
 
 /* ---------------- each day ---------------- */
 for (const day of days) {
-  const { date, hour, seconds, event = false, onRoad = false, herd = false } = day.check;
+  const { date, hour, seconds, event = false, onRoad = false, herd = false, moves = false, restsHidden = false } = day.check;
   const id = day.id;
   sites.length = 0;
 
@@ -200,6 +224,7 @@ for (const day of days) {
   const { rig } = s;
   const before = uuids(rig);
   let first = null, ended = null, calls = 0, clear = Infinity, floorHits = 0;
+  const poses = new Set();
   s.run(seconds, (t) => {
     const st = rig.seasonal.state;
     if (st.active && first === null) first = t;
@@ -207,6 +232,7 @@ for (const day of days) {
     const g = eggGroups(rig)[0];
     if (!g) return;
     calls = Math.max(calls, drawCalls(g));
+    if (poses.size < 3) poses.add(pose(g));
     if (Math.round(t / DT) % 60 === 0) {
       const boxes = partBoxes(g);
       for (const b of boxes) if (b.max.x > -L.floorX / 2 && b.min.x < L.floorX / 2 && b.max.z > -L.floorZ / 2 && b.min.z < L.floorZ / 2) floorHits++;
@@ -270,6 +296,60 @@ for (const day of days) {
   const egg = traceAt(hour, id, onRoad);
   report.check(id, onRoad ? 'changes the trucks only through traffic.state.roadUser' : 'leaves the trucks exactly as they were', egg.trucks === plain.trucks && plain.trips > 0, `${egg.ticks} ticks, ${plain.trips} truck trips without the egg, ${egg.trips} with it`);
   if (!herd) report.check(id, 'leaves the animals exactly as they were', egg.animals === plain.animals);
+
+  // reduced motion: nothing moves, flickers or raises dust while the site clock is held
+  const moved = poses.size > 1 || s.visitor.puffs > 0 || egg.animals !== plain.animals;
+  report.check(id, moves ? 'moves without reduced motion' : 'has nothing that moves (if it should, set check.moves)', moved === moves, `${poses.size > 1 ? 'parts move' : 'parts still'}, ${s.visitor.puffs} puffs of dust, animals ${egg.animals === plain.animals ? 'as usual' : 'directed'}`);
+  {
+    const q = makeSite({ search: `?egg=${id}`, hour, reduced: true });
+    q.rig.dayNight.state.auto = false;
+    const seen = new Set();
+    let shown = 0, most = 0, hits = 0, near = Infinity;
+    q.run(seconds, () => {
+      const g = eggGroups(q.rig)[0];
+      seen.add(pose(g) + glow(g));
+      if (q.rig.seasonal.state.active) shown++;
+      most = Math.max(most, drawCalls(g));
+      return seen.size < 3;
+    });
+    const boxes = partBoxes(eggGroups(q.rig)[0]);
+    for (const b of boxes) if (b.max.x > -L.floorX / 2 && b.min.x < L.floorX / 2 && b.max.z > -L.floorZ / 2 && b.min.z < L.floorZ / 2) hits++;
+    for (const r of Object.values(q.rig.traffic.routes)) near = Math.min(near, routeClearance(r, boxes).min);
+    report.check(id, 'reduced motion: nothing moves or flickers', seen.size === 1 && q.visitor.puffs === 0, `${seen.size === 1 ? 'one pose' : 'more than one pose'} in ${seconds} s, ${q.visitor.puffs} puffs of dust`);
+    report.check(id, restsHidden ? 'reduced motion: shows nothing' : 'reduced motion: the prop still shows, clear of the drill floor and truck routes', restsHidden ? shown === 0 && most === 0 : shown > 0 && most > 0 && most <= MAX_CALLS && hits === 0 && near > 0.3, `${most} draw calls`);
+  }
+  if (moves) {
+    const calm = traceAt(hour, id, false, true);
+    report.check(id, 'reduced motion: trucks and animals do exactly what they do without the egg', calm.trucks === plain.trucks && calm.animals === plain.animals);
+
+    // the setting changes while the page is open, part way through the action, then changes back
+    const q = makeSite({ search: `?egg=${id}`, hour });
+    const clean = uuids(q.rig, 'none');
+    const horses = q.rig.wildlife.herds;
+    q.rig.dayNight.state.auto = false;
+    q.run(first + 8);
+    const old = eggGroups(q.rig)[0];
+    let kept = 0;
+    old.traverse((o) => { if (o.geometry) { kept++; o.geometry.addEventListener('dispose', () => kept--); } });
+    // the egg's own dust still in the air: a slot reused by a truck or an animal has another life span
+    const inAir = () => q.visitor.dust.filter(([i, life]) => q.rig.particles.span[i] === life && q.rig.particles.life[i] > 0).length;
+    const dust = inAir();
+    q.visitor.reduced = true;
+    q.run(DT);
+    const now = eggGroups(q.rig);
+    const [start, puffs] = [pose(now[0]) + glow(now[0]), q.visitor.puffs];
+    const rested = now.length === 1 && now[0] !== old && !old.parent && kept === 0 && !q.rig.traffic.state.roadUser && horses.every((h) => !h.held);
+    const left = inAir();
+    const settled = left === 0 && (!onRoad || dust > 0);
+    q.run(10);
+    const held = pose(now[0]) + glow(now[0]) === start && eggGroups(q.rig)[0] === now[0] && q.visitor.puffs === puffs;
+    q.visitor.reduced = false;
+    const after = new Set();
+    q.run(first + 8, () => { after.add(pose(eggGroups(q.rig)[0])); if (horses.some((h) => h.held)) after.add('horses'); return after.size < 3; });
+    q.rig.site.enabled = false;
+    q.run(DT);
+    report.check(id, 'reduced motion: turning it on and off while the page is open works at once and leaves nothing behind', rested && settled && held && after.size > 1 && uuids(q.rig, 'none') === clean, `${rested ? 'old egg gone' : 'old egg left behind'}, its dust ${dust} puffs before and ${left} after, ${held ? 'still' : 'moving'} while on, ${after.size > 1 ? 'moves' : 'still'} after`);
+  }
 
   // a fault drops the egg without stopping the site, so ask every run above, and one through a whole day
   const round = makeSite({ search: `?egg=${id}` });

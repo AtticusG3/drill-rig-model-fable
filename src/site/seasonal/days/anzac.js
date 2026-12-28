@@ -8,6 +8,7 @@ import { paint, once, mesh, bake } from '../kit.js';
  *
  * The flag is drawn in code to the published construction in the Flags Act 1953 schedule. Half mast
  * follows the Commonwealth flag protocol: the top of the flag a third of the way down the pole.
+ * With reduced motion the cloth holds one shape and changes height at midday without the slow hoist.
  */
 const POLE_AT = [-28.5, 0.02, 30];  // m, open gravel in front of the toolpusher's office, clear of the utes and trucks
 const POLE_H = 8;                   // m
@@ -130,8 +131,8 @@ function layRosemary(group, rnd) {
 
 export default {
   id: 'anzac',
-  check: { date: '2026-04-25', hour: 9, seconds: 20 },
-  start({ group, clock }) {
+  check: { date: '2026-04-25', hour: 9, seconds: 20, moves: true },
+  start({ group, clock, still }) {
     group.position.fromArray(POLE_AT);
     const white = paint(0xe8eaea, 0.35, 0.2);
     const steel = paint(0xa8adb0, 0.4, 0.7);
@@ -161,25 +162,30 @@ export default {
     let top = wanted();
     let first = true;
 
+    /** A steady breeze: ripples run from the hoist to the fly and grow, and the free corner sags. */
+    const ripple = (t) => {
+      const p = cloth.attributes.position;
+      const breeze = 0.8 + 0.2 * Math.sin(t * 0.37);
+      for (let i = 0; i < p.count; i++) {
+        const u = rest[i * 3] / FLAG_W;
+        const v = -rest[i * 3 + 1] / FLAG_H;
+        const wave = Math.sin(u * 8.5 - t * 5.2 + v * 1.1) * 0.085 + Math.sin(u * 4.1 - t * 2.9 - v * 0.8) * 0.07;
+        p.setXYZ(i, rest[i * 3] * (0.965 - 0.05 * (1 - breeze)), rest[i * 3 + 1] - u * u * (0.1 + 0.5 * (1 - breeze)), wave * u ** 0.8 * breeze);
+      }
+      p.needsUpdate = true;
+      cloth.computeVertexNormals();
+    };
+    if (still) ripple(0);
+
     return {
       active: true,
       get top() { return top; },
       update(dt, t) {
         const want = wanted();
-        top = first ? want : top + THREE.MathUtils.clamp(want - top, -HOIST_SPEED * dt, HOIST_SPEED * dt);
+        top = first || still ? want : top + THREE.MathUtils.clamp(want - top, -HOIST_SPEED * dt, HOIST_SPEED * dt);
         first = false;
         flag.position.y = top;
-        // a steady breeze: ripples run from the hoist to the fly and grow, and the free corner sags
-        const p = cloth.attributes.position;
-        const breeze = 0.8 + 0.2 * Math.sin(t * 0.37);
-        for (let i = 0; i < p.count; i++) {
-          const u = rest[i * 3] / FLAG_W;
-          const v = -rest[i * 3 + 1] / FLAG_H;
-          const wave = Math.sin(u * 8.5 - t * 5.2 + v * 1.1) * 0.085 + Math.sin(u * 4.1 - t * 2.9 - v * 0.8) * 0.07;
-          p.setXYZ(i, rest[i * 3] * (0.965 - 0.05 * (1 - breeze)), rest[i * 3 + 1] - u * u * (0.1 + 0.5 * (1 - breeze)), wave * u ** 0.8 * breeze);
-        }
-        p.needsUpdate = true;
-        cloth.computeVertexNormals();
+        if (!still) ripple(t);
       },
     };
   },

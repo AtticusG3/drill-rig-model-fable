@@ -2,6 +2,7 @@
 // never slide, clear the roadside furniture and rocks, and leave the trucks running normally after.
 import * as THREE from 'three';
 import { insidePad } from '../../src/site/terrain.js';
+import { hits, colourAt } from '../lib/look.mjs';
 
 /** Plan outline of a vehicle: [half width, rear z, front z] about its origin. */
 const SIZE = { ute: [1.0, -2.75, 2.65], trailer: [1.31, -2.75, 4.3], truck: [1.46, -4.65, 4.65] };
@@ -9,6 +10,24 @@ const corners = (o, [w, r, f]) => {
   const s = Math.sin(o.rotation.y), c = Math.cos(o.rotation.y);
   return [[-w, r], [w, r], [w, f], [-w, f]].map(([x, z]) => [o.position.x + c * x + s * z, o.position.z - s * x + c * z]);
 };
+/** Share of a vehicle's pair of glowing lamps, its last child, that comes first when you look straight at them. */
+function lampsShowing(vehicle, facing, isLamp) {
+  const right = new THREE.Box3();                                      // the lamp on the +X side, in the vehicle's frame
+  const v = new THREE.Vector3();
+  vehicle.children.at(-1).traverse((o) => { const p = o.geometry?.attributes.position; for (let i = 0; p && i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0) right.expandByPoint(v); });
+  let seen = 0, n = 0;
+  for (const s of [-1, 1]) for (let i = 0; i < 24; i++) for (let j = 0; j < 10; j++) {
+    const [x, y] = [THREE.MathUtils.lerp(right.min.x, right.max.x, (i + 0.5) / 24), THREE.MathUtils.lerp(right.min.y, right.max.y, (j + 0.5) / 10)];
+    const hit = hits(vehicle, [s * x, y, right.min.z + facing * 3], [0, 0, -facing])[0];
+    n++;
+    if (hit && isLamp(hit)) seen++;
+  }
+  return seen / n;
+}
+const LENS = 0xdfe6ea;
+const glows = (hit) => hit.object.material.isMeshBasicMaterial;
+const percent = (v) => `${(v * 100).toFixed(0)}%`;
+
 /** Gap between two convex outlines (negative when they overlap), by separating axes. */
 function gap(a, b) {
   let best = -Infinity;
@@ -76,6 +95,47 @@ export default function ({ makeSite, check, eggGroups, DT }) {
   check('at least 0.3 m clear of rocks, shrubs, guide posts and signs', side > 0.3, `closest ${side.toFixed(2)} m ${sideAt}`);
   check('never on the pad', onPad === 0);
   check('no skids: the trailer axle never slides sideways', slide < 0.15, `at most ${slide.toFixed(3)} m/s sideways`);
+  // the lamps must stand out from the bodywork: lenses by day, glowing faces after dark
+  {
+    const lit = {};
+    for (const hour of [12, 21]) {
+      const { rig, run } = makeSite({ search: '?egg=driftmas', hour });
+      rig.dayNight.state.auto = false;
+      run(12);
+      rig.scene.updateMatrixWorld(true);
+      const [ute, trailer] = eggGroups(rig)[0].children;
+      lit[hour] = [lampsShowing(ute, 1, hour === 12 ? (hit) => hit.object.name === 'MergedStatic' && colourAt(hit) === LENS : glows), lampsShowing(trailer, -1, glows)];
+    }
+    check('both headlamps show from the front, by day and lit at 21:00', lit[12][0] > 0.99 && lit[21][0] > 0.99, `${percent(lit[12][0])} of the lamp faces clear of bodywork at 12:00, ${percent(lit[21][0])} at 21:00`);
+    check('the tail lamps are lit at 21:00 and not at 12:00', lit[21][1] > 0.99 && lit[12][1] === 0, `${percent(lit[12][1])} at 12:00, ${percent(lit[21][1])} at 21:00`);
+  }
+
+  // reduced motion: parked on the verge, in nobody's way, with trucks coming and going
+  {
+    const { rig, run } = makeSite({ search: '?egg=driftmas', hour: 21, reduced: true });
+    rig.dayNight.state.auto = false;
+    run(0.1);
+    rig.scene.updateMatrixWorld(true);
+    const [ute, trailer] = eggGroups(rig)[0].children;
+    const a = corners(ute, SIZE.ute), b = corners(trailer, SIZE.trailer);
+    let truckGap = Infinity, trips = 0;
+    for (const kind of ['water', 'fuel']) {
+      rig.traffic.call(kind, rig.site.time);
+      run(600, () => {
+        const t = rig.traffic.state.active;
+        if (!t) return false;
+        const c = corners(t.truck.group, SIZE.truck);
+        truckGap = Math.min(truckGap, gap(a, c), gap(b, c));
+        return true;
+      });
+      if (!rig.traffic.state.active) trips++;
+    }
+    const sideGap = Math.min(...solid.map((o) => Math.min(gap(a, boxCorners(o)), gap(b, boxCorners(o)))));
+    check('reduced motion: parked at least 1 m clear of the trucks and 0.3 m clear of everything else, off the pad', trips === 2 && truckGap > 1 && sideGap > 0.3 && ![...a, ...b].some(([x, z]) => insidePad(x, z, 2)), `trucks ${truckGap.toFixed(2)} m over ${trips} trips, roadside things ${sideGap.toFixed(2)} m`);
+    const straight = Math.abs(ute.rotation.y - trailer.rotation.y);
+    check('reduced motion: ute and trailer stand in line with their lamps on after dark', straight < 0.02 && lampsShowing(ute, 1, glows) > 0.99 && lampsShowing(trailer, -1, glows) > 0.99, `${straight.toFixed(3)} rad between them`);
+  }
+
   const s = makeSite({ search: '?egg=driftmas', hour: 10 });
   s.run(12);
   s.rig.animator.setMode('live');
