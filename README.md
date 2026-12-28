@@ -289,6 +289,7 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   red-tailed black cockatoos and cockatiels fly over in flocks in the morning and late afternoon;
   a flock of budgerigars wheels in to drink at the bore; Bourke's parrots come down to the water in
   the half light; a pair of brolgas feeds below the bore all day. No bird flies low over the pad.
+  At night moths and beetles swarm round the floodlights.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
 - **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date

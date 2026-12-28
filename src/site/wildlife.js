@@ -5,6 +5,7 @@ import { STOCK_BORE } from '../environment.js';
 import { buildCattle, BREEDS, cattleCoat, strideLength } from './animals/cattle.js';
 import { buildHorses, STOCK_HORSE_COATS, BRUMBY_COATS, horseCoat } from './animals/horses.js';
 import { buildBirds } from './animals/flocks.js';
+import { buildInsects } from './animals/insects.js';
 import { buildKangaroos, buildEmus, ROO_COATS, rooCoat, EMU_COATS, emuCoat, HOP_RATE, emuStride } from './animals/natives.js';
 
 const UNLIT = [];      // unlit materials that must be dimmed by hand at night
@@ -525,6 +526,7 @@ export function buildWildlife(particles) {
   // the old kites drew seven numbers each from the shared stream here; draw them still, so the
   // herds and tumbleweeds after them do exactly what they did before
   for (let i = 0; i < 3 * 7; i++) rnd();
+  const insects = buildInsects(group, mulberry32(9393));
   const birds = flocks.flocks.find((f) => f.sp === 'kite').birds;
 
   function update(dt, t) {
@@ -575,6 +577,7 @@ export function buildWildlife(particles) {
     blobs.instanceMatrix.needsUpdate = true;
 
     flocks.update(dt, t);
+    insects.update(dt, t);
   }
   update(0, 0);
 
@@ -586,6 +589,7 @@ export function buildWildlife(particles) {
     for (const u of UNLIT) u.m.color.copy(u.base).multiplyScalar(k);
     blobs.material.opacity = 0.32 * f;
     flocks.setDaylight(f);
+    insects.setLights(1 - THREE.MathUtils.smoothstep(f, 0.25, 0.6));      // the floodlights come on at dusk
   }
 
   return { group, update, herds, brumbies: brumbies.mob, kangaroos: natives.mob, emus: natives.birds, flocks: flocks.flocks, weeds, birds, setDaylight };
