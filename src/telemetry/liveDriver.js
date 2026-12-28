@@ -179,7 +179,9 @@ export class LiveDriver {
       this.setQ = snap.q === null ? s.q : THREE.MathUtils.clamp(snap.q, L.hoistMin, L.hoistMax);   // where the rig says the block was when the slips went in
     } else if (!lost && !wantSlips && this.inSlips) {
       this.inSlips = false;
-      if (!s.connected && !s.stringInElevator) this.makeUp(s, now);
+      // an elevator not yet able to close round the stump (makeUp says why) leaves the string in the
+      // slips until it can, tried again on every tick: the string is never left held by nothing
+      if (!s.connected && !s.stringInElevator && this.makeUp(s, now) === 'wait') this.inSlips = true;
     }
     // slips only go in once the string has stopped turning, and come out before it turns again
     if (this.inSlips) { if (s.rpm < 0.5) s.slips = approach(s.slips, 1, 1.2, dt); } else s.slips = approach(s.slips, 0, 1.2, dt);
@@ -325,7 +327,7 @@ export class LiveDriver {
       // and the handler turns only with them vertical) the elevator waits beside it
       // and only hanging straight down: a block reading too low for the links to hang vertical (they
       // tilt out for floor clearance) would close them beside the stump, not round it
-      if (Math.abs(s.handlerYaw - YAW_WELL) > 1e-6 || linkTiltMin(s.q) > 1e-6) return;
+      if (Math.abs(s.handlerYaw - YAW_WELL) > 1e-6 || linkTiltMin(s.q) > 1e-6) return 'wait';
       s.stringInElevator = true;
       s.elevator = 1;
       s.linkTilt = 0;
