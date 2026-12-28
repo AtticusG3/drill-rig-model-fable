@@ -2,7 +2,7 @@
 
 # Spec 0003: site life and safety
 
-> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-27 · **Owner:** @kevyn
+> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 **Status: partly built.** The owner set the direction on 2026-12-24. Site life is in: day and night, traffic, wildlife, weather and the calendar eggs run under the site switch, and the Driftmas road-user rule gives trucks way. Crew positions and the response to each incident wait for stage 7 in [spec 0004](0004-drilling-accuracy.md), which moves equipment and the racking side.
 
@@ -70,7 +70,7 @@ The scene tells the story by itself. An optional caption can name the unsafe act
 ## Environment
 
 - Dust, wind and heat haze build through the day. A dry storm may pass on the horizon with no effect on the rig.
-- Wildlife stays off the pad: cattle, horses, kites, kangaroos at dusk, and an emu that follows the fence.
+- Wildlife stays off the pad and out of the truck routes, and never changes rig state: a mob of Droughtmaster, Brahman, Santa Gertrudis and Brangus cattle at the stock bore, Australian Stock Horses in the paddock with brumbies only in the distance, red kangaroos out at dusk and dawn, emus along the west side, flocks of native birds on their own hours, and insects round the floodlights at night. The animals are smooth instanced bodies, one draw call per body plan with a near and a far version, in `src/site/animals/`.
 - Mud, cuttings and exhaust show only where a working rig has them. Stage 7 settles the equipment those places depend on.
 - Litter is rare. A leasehand picks it up.
 
