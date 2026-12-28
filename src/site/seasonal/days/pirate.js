@@ -39,16 +39,17 @@ export default {
     group.children.at(-1).rotation.x = Math.PI / 2;
     for (const s of [-1, 1]) group.add(tube([[s * (W / 2 + 0.002), 0.13, -0.045], [s * (W / 2 + 0.026), 0.1, -0.03], [s * (W / 2 + 0.026), 0.1, 0.03], [s * (W / 2 + 0.002), 0.13, 0.045]], 0.006, iron));
 
-    // barrel lid, hinged at the back: staves round a half circle, solid ends
+    // barrel lid, hinged at the back: staves round a half circle, solid ends. Each colour of stave has its own
+    // length and the ends are set in, so no two colours meet in one plane and show through each other
     const lid = new THREE.Group();
     const R = D / 2;
     for (let i = 0; i < 9; i++) {
       const a = ((i + 0.5) / 9) * Math.PI;
-      const stave = mesh(new THREE.BoxGeometry(W, 2 * R * Math.sin(Math.PI / 18) + 0.002, 0.014), oak[i % 3], 0, Math.sin(a) * (R - 0.007), R + Math.cos(a) * (R - 0.007));
+      const stave = mesh(new THREE.BoxGeometry(W - (i % 3) * 0.003, 2 * R * Math.sin(Math.PI / 18) + 0.002, 0.014), oak[i % 3], 0, Math.sin(a) * (R - 0.007), R + Math.cos(a) * (R - 0.007));
       stave.rotation.x = -a;
       lid.add(stave);
     }
-    for (const x of [-W / 2 + 0.007, W / 2 - 0.007]) {
+    for (const x of [-W / 2 + 0.014, W / 2 - 0.014]) {
       const end = mesh(new THREE.CylinderGeometry(R - 0.004, R - 0.004, 0.014, 28, 1, false, 0, Math.PI), oak[1], x, 0, R);
       end.rotation.z = Math.PI / 2;
       lid.add(end);

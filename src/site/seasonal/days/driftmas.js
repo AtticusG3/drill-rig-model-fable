@@ -88,7 +88,8 @@ function buildUte() {
     g.add(mesh(new THREE.BoxGeometry(0.02, 0.03, 0.14), chrome(), s * 0.935, 0.98, -0.32), mesh(new THREE.BoxGeometry(0.02, 0.03, 0.14), chrome(), s * 0.935, 0.98, 0.4));
     for (const z of [-0.58, 0.14, 1.08]) g.add(mesh(new THREE.BoxGeometry(0.012, 0.52, 0.012), dark(), s * 0.931, 0.88, z));   // door gaps
     g.add(mesh(new THREE.BoxGeometry(0.1, 0.07, 1.7), dark(), s * 0.9, 0.47, 0.25));                       // side step
-    g.add(mesh(new THREE.BoxGeometry(0.3, 0.13, 0.06), chrome(), s * 0.63, 0.86, 2.47));                  // headlamp housing
+    // headlamp: chrome surround and pale lens, each standing out from the nose, which ends at z 2.52
+    g.add(mesh(new THREE.BoxGeometry(0.3, 0.13, 0.09), chrome(), s * 0.6, 0.84, 2.487), mesh(new THREE.BoxGeometry(0.25, 0.095, 0.06), paint(0xdfe6ea, 0.12, 0.4), s * 0.6, 0.84, 2.51));
     g.add(mesh(new THREE.BoxGeometry(0.09, 0.16, 0.05), paint(0x8c1414, 0.35), s * 0.84, 0.86, -2.62));
     g.add(mesh(new THREE.BoxGeometry(0.03, 0.26, 1.98), chrome(), s * 0.9, 1.12, -1.62));                 // tray sides
   }
@@ -240,7 +241,7 @@ export default {
     const wheels = new THREE.InstancedMesh(wheelMesh.geometry, wheelMesh.material, 8);
     wheels.name = 'Wheels';
     wheels.frustumCulled = false;
-    const head = buildLamps(once('lamp-white', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.7, 3) })), [[0.24, 0.1, 0.03, 0.63, 0.86, 2.5]]);
+    const head = buildLamps(once('lamp-white', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.7, 3) })), [[0.254, 0.099, 0.03, 0.6, 0.84, 2.53]]);      // over the lens
     const tail = buildLamps(once('lamp-red', () => new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.05, 0.03) })), [[0.18, 0.08, 0.03, 0.86, 0.5, -2.27]]);
     ute.add(head);
     trailer.add(tail);

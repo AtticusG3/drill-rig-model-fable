@@ -35,7 +35,7 @@ export default {
 
     const sign = face('mens-health-week', W - 0.06, H - 0.12, (x, w, h) => {
       print(x, w, h, '#f2f3ee', [
-        ['Been putting off', 0.4, 0.07], ['that check-up?', 0.485, 0.07], ['Book it this week.', 0.66, 0.072, '#2f5f7a', 700], ['Your body needs', 0.83, 0.05, '#4a5358', 500], ['servicing too.', 0.89, 0.05, '#4a5358', 500],
+        ['Been putting off', 0.4, 0.07], ['that check-up?', 0.485, 0.07], ['Book it this week.', 0.66, 0.057, '#2f5f7a', 700], ['Your body needs', 0.83, 0.05, '#4a5358', 500], ['servicing too.', 0.89, 0.05, '#4a5358', 500],
       ]);
       x.fillStyle = '#2f5f7a';
       x.fillRect(0, 0, w, h * 0.28);

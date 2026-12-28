@@ -87,7 +87,49 @@ export function face(key, w, h, draw, { px = 512, roughness = 0.75 } = {}) {
   return m;
 }
 
-/** Centred lines of text for `face`. Each row is [text, height as a share of the face, size likewise, colour, weight]. */
+const CARD = 0.001;                  // m, thickness of printed card
+const PROUD = 0.0005;                // m, printing in front of the card it is on
+
+/**
+ * A printed card: `face` on a sheet of plain card in `colour`, so it shows from behind with nothing
+ * written there. The origin is the middle of the printed side. Add it before `bake`, which takes the
+ * plain sheet into the group's paint, and the card costs one draw call.
+ */
+export function card(key, w, h, colour, draw, options) {
+  const g = new THREE.Group();
+  g.add(face(key, w, h, draw, options), mesh(new THREE.BoxGeometry(w, h, CARD), paint(colour, 0.8), 0, 0, -PROUD - CARD / 2));
+  return g;
+}
+
+/**
+ * A card folded into a tent, printed on the front and plain on the back and inside. Each half is `w` by
+ * `h` m and leans `lean` rad from upright. The origin is on the surface it stands on, under the fold.
+ * Add it before `bake`, as for `card`.
+ */
+export function tentCard(key, w, h, lean, colour, draw) {
+  const g = new THREE.Group();
+  const foot = h * Math.sin(lean);
+  const top = h * Math.cos(lean);
+  // the fold seen from its end, in one piece: up the outside and down the inside
+  const s = new THREE.Shape();
+  s.moveTo(-foot, 0);
+  s.lineTo(0, top);
+  s.lineTo(foot, 0);
+  s.lineTo(foot - CARD / Math.cos(lean), 0);
+  s.lineTo(0, top - CARD / Math.sin(lean));
+  s.lineTo(-foot + CARD / Math.cos(lean), 0);
+  s.closePath();
+  const sheet = mesh(new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false }), paint(colour, 0.8), -w / 2);
+  sheet.rotation.y = Math.PI / 2;
+  const front = face(key, w, h, draw);
+  front.position.set(0, top / 2 + PROUD * Math.sin(lean), foot / 2 + PROUD * Math.cos(lean));
+  front.rotation.x = -lean;
+  g.add(sheet, front);
+  return g;
+}
+
+/** Centred lines of text for `face`. Each row is [text, height as a share of the face, size likewise, colour, weight].
+ * A line wider than 90% of the face gets squeezed. Leave a few per cent spare: fonts differ between machines. */
 export function print(x, width, height, background, rows) {
   x.fillStyle = background;
   x.fillRect(0, 0, width, height);

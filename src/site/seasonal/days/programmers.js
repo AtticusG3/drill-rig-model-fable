@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { paint, mesh, bake, loft, face, print } from '../kit.js';
+import { paint, mesh, bake, loft, card, print } from '../kit.js';
 
 /*
  * Programmers' Day, day 256 of the year: a rubber duck, the best debugging tool there is, on a small
@@ -52,14 +52,14 @@ export default {
     duck.rotation.y = 0.45;
     group.add(duck);
     group.add(mesh(new THREE.BoxGeometry(0.17, 0.008, 0.022), paint(0x6b4a2a, 0.7), 0.14, 0.013, 0.02));
-    bake(group);
 
-    const card = face('programmers', 0.16, 0.1, (x, w, h) => {
-      print(x, w, h, '#1b2430', [['Day 0x100', 0.42, 0.3, '#8fe0a0', 700], ['Explain it to the duck', 0.76, 0.13, '#c9d3dc', 500]]);
+    const note = card('programmers', 0.16, 0.1, 0x1b2430, (x, w, h) => {
+      print(x, w, h, '#1b2430', [['Day 0x100', 0.42, 0.23, '#8fe0a0', 700], ['Explain it to the duck', 0.76, 0.13, '#c9d3dc', 500]]);
     });
-    card.position.set(0.14, 0.063, 0.015);
-    card.rotation.x = -0.16;
-    group.add(card);
+    note.position.set(0.14, 0.063, 0.015);
+    note.rotation.x = -0.16;
+    group.add(note);
+    bake(group);
     return { active: true };
   },
 };

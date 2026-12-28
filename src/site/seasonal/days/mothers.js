@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../terrain.js';
-import { paint, mesh, bake, petal, sheet, tube, face, print } from '../kit.js';
+import { paint, mesh, bake, petal, sheet, tube, card, print } from '../kit.js';
 
 /*
  * Mother's Day: a pot of white chrysanthemums, the flower Australians give their mums, wrapped in
@@ -73,14 +73,13 @@ export default {
       l.rotation.set(0.95 - rnd() * 0.5, Math.PI / 2 - a, 0);
       group.add(l);
     }
-    // card stake: planted in the pot, inside the paper, leaning out to the card
-    group.add(tube([[0.05, POT_H - 0.01, 0.045], [0.0925, 0.2475, 0.0775], [0.135, 0.335, 0.11]], 0.0018, paint(0xb0a080, 0.9), { sides: 5 }));
+    // card stake: planted in the pot, inside the paper, leaning out to the back of the card
+    group.add(tube([[0.05, POT_H - 0.01, 0.045], [0.0925, 0.2475, 0.0775], [0.135, 0.335, 0.1114]], 0.0018, paint(0xb0a080, 0.9), { sides: 5 }));
+    const note = card('mothers', 0.085, 0.058, 0xfbf8f0, (x, w, h) => print(x, w, h, '#fbf8f0', [['For Mum', 0.5, 0.25, '#5a3f74', 600]]), { px: 256 });
+    note.position.set(0.135, 0.335, 0.114);
+    note.rotation.set(-0.15, 0.1, 0.05);
+    group.add(note);
     bake(group);
-
-    const card = face('mothers', 0.085, 0.058, (x, w, h) => print(x, w, h, '#fbf8f0', [['For Mum', 0.5, 0.34, '#5a3f74', 600]]), { px: 256 });
-    card.position.set(0.135, 0.335, 0.114);
-    card.rotation.set(-0.15, 0.1, 0.05);
-    group.add(card);
     return { active: true };
   },
 };
