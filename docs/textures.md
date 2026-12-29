@@ -59,6 +59,7 @@ The textures carry no dirt themselves. `src/finish/shader.js` adds it in one sha
 | Floor kit rust | Painted boxes and skids at least 0.3 m across standing on the drill floor | Crisp rust at the foot, out of chipped edges and corners, and narrow tears down the faces. Handrails, posts and small parts are left out |
 | Oil | Under the pumps, generators, fuel bund, power house and drawworks, plus older stains | A black satin core in a ring of soaked dust |
 | Grease | Wire rope, top drive rails, crown and block sheaves, tool joint threads | Dark, glossy |
+| Mast | The white mast paint over its whole height, heavier on the lower bays; runs under the crown sheaves; both guide rails; members round the well centre lane and the V-door face below the racking board | A dusty warm grey film and narrow grime runs from the nodes, red dust on top of every horizontal member, grease runs and a greasy band down the rails, black grime where the block and pipe rub. Only light, unsaturated paint takes the film, so the yellow top drive, racking board rails and signs stay clean |
 
 ## Budgets
 

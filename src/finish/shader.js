@@ -470,6 +470,32 @@ FinOut finishSurface(vec3 base) {
   vec2 rl = vec2(abs(P.x) - ${n(L.guideRailX)}, P.z - (${n(L.guideRailZ)}));
   if (P.y > ${n(L.floorY + 0.8)} && P.y < ${n(L.crownUndersideY)}) grease = (1.0 - smoothstep(0.1, 0.2, length(rl))) * 0.9;
   if (kind > 0.5 && kind < 1.5 && abs(P.x) < 1.6 && abs(P.z) < 1.6 && P.y > ${n(L.crownUndersideY - 1.5)}) grease = max(grease, 0.8 * smoothstep(0.3, 0.6, finNoise(Q * 6.0)));
+  /* the mast: grease flung off the crown sheaves runs down the members under them, the guide rails
+     carry a greasy band either side where the top drive dolly rides, and the members that frame the
+     block's path and the setback lane are rubbed and grimed by the block, pipe and hoses. Red dust
+     settles on top of every horizontal member. All placed by position (the mast is one merged
+     mesh per material), so nothing here costs a draw call */
+  float mastZone = 0.0;
+  if (P.y > ${n(L.floorY + 1.2)} && P.y < ${n(L.mastTopY + 3.0)} && abs(P.x) < ${n(L.mastBaseHalfX + 0.6)} && abs(P.z) < ${n(L.mastHalfZ + 0.6)}) {
+    mastZone = 1.0;
+    float fromTop = ${n(L.crownUndersideY)} - P.y;
+    // drips: narrow runs under the sheave line, longest near the crown, fading over 12 m
+    float runN = finNoise(vec3(P.x * 7.0 + P.z * 7.0, P.y * 0.35, 1.7));
+    float under = (1.0 - smoothstep(0.0, 12.0, fromTop)) * (1.0 - smoothstep(1.2, 2.6, length(P.xz - vec2(0.0, -0.2))));
+    float drip = smoothstep(0.58, 0.66, runN) * under;
+    grease = max(grease, drip * 0.85);
+    // guide rail faces where the dolly rollers run: a dark greasy band down the whole rail
+    float railBand = (1.0 - smoothstep(0.12, 0.32, length(rl))) * step(${n(L.floorY + 1.0)}, P.y);
+    grease = max(grease, railBand * (0.75 + 0.25 * finNoise(P * vec3(3.0, 0.3, 3.0))));
+  }
+  /* rubbed and grimed by the travelling block, pipe and hoses: the lower mast members round the
+     well centre lane, and the V-door face where stands swing in and out */
+  float lane = 0.0;
+  if (mastZone > 0.5) {
+    float nearWell = 1.0 - smoothstep(1.9, 3.0, length(P.xz));
+    float vdoor = (1.0 - smoothstep(0.0, 0.7, abs(P.z - ${n(L.mastHalfZ)}))) * (1.0 - smoothstep(${n(L.floorY + 2.0)}, ${n(L.monkeyBoardY + 2.0)}, P.y)) * (1.0 - smoothstep(1.6, 3.4, abs(P.x)));
+    lane = max(nearWell, vdoor * 0.8) * smoothstep(0.35, 0.65, finNoise(Q * 2.2) * 0.6 + finNoise(Q * 7.5) * 0.4);
+  }
   /* grease and black grime on the drill floor machines, where parts turn or slide: the rotary
      housing and bushing, the drawworks drum ends, bearings and brake, and the roughneck's carriage,
      track and jaws. Only parts down in the machines, not the rails or anything at eye height */
@@ -497,6 +523,29 @@ FinOut finishSurface(vec3 base) {
   rough = mix(rough, 0.32, oil); roughW = max(roughW, oil);
   col = mix(col, FIN_GREASE, grease);
   rough = mix(rough, 0.25, grease); roughW = max(roughW, grease);
+  if (mastZone > 0.5 && kind < 1.5) {
+    /* mast: the white paint goes a dusty warm grey over the whole height, as red dust and exhaust
+       film settle on it; more on the lower bays, which the floor work splashes. Every horizontal
+       member carries a line of red dust on top, which is what reads from the overview. Kept off
+       the yellow and red marked parts: only light, unsaturated paint (the white mast) takes it */
+    float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
+    float light = smoothstep(0.3, 0.5, dot(base, vec3(0.3, 0.59, 0.11))) * (1.0 - smoothstep(0.08, 0.2, sat));
+    float hm = P.y - ${n(L.floorY)};
+    // the white paint sits high in the tone curve, so a light film hardly shows in sun: the film has
+    // to take the paint well down, to a dusty grey-beige, to read at all
+    float film = (0.6 + 0.3 * (1.0 - smoothstep(2.0, 20.0, hm))) * (0.75 + 0.5 * finNoise(P * vec3(0.6, 0.12, 0.6) + 2.0));
+    // narrow runs of grime down the legs from every node, where rain carries the dust
+    float tears = smoothstep(0.62, 0.7, finNoise(vec3(Q.x * 9.0 + Q.z * 9.0, Q.y * 0.4, 5.0))) * (1.0 - smoothstep(0.3, 0.6, abs(N.y)));
+    col = mix(col, col * vec3(0.42, 0.34, 0.27) + vec3(0.008, 0.003, 0.001), clamp(film + tears * 0.35, 0.0, 1.0) * light * (1.0 - grease));
+    float topDust = smoothstep(0.35, 0.8, N.y) * (0.55 + 0.45 * finNoise(Q * 4.0));
+    col = mix(col, FIN_DUST * (0.9 + 0.2 * dn), topDust * 0.85 * light * (1.0 - grease));
+    rough = mix(rough, 0.9, topDust * light); roughW = max(roughW, topDust * light);
+    // black grime where the block, pipe and hoses rub the members (mast paint only: the top drive
+    // and other yellow kit in the same space keep their own finish)
+    float rub = lane * light * (1.0 - grease);
+    col = mix(col, FIN_GREASE * 2.2 + col * 0.15, rub * 0.65);
+    rough = mix(rough, 0.4, rub); roughW = max(roughW, rub);
+  }
 
   // ground occlusion: the sky is hidden from the lowest part of anything standing on the pad
   o.ao = mix(0.55, 1.0, smoothstep(0.0, 0.9, h));
