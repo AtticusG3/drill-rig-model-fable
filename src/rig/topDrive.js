@@ -271,7 +271,7 @@ export function buildHoistingAssembly(mast) {
         body.localToWorld(_w);
         serviceLoop.update(mast.serviceLoopAnchor, _w);
       }
-      rotating.rotation.y = quillAngle;
+      rotating.rotation.y = -quillAngle;      // positive is to the right, clockwise from above
 
       // elevator pose: the shared shape's inputs, from the rig state when given
       st.q = q;

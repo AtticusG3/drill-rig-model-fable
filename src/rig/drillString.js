@@ -25,7 +25,7 @@ export function buildDrillString() {
     length,
     update(topY, spin) {
       group.position.set(0, topY, 0);
-      group.rotation.set(0, spin, 0);
+      group.rotation.set(0, -spin, 0);      // positive spin is to the right, clockwise from above
     },
   };
 }
