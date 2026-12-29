@@ -15,6 +15,11 @@ export const FLY = {
   levelRate: 2.4,        // turn rate back to level when leaving, per second
   orbitPitch: -0.012,    // orbit controls cannot look above this
   orbitAhead: 30,        // distance to the new orbit point when leaving
+  orbitClear: 1,         // least height of that point above the ground
+  orbitNear: 2,          // least distance to it, the orbit controls' own minimum
+  orbitFloor: 0.5,       // least height of the orbiting camera above the ground
+  orbitReach: 900,       // furthest the orbiting camera may be from the well, inside the 1000 m sky
+  tapStep: 3,            // metres moved by one press of a button from a screen reader
 };
 
 const KEYS = {
@@ -33,6 +38,18 @@ export function isTyping(target, code = '') {
   return target.type === 'range' ? code.startsWith('Arrow') : true;      // a slider uses the arrows only
 }
 
+/** Keep the orbiting camera above the ground and inside the sky. Call after the orbit controls update. */
+export function keepOrbitInside(camera, controls, groundAt) {
+  const p = camera.position;
+  const far = p.length();
+  const out = far > FLY.orbitReach;
+  if (out) p.multiplyScalar(FLY.orbitReach / far);
+  const floor = groundAt(p.x, p.z) + FLY.orbitFloor;
+  const low = p.y < floor;
+  if (low) p.y = floor;
+  if (out || low) camera.lookAt(controls.target);
+}
+
 /**
  * Free camera: look any way, straight up included, and move along the line of sight.
  * It takes over from the orbit controls while active. No rig state is read or written.
@@ -49,6 +66,8 @@ export class FlyCamera {
     this.pitch = 0;
     this.held = new Set();
     this.fast = false;
+    this.range = FLY.range;
+    this.ceiling = FLY.ceiling;
     this.velocity = new THREE.Vector3();
     this.onChange = () => {};
     this._e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -62,9 +81,28 @@ export class FlyCamera {
     this.yaw = this._e.y;
     this.pitch = clamp(this._e.x, -FLY.maxPitch, FLY.maxPitch);
     this.velocity.set(0, 0, 0);
+    this.settleOrbit();
+    // an orbit view can start outside the limits: it may come in from there, but go no further out
+    const p = this.camera.position;
+    this.range = Math.max(FLY.range, Math.hypot(p.x, p.z));
+    this.ceiling = Math.max(FLY.ceiling, p.y);
     this.active = true;
     this.controls.enabled = false;
     this.onChange(true);
+  }
+
+  /** Use up any orbit drag that is still coasting, so it does not carry on after flying. */
+  settleOrbit() {
+    const c = this.controls;
+    if (!c.update) return;
+    const at = this.camera.position.clone(), q = this.camera.quaternion.clone(), target = c.target.clone();
+    const damping = c.enableDamping;
+    c.enableDamping = false;
+    c.update();
+    c.enableDamping = damping;
+    this.camera.position.copy(at);
+    this.camera.quaternion.copy(q);
+    c.target.copy(target);
   }
 
   /** Back to orbiting. The view levels off first if it is above the horizon, so nothing jumps. */
@@ -84,7 +122,15 @@ export class FlyCamera {
 
   finish() {
     this.direction(this._v, Math.min(this.pitch, FLY.orbitPitch));
-    this.controls.target.copy(this.camera.position).addScaledVector(this._v, FLY.orbitAhead);
+    // the new orbit point is ahead on the line of sight, short of the ground
+    const p = this.camera.position;
+    let ahead = FLY.orbitNear;
+    for (let d = ahead; d <= FLY.orbitAhead; d += 0.25) {
+      const x = p.x + this._v.x * d, z = p.z + this._v.z * d;
+      if (p.y + this._v.y * d < this.groundAt(x, z) + FLY.orbitClear) break;
+      ahead = d;
+    }
+    this.controls.target.copy(p).addScaledVector(this._v, ahead);
     this.active = false;
     this.leaving = false;
     this.controls.enabled = true;
@@ -120,11 +166,23 @@ export class FlyCamera {
     this.keepInside();
   }
 
+  /** Move one short step, for a button pressed by a screen reader, which cannot hold it. */
+  step(move) {
+    if (!this.active || this.leaving) return;
+    const p = this.camera.position;
+    if (move === 'up' || move === 'down') p.y += move === 'up' ? FLY.tapStep : -FLY.tapStep;
+    else p.addScaledVector(this.direction(this._v), move === 'back' ? -FLY.tapStep : FLY.tapStep);
+    this.keepInside();
+  }
+
   keepInside() {
     const p = this.camera.position;
     const r = Math.hypot(p.x, p.z);
-    if (r > FLY.range) { p.x *= FLY.range / r; p.z *= FLY.range / r; }
-    p.y = clamp(p.y, this.groundAt(p.x, p.z) + FLY.eye, FLY.ceiling);
+    if (r > this.range) { p.x *= this.range / r; p.z *= this.range / r; }
+    p.y = clamp(p.y, this.groundAt(p.x, p.z) + FLY.eye, this.ceiling);
+    // coming in from outside the limits, they close up behind the camera
+    this.range = Math.max(FLY.range, Math.min(this.range, r));
+    this.ceiling = Math.max(FLY.ceiling, Math.min(this.ceiling, p.y));
   }
 
   update(dt) {
@@ -182,6 +240,7 @@ export class FlyCamera {
     };
     dom.addEventListener('pointerup', drop);
     dom.addEventListener('pointercancel', drop);
+    dom.addEventListener('lostpointercapture', drop);
     dom.addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
     dom.addEventListener('wheel', (e) => {
       if (!this.active) return;
@@ -204,7 +263,7 @@ export class FlyCamera {
       this.fast = e.shiftKey;
       if (KEYS[e.code]) this.hold(KEYS[e.code], false);
     });
-    // a key let go while another window has the focus never sends its keyup
-    win.addEventListener('blur', () => this.release());
+    // a key or finger let go while another window has the focus never tells this one
+    win.addEventListener('blur', () => { this.release(); pointers.clear(); });
   }
 }

@@ -28,7 +28,7 @@ import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
 import { createSunShadowFit } from './sunShadow.js';
-import { FlyCamera, isTyping } from './flyCamera.js';
+import { FlyCamera, isTyping, keepOrbitInside } from './flyCamera.js';
 import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
@@ -159,7 +159,10 @@ function frame() {
 
   cameraRig.update(dt);
   fly.update(dt);
-  if (!fly.active) controls.update();
+  if (!fly.active) {
+    controls.update();
+    keepOrbitInside(camera, controls, terrainHeight);
+  }
   renderer.render(scene, camera);
   // hidden labels cost nothing: the main render has already updated the matrices
   if (labels.visible) labelRenderer.render(scene, camera);

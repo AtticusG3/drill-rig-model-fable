@@ -236,7 +236,7 @@ button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 #fly .btn.active { background: var(--accent-dim); }
 .fly-pad { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
 .fly-pad[hidden] { display: none; }
-#fly .fly-pad .btn { min-width: 0; min-height: 52px; font-size: 20px; touch-action: none; }
+#fly .fly-pad .btn { min-width: 0; min-height: 52px; padding: 0; font-size: 14px; touch-action: none; }
 
 .status-line.op {
   border-left-color: #4aa3ff;

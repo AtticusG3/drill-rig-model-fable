@@ -120,6 +120,7 @@ export function createScene(container) {
   controls.dampingFactor = 0.08;
   controls.minDistance = 2;
   controls.maxDistance = CAMERA_MAX_DISTANCE;
+  controls.maxTargetRadius = 760;              // from the well: the far top corner of the fly camera's limits, and a little over
   controls.maxPolarAngle = Math.PI / 2 - 0.01; // never below ground
   controls.update();
 

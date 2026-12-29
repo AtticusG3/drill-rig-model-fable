@@ -206,7 +206,7 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Control | Effect |
 |---|---|
 | Left-drag / right-drag / wheel | Orbit / pan / zoom |
-| *Fly* button, or `W` `S` / up and down arrows | Fly forward and back along the line of sight. While flying: drag to look anywhere, straight up included; `A` `D` / left and right arrows go sideways, `E` `Q` up and down, `Shift` faster, wheel moves in steps, `Esc` or *Stop flying* goes back to orbiting |
+| *Fly* button, or `W` `S` / up and down arrows | Fly forward and back along the line of sight. While flying: drag to look anywhere, straight up included; `A` `D` / left and right arrows go sideways, `E` `Q` up and down, `Shift` faster, wheel moves in steps, `Esc` or *Stop flying* goes back to orbiting, from where you are, about a point up to 30 m ahead and above the ground. Any of the movement keys also starts flying |
 | Keys `1`–`9` or *Camera preset* | Overview, Front, Side, Top, Drill Floor, Pipe Handling, Mud System, Service Cabins, Gate & Access Road |
 | *Mode* | Drilling (default at start-up), Idle (manual), Trip out, Trip in, Build stands, Live telemetry |
 | *Hoist position* | Manual hoist target, Idle only (string made up: 9.35–39.8 m). In real time at 3 m/s, except with the string made up and the bit below the casing shoe, where the block moves at the open-hole trip speed of 0.30 m/s up and down (approved by the owner) |

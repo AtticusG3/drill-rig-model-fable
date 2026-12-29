@@ -2,7 +2,8 @@
 // the ground and inside the site, and hands back to the orbit controls without a jump.
 // node scripts/fly-check.mjs
 import * as THREE from 'three';
-import { FlyCamera, FLY, isTyping } from '../src/flyCamera.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { FlyCamera, FLY, isTyping, keepOrbitInside } from '../src/flyCamera.js';
 import { terrainHeight } from '../src/site/terrain.js';
 
 let failed = 0;
@@ -109,6 +110,93 @@ const deg = THREE.MathUtils.radToDeg;
   const t = (tagName, type) => ({ tagName, type });
   check('typing in the panel does not fly', isTyping(t('INPUT', 'text'), 'KeyW') && isTyping(t('SELECT'), 'KeyS') && isTyping(t('INPUT', 'range'), 'ArrowUp'), 'address box, lists, and arrows on a slider');
   check('a ticked box or a moved slider does not block W and S', !isTyping(t('INPUT', 'checkbox'), 'KeyW') && !isTyping(t('INPUT', 'range'), 'KeyW'), 'checkbox and slider');
+}
+/* hand-over to the real orbit controls, set up as in src/scene.js */
+const orbit = (pos, target) => {
+  const m = make(pos, target);
+  const c = new OrbitControls(m.camera, null);
+  c.target.set(...target);
+  c.enableDamping = true;
+  c.dampingFactor = 0.08;
+  c.minDistance = 2;
+  c.maxDistance = 520;
+  c.maxTargetRadius = 760;
+  c.maxPolarAngle = Math.PI / 2 - 0.01;
+  c.update();
+  return { camera: m.camera, controls: c, fly: new FlyCamera(m.camera, c, terrainHeight) };
+};
+const above = (p) => p.y - terrainHeight(p.x, p.z);
+{
+  let leastTarget = Infinity, leastSteep = Infinity, leastCamera = Infinity, jump = 0;
+  for (const [x, z] of [[40, 45], [150, -120], [-300, 200]]) for (const pitch of [-0.1, -0.3, -0.8, -1.5]) {
+    const y = terrainHeight(x, z) + FLY.eye;
+    const { camera, controls, fly } = orbit([x, y, z], [x - 10, y, z - 10]);
+    fly.enter();
+    fly.pitch = pitch;
+    fly.update(DT);
+    const at = camera.position.clone();
+    fly.leave();
+    fly.update(DT);
+    controls.update();
+    keepOrbitInside(camera, controls, terrainHeight);
+    jump = Math.max(jump, camera.position.distanceTo(at));
+    // from eye level looking steeply down, the orbit controls' 2 m minimum reaches just under the surface
+    if (pitch > -0.5) leastTarget = Math.min(leastTarget, above(controls.target));
+    else leastSteep = Math.min(leastSteep, above(controls.target));
+    // then orbit down to the horizon and all the way round
+    for (let i = 0; i < 120; i++) {
+      const o = camera.position.clone().sub(controls.target);
+      const s = new THREE.Spherical().setFromVector3(o);
+      s.phi = Math.min(Math.PI / 2 - 0.01, s.phi + 0.05);
+      s.theta += 0.1;
+      camera.position.copy(controls.target).add(o.setFromSpherical(s));
+      controls.update();
+      keepOrbitInside(camera, controls, terrainHeight);
+      leastCamera = Math.min(leastCamera, above(camera.position));
+    }
+  }
+  check('leaving while looking down keeps the orbit point above ground', leastTarget > 0, `least ${leastTarget.toFixed(2)} m`);
+  check('looking steeply down at eye level, it is no deeper than the minimum orbit distance allows', leastSteep >= FLY.eye - FLY.orbitNear - 0.05, `least ${leastSteep.toFixed(2)} m`);
+  check('orbiting afterwards stays above ground', leastCamera >= FLY.orbitFloor - 1e-6, `least ${leastCamera.toFixed(2)} m`);
+  check('leaving while looking down does not throw the camera', jump < 0.05, `largest ${jump.toFixed(3)} m`);
+}
+{
+  const { camera, controls, fly } = orbit([690, 250, 0], [660, 250, 0]);
+  fly.enter();
+  fly.update(DT);
+  fly.leave();
+  fly.update(DT);
+  camera.position.sub(controls.target).setLength(520).add(controls.target);      // zoomed right out, away from the well
+  controls.update();
+  check('the zoom-out test starts outside the sky', camera.position.length() > 1000, `${camera.position.length().toFixed(0)} m before the limit`);
+  keepOrbitInside(camera, controls, terrainHeight);
+  check('zooming out after leaving stays inside the sky', camera.position.length() <= FLY.orbitReach + 1e-6, `${camera.position.length().toFixed(0)} m from the well`);
+}
+{
+  const { camera, fly } = orbit([0, 520, 1], [0, 0, 0]);
+  const high = camera.position.y;
+  fly.enter();
+  fly.hold('up', true);
+  fly.update(DT);
+  const first = Math.abs(camera.position.y - high);
+  run(fly, 1);
+  const top = camera.position.y;
+  fly.hold('up', false);
+  fly.fast = true;
+  fly.hold('down', true);
+  run(fly, 8);
+  fly.hold('down', false);
+  fly.hold('up', true);
+  run(fly, 20);
+  check('starting to fly from a high view does not drop the camera', first < 0.5 && top <= high + 1e-6, `${first.toFixed(3)} m in the first frame`);
+  check('once back under the ceiling it stays under', camera.position.y <= FLY.ceiling + 1e-6, `${camera.position.y.toFixed(1)} m`);
+}
+{
+  const { camera, fly } = make();
+  fly.enter();
+  const y = camera.position.y;
+  fly.step('up');
+  check('a screen reader press moves one step', Math.abs(camera.position.y - y - FLY.tapStep) < 1e-6, `${(camera.position.y - y).toFixed(2)} m`);
 }
 console.log(`fly camera: ${count - failed}/${count} passed`);
 process.exit(failed ? 1 : 0);

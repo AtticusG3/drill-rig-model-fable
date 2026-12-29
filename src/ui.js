@@ -368,7 +368,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   let hintTimer = 0;
   function showHint(flying) {
     hint.textContent = flying
-      ? (IS_TOUCH ? 'Drag: look around · Hold the arrows or pinch: fly' : 'Drag: look · W/S: forward and back · A/D: sideways · E/Q: up and down · Shift: faster · Esc: orbit')
+      ? (IS_TOUCH ? 'Drag: look around · Hold the buttons or pinch: fly' : 'Drag: look · W/S: forward and back · A/D: sideways · E/Q: up and down · Shift: faster · Esc: orbit')
       : (IS_TOUCH ? 'One finger: orbit · Two fingers: pan and zoom · Tap the bar for controls' : 'Drag: orbit · Right-drag: pan · Wheel: zoom · W/S: fly · Keys 1–9: camera presets');
     hint.classList.remove('faded');
     clearTimeout(hintTimer);
@@ -386,11 +386,16 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const pad = el('div', 'fly-pad');
   pad.hidden = true;
   if (IS_TOUCH) {
-    for (const [move, sign, name] of [['forward', '▲', 'Fly forward'], ['up', '⤒', 'Fly up'], ['back', '▼', 'Fly back'], ['down', '⤓', 'Fly down']]) {
+    for (const [move, sign, name] of [['forward', 'Fwd', 'Fly forward'], ['up', 'Up', 'Fly up'], ['back', 'Back', 'Fly back'], ['down', 'Down', 'Fly down']]) {
       const b = el('button', 'btn', sign);
       b.setAttribute('aria-label', name);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); fly.hold(move, true); });
-      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(end, () => fly.hold(move, false));
+      for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(end, () => fly.hold(move, false));
+      // Space or Enter holds the button down like a finger; a screen reader sends only a click, which moves one step
+      const isPress = (e) => e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
+      b.addEventListener('keydown', (e) => { if (isPress(e)) { e.preventDefault(); fly.hold(move, true); } });
+      b.addEventListener('keyup', (e) => { if (isPress(e)) { e.preventDefault(); fly.hold(move, false); } });
+      b.addEventListener('click', (e) => { if (e.detail === 0) fly.step(move); });
       b.addEventListener('contextmenu', (e) => e.preventDefault());
       pad.append(b);
     }
