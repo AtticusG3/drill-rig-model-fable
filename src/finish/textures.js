@@ -44,6 +44,40 @@ for (const [name, m] of Object.entries(SET_MEANS)) {
 }
 FINISH_TEXTURES.wear = { value: placeholder(WEAR_MEAN, false) };
 
+/**
+ * Value-noise table for the finish shader: 256 x 256 seeded random bytes that tile. R is the table,
+ * G is R read 37 texels right and 17 down, so a 3D value noise is one linear-filtered fetch (two
+ * z slices side by side) instead of eight hashes. Made here, nothing to download. A data texture,
+ * not a canvas: the stage 4 seed check counts canvas textures.
+ */
+export const NOISE_SIZE = 256;
+function makeNoiseTable() {
+  const N = NOISE_SIZE, r = new Uint8Array(N * N), px = new Uint8Array(N * N * 4);
+  let s = 0x5eed1234;
+  for (let k = 0; k < r.length; k++) {
+    // mulberry32, own seed: nothing else in the scene draws from it
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    r[k] = ((t ^ (t >>> 14)) >>> 0) >>> 24;
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = y * N + x;
+    px[k * 4] = r[k];
+    px[k * 4 + 1] = r[((y + 17) % N) * N + ((x + 37) % N)];
+    px[k * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(px, N, N, THREE.RGBAFormat);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  t.name = 'finish:noise';
+  t.needsUpdate = true;
+  return t;
+}
+FINISH_TEXTURES.noise = { value: makeNoiseTable() };
+
 const FILES = [
   ...Object.keys(SET_MEANS).flatMap((n) => [[`${n}Albedo`, `${n}-albedo.ktx2`], [`${n}Nr`, `${n}-nr.ktx2`]]),
   ['wear', 'wear-pack.ktx2'],
