@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sharedPaint } from '../merge.js';
 
 /*
  * Meshes for shapes made of plain primitives (src/sim/elevatorShape.js, src/sim/slipsShape.js).
@@ -88,14 +89,29 @@ function plainAttrs(q) {
   return q;
 }
 
+/** Give every vertex the material's own colour, roughness and metalness, as the shared paint reads them. */
+function paintAttrs(q, m) {
+  const n = q.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  const surface = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b;
+    surface[i * 2] = m.roughness; surface[i * 2 + 1] = m.metalness;
+  }
+  q.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  q.setAttribute('surface', new THREE.BufferAttribute(surface, 2));
+  return q;
+}
+
 /**
- * Build one mesh per rigid group and material from the first shape, into `parent`.
+ * Build one mesh per rigid group, paint setting and shadow setting from the first shape, into `parent`.
+ * Plain painted materials share one mesh (src/merge.js); any other material keeps a mesh of its own.
  * `matFor(part, prim)` gives the material, `skip(part)` leaves a part out (drawn some other way).
  * Returns { meshes: [{ mesh, group, ranges: Map(part name -> [[start, count]]) }], frames }.
  */
 export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => false, castShadow = () => true }) {
   const frames = new Map();   // group -> { pr, flip } of its first primitive
-  const bins = new Map();     // `${group}|${material uuid}` -> { group, mat, items: [{ part, geom }] }
+  const bins = new Map();     // `${group}|${paint or material}|${casts}` -> { group, mat, cast, items: [{ part, geom }] }
   for (const part of shape.parts) {
     if (skip(part)) continue;
     const g = part.group || part.name;
@@ -106,14 +122,17 @@ export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => f
       const { geom, flip } = primMesh(pr);
       geom.applyMatrix4(_m2.multiplyMatrices(inv, primMatrix(pr, flip, new THREE.Matrix4())));
       const mat = matFor(part, pr);
-      const key = `${g}|${mat.uuid}`;
-      if (!bins.has(key)) bins.set(key, { group: g, mat, items: [] });
-      bins.get(key).items.push({ part: part.name, geom: geom.index ? geom.toNonIndexed() : geom });
+      const paint = sharedPaint(mat);
+      const cast = castShadow(mat);
+      const key = `${g}|${paint ? `p${paint.key}` : mat.uuid}|${cast ? 1 : 0}`;
+      if (!bins.has(key)) bins.set(key, { group: g, mat: paint ? paint.material : mat, cast, items: [] });
+      const flat = plainAttrs(geom.index ? geom.toNonIndexed() : geom);
+      bins.get(key).items.push({ part: part.name, geom: paint ? paintAttrs(flat, mat) : flat });
     }
   }
   const meshes = [];
-  for (const { group: g, mat, items } of bins.values()) {
-    const geom = mergeGeometries(items.map((it) => plainAttrs(it.geom)));
+  for (const { group: g, mat, cast, items } of bins.values()) {
+    const geom = mergeGeometries(items.map((it) => it.geom));
     const ranges = new Map();
     let at = 0;
     for (const it of items) {
@@ -126,7 +145,7 @@ export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => f
     const mesh = new THREE.Mesh(geom, mat);
     mesh.name = `${prefix}_${g}_${meshes.filter((e) => e.group === g).length}`;
     mesh.userData.shapeGroup = g;
-    mesh.castShadow = castShadow(mat);
+    mesh.castShadow = cast;
     mesh.receiveShadow = true;
     parent.add(mesh);
     meshes.push({ mesh, group: g, ranges });
