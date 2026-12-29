@@ -9,10 +9,10 @@ const CROWN_LIGHT_R = 0.18;      // m, obstruction light on its corner pole
 /** Centre of the obstruction light: on a pole at a corner of the crown walkway. Lit by src/site/dayNight.js. */
 export const CROWN_LIGHT = { r: CROWN_LIGHT_R, x: LAYOUT.mastTopHalfX + 0.4, y: LAYOUT.mastTopY + 2.62, z: LAYOUT.mastHalfZ + 0.2 };
 
-const ROPE_SEAT = 0.06;          // m from a sheave's rim to the centre of the rope in its groove
+export const ROPE_SEAT = 0.06;   // m from a sheave's rim to the centre of the rope in its groove
 
 /** Wire rope along an arc in the X-Y plane round a sheave centre, from angle a0 to a1 (radians from +X). */
-function ropeArc(c, r, a0, a1) {
+export function ropeArc(c, r, a0, a1) {
   const n = Math.max(6, Math.ceil(Math.abs(a1 - a0) / 0.16));
   const pts = Array.from({ length: n + 1 }, (_, i) => {
     const a = a0 + ((a1 - a0) * i) / n;
@@ -151,7 +151,7 @@ export function buildMast() {
   const wtY = L.mastTopY;                    // water-table top
   const crownBeamY = wtY + 0.2;              // crown skid beams 0.4 deep sitting on the water table
   // skid beams spanning X (outboard of the line runs) and Z, plus outriggers for the fast/dead sheaves
-  for (const z of [-1.15, 1.15]) crown.add(box(topHalfX * 2 + 1.6, 0.4, 0.3, MATERIALS.subSteel, 0, crownBeamY, z));
+  for (const z of [-1.15, 1.15]) crown.add(box(topHalfX * 2 + 1.1, 0.4, 0.3, MATERIALS.subSteel, 0, crownBeamY, z));   // ends just inside the walkway railing
   for (const x of [-topHalfX + 0.3, topHalfX - 0.3]) crown.add(box(0.3, 0.4, L.mastHalfZ * 2, MATERIALS.subSteel, x, crownBeamY, 0));
   const sheaveR = 0.75;
   const sheaveY = crownBeamY + 0.2 + 0.25 + sheaveR;
@@ -193,10 +193,18 @@ export function buildMast() {
     crown.add(cylZ(0.06, 0.45, MATERIALS.galvanised, 10, p.x, p.y, p.z));
     crown.add(box(0.5, 0.3, 0.6, MATERIALS.subSteel, p.x, crownBeamY, p.z));
   }
+  // where the fast line and deadline touch their sheaves, so each one is straight all the way down:
+  // the fast line crosses from the +X side of the drum to the -X side of its sheave
+  const toSheave = [fastSheave.x - LAYOUT.drawworksPos[0] - LAYOUT.drumLocal[0], fastSheave.y - LAYOUT.drawworksPos[1] - LAYOUT.drumLocal[1]];
+  const fastA = Math.atan2(toSheave[1], toSheave[0]) - Math.acos((LAYOUT.drumRopeR + fsRopeR) / Math.hypot(...toSheave));
+  const fastLineTop = v3(fastSheave.x - Math.cos(fastA) * fsRopeR, fastSheave.y - Math.sin(fastA) * fsRopeR, fastSheave.z);
+  const toAnchor = [LAYOUT.deadlineAnchor[0] - deadSheave.x, LAYOUT.deadlineAnchor[1] - deadSheave.y];
+  const deadA = Math.atan2(toAnchor[1], toAnchor[0]) + Math.acos(fsRopeR / Math.hypot(...toAnchor));
+  const deadLineTop = v3(deadSheave.x + Math.cos(deadA) * fsRopeR, deadSheave.y + Math.sin(deadA) * fsRopeR, deadSheave.z);
   // Drilling line over the cluster: half a turn in each groove, and a little more, because the runs down
   // to the block (src/rig/topDrive.js) lean in slightly and leave the sheave just below axle height.
   const ropeR = sheaveR + ROPE_SEAT;
-  const past = 0.065;        // rad; the runs leave 0.06 below the axle with the block at the top of its travel
+  const past = 0.041;        // rad; the runs leave 0.040 below the axle with the block at the top of its travel
   for (const z of sheaveZs) crown.add(ropeArc(v3(0, sheaveY, z), ropeR, -past, Math.PI + past));
   // fast line and deadline: up the outboard side, over the sheave, then straight to the end sheave of
   // the cluster, touching both wheels where the straight part leaves them
@@ -204,13 +212,13 @@ export function buildMast() {
     const dx = Math.abs(p.x), dy = sheaveY - p.y;
     const a = Math.atan2(dy, dx) + Math.PI / 2 + Math.asin((ropeR - fsRopeR) / Math.hypot(dx, dy));   // measured on the fast line side
     const on = (c, r, z) => v3(c.x - sx * Math.cos(a) * r, c.y + Math.sin(a) * r, z);
-    crown.add(ropeArc(p, fsRopeR, sx < 0 ? Math.PI : 0, sx < 0 ? a : Math.PI - a));
+    crown.add(ropeArc(p, fsRopeR, sx < 0 ? Math.PI + fastA : deadA, sx < 0 ? a : Math.PI - a));
     crown.add(beamBetween(on(p, fsRopeR, p.z), on(v3(0, sheaveY, end), ropeR, end), 0.02, MATERIALS.wireRope));
   }
   group.add(crown);
 
   /* ---- Water-table walkway around the crown (centre open for the reeved lines) with railing ---- */
-  const platY = wtY + 0.02;
+  const platY = wtY + 0.1;      // clear of the water-table steel, which stands 0.12 above the mast top
   const px = topHalfX + 0.6;
   const pz = L.mastHalfZ + 0.4;
   const walkW = 0.9;
@@ -225,12 +233,29 @@ export function buildMast() {
     group.add(w);
   }
   // the fast line and deadline sheaves reach past the walkway edge, so the railing steps out round each
-  // of them on a small steel frame, outside the rope
+  // of them on a small steel frame, outside the rope. Each bay is floored, with an edged slot for the rope
   const outX = px + 0.6, outZ = 0.4;
   const stepOut = (sx, z, dir) => [v3(sx * px, platY, z - dir * outZ), v3(sx * outX, platY, z - dir * outZ), v3(sx * outX, platY, z + dir * outZ), v3(sx * px, platY, z + dir * outZ)];
   for (const [sx, z] of [[-1, fastSheave.z], [1, deadSheave.z]]) {
     for (const dz of [-outZ, outZ]) group.add(box(outX - px + 0.1, 0.1, 0.08, MATERIALS.subSteel, (sx * (outX + px)) / 2, platY - 0.04, z + dz));
     group.add(box(0.08, 0.1, outZ * 2 + 0.08, MATERIALS.subSteel, sx * outX, platY - 0.04, z));
+    // distance out to the rope where it passes the floor
+    const top = sx < 0 ? fastLineTop : deadLineTop;
+    const ropeX = Math.abs(top.x) + (top.y - platY) * Math.tan(Math.abs(sx < 0 ? fastA : deadA));
+    const s = 0.1;              // half the slot
+    const floor = (x0, x1, z0, z1) => {
+      const w = box(x1 - x0, 0.06, z1 - z0, MATERIALS.grating, (sx * (x0 + x1)) / 2, platY, z + (z0 + z1) / 2);
+      w.castShadow = false;
+      group.add(w);
+    };
+    floor(px, ropeX - s, -outZ, outZ);
+    floor(ropeX + s, outX, -outZ, outZ);
+    floor(ropeX - s, ropeX + s, -outZ, -s);
+    floor(ropeX - s, ropeX + s, s, outZ);
+    for (const d of [-s - 0.01, s + 0.01]) {
+      group.add(box(0.02, 0.1, s * 2 + 0.04, MATERIALS.safetyYellow, sx * (ropeX + d), platY + 0.08, z));
+      group.add(box(s * 2, 0.1, 0.02, MATERIALS.safetyYellow, sx * ropeX, platY + 0.08, z + d));
+    }
   }
   group.add(makeRailing([v3(-px, platY, -pz), v3(px, platY, -pz), ...stepOut(1, deadSheave.z, 1), v3(px, platY, pz), v3(-px, platY, pz), ...stepOut(-1, fastSheave.z, -1)], { closed: true, postSpacing: 1.3 }));
   // pole for the obstruction light; the lamp itself flashes, so src/site/dayNight.js draws it
@@ -313,8 +338,8 @@ export function buildMast() {
     fastSheave,
     deadSheave,
     // rope tangent points on the outboard side of the fast/dead sheaves (lines run down outside the mast faces)
-    fastLineTop: v3(fastSheave.x - fsRopeR, fastSheave.y, fastSheave.z),
-    deadLineTop: v3(deadSheave.x + fsRopeR, deadSheave.y, deadSheave.z),
+    fastLineTop,
+    deadLineTop,
     topY: topRing[0].y,
     guideRailBottomY: railBottom,
     guideRailTopY: railTop,

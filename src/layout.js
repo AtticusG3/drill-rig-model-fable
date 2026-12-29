@@ -87,6 +87,9 @@ export const LAYOUT = Object.freeze({
 
   // Drawworks (-X side on drill floor)
   drawworksPos: [-4.8, 8.0, -0.9],
+  drumLocal: [0.1, 1.15],            // drum axis from drawworksPos, x and y
+  drumRopeR: 0.62,                   // radius of the rope wraps on the drum
+  deadlineAnchor: [6.5, 8.95, 0.95], // where the deadline meets its anchor on the drill floor
 
   // Driller cabin
   cabinPos: [-6.0, 8.0, 2.0],
