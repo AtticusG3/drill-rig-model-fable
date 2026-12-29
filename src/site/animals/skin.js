@@ -10,6 +10,10 @@ import { registerMaterial } from '../../materials.js';
  * in one row of a float texture, and the vertex shader reads them by gl_InstanceID. A whole herd is
  * then one draw call, and the shadow pass uses a matching depth material.
  *
+ * A geometry may also carry aBlend [second bone, weight]: those vertices follow a mix of the two
+ * bones, so a body that bends at a joint keeps one smooth outline. Kinds without it are drawn as
+ * before, with their own shader.
+ *
  * Each kind has a near and a far geometry with the same skeleton. Animals beyond `nearDistance` from
  * the last camera that drew the scene use the far one. Rows are written in near-then-far order, and
  * the far mesh starts reading at the near count.
@@ -162,9 +166,13 @@ export function blade(outline, thick, toWorld, bulge = 0.9) {
  */
 export class PartSet {
   constructor() {
-    this.pos = []; this.nrm = []; this.bone = []; this.mask = []; this.mask2 = []; this.paint = []; this.idx = [];
+    this.pos = []; this.nrm = []; this.bone = []; this.mask = []; this.mask2 = []; this.paint = []; this.idx = []; this.blend = []; this.blended = false;
   }
-  add(geom, bone, paint = null) {
+  /**
+   * `blend(i, x, y, z)`, if given, returns [second bone, weight] for vertex i of `geom`, or
+   * [second bone, weight, first bone] to bind that vertex to another first bone than `bone`.
+   */
+  add(geom, bone, paint = null, blend = null) {
     const p = geom.attributes.position, n = geom.attributes.normal;
     const base = this.pos.length / 3;
     const c = new THREE.Color();
@@ -172,7 +180,10 @@ export class PartSet {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       this.pos.push(x, y, z);
       this.nrm.push(n.getX(i), n.getY(i), n.getZ(i));
-      this.bone.push(bone);
+      const w = blend ? blend(i, x, y, z) : null;
+      const b0 = w && w[2] !== undefined ? w[2] : bone;
+      this.bone.push(b0);
+      if (w && w[1] > 0) { this.blend.push(w[0], w[1]); this.blended = true; } else this.blend.push(b0, 0);
       const q = paint ? paint(x, y, z) : null;
       this.mask.push(q ? q[0] || 0 : 0, q ? q[1] || 0 : 0, q ? q[2] || 0 : 0, q ? q[3] || 0 : 0);
       this.mask2.push(q && q[6] ? q[6] : 0, q && q[7] ? q[7] : 0);
@@ -190,6 +201,7 @@ export class PartSet {
     g.setAttribute('aMask', new THREE.Float32BufferAttribute(this.mask, 4));
     g.setAttribute('aMask2', new THREE.Float32BufferAttribute(this.mask2, 2));
     g.setAttribute('aPaint', new THREE.Float32BufferAttribute(this.paint, 4));
+    if (this.blended) g.setAttribute('aBlend', new THREE.Float32BufferAttribute(this.blend, 2));
     g.setIndex(this.idx);
     g.computeBoundingBox();
     g.computeBoundingSphere();
@@ -256,14 +268,15 @@ export class SkinnedKind {
     this.order = [];
     this.dirty = true;
     const ensure = () => this.ensure();
+    const blend = !!near.attributes.aBlend;
     this.meshes = [near, far].filter(Boolean).map((geom, d) => {
       const uniforms = { uBones: { value: this.texture }, uColBase: { value: this.colBase }, uRow0: { value: 0 } };
       const material = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness, metalness: 0 }));
-      material.onBeforeCompile = (sh) => patchShader(sh, uniforms, false);
-      material.customProgramCacheKey = () => 'wildlife-skin';
+      material.onBeforeCompile = (sh) => patchShader(sh, uniforms, false, blend);
+      material.customProgramCacheKey = () => (blend ? 'wildlife-skin-blend' : 'wildlife-skin');
       const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-      depth.onBeforeCompile = (sh) => patchShader(sh, uniforms, true);
-      depth.customProgramCacheKey = () => 'wildlife-skin-depth';
+      depth.onBeforeCompile = (sh) => patchShader(sh, uniforms, true, blend);
+      depth.customProgramCacheKey = () => (blend ? 'wildlife-skin-blend-depth' : 'wildlife-skin-depth');
       const m = new THREE.InstancedMesh(geom, material, rows);
       for (let i = 0; i < rows; i++) m.setMatrixAt(i, _l.identity());
       m.customDepthMaterial = depth;
@@ -373,7 +386,7 @@ export function setCoat(colours, base, ...more) {
   return colours;
 }
 
-function patchShader(sh, uniforms, depth) {
+function patchShader(sh, uniforms, depth, blend = false) {
   Object.assign(sh.uniforms, uniforms);
   const head = /* glsl */`
     attribute float aBone;
@@ -386,14 +399,15 @@ function patchShader(sh, uniforms, depth) {
       vec4 r2 = texelFetch(uBones, ivec2(b * 3 + 2, row), 0);
       return mat4(r0.x, r1.x, r2.x, 0.0, r0.y, r1.y, r2.y, 0.0, r0.z, r1.z, r2.z, 0.0, r0.w, r1.w, r2.w, 1.0);
     }
-  ` + (depth ? '' : /* glsl */`
+  ` + (blend ? 'attribute vec2 aBlend;\n' : '') + (depth ? '' : /* glsl */`
     attribute vec4 aMask;
     attribute vec2 aMask2;
     attribute vec4 aPaint;
     varying vec3 vWlColour;
   `);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${head}`);
-  const bone = 'int wlRow = uRow0 + gl_InstanceID; mat4 wlM = wlBone(int(aBone + 0.5), wlRow);';
+  let bone = 'int wlRow = uRow0 + gl_InstanceID; mat4 wlM = wlBone(int(aBone + 0.5), wlRow);';
+  if (blend) bone += ' if (aBlend.y > 0.0) wlM = wlM * (1.0 - aBlend.y) + wlBone(int(aBlend.x + 0.5), wlRow) * aBlend.y;';
   if (depth) {
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${bone}\ntransformed = (wlM * vec4(transformed, 1.0)).xyz;`);
   } else {

@@ -67,24 +67,31 @@ function rooGeometry(far) {
   const seg = far ? 7 : 14;
   // pale belly and inner limbs (mask 2), dark points on ears, paws and feet (mask 1)
   const belly = (x, y, z) => paint(0, 0.85 * band(z, 0.04, 0.16) * (1 - band(Math.abs(x), 0.05, 0.14)));
-  // pear-shaped body: deep haunches, narrow shoulders, leaning forward of the hips
-  S.add(loft([
+  // pear-shaped body: deep haunches, narrow shoulders, leaning forward of the hips, running on up
+  // into the neck as one tube. Its rings follow the pelvis, chest and neck bones and blend between
+  // them across each joint, so the outline stays smooth however the body bends.
+  const body = ring([
     { c: [0, 0.4, -0.2], rx: 0.1, ry: 0.08, cap: 0.6 },
     { c: [0, 0.48, -0.12], rx: 0.18, ry: 0.17 },
     { c: [0, 0.62, -0.05], rx: 0.2, ry: 0.19 },
-    { c: [0, 0.76, 0.04], rx: 0.17, ry: 0.15 },
-  ], seg, { up: [0, 0, 1] }), B.pelvis, belly);
-  S.add(loft([
-    { c: [0, 0.74, 0.04], rx: 0.17, ry: 0.15 },
+    { c: [0, 0.75, 0.035], rx: 0.172, ry: 0.153 },
     { c: [0, 0.88, 0.11], rx: 0.14, ry: 0.13 },
-    { c: [0, 1.0, 0.16], rx: 0.115, ry: 0.11 },
-    { c: [0, 1.1, 0.19], rx: 0.09, ry: 0.085, cap: 0.3 },
-  ], seg, { up: [0, 0, 1] }), B.chest, belly);
-  S.add(loft([
-    { c: [0, 1.04, 0.18], rx: 0.105, ry: 0.105 },
-    { c: [0, 1.18, 0.21], rx: 0.085, ry: 0.09 },
+    { c: [0, 1.0, 0.16], rx: 0.118, ry: 0.113 },
+    { c: [0, 1.1, 0.19], rx: 0.1, ry: 0.1 },
+    { c: [0, 1.2, 0.215], rx: 0.084, ry: 0.088 },
     { c: [0, 1.31, 0.24], rx: 0.07, ry: 0.075, cap: 0.3 },
-  ], seg, { up: [0, 0, 1] }), B.neck, (x, y, z) => paint(0, 0.6 * band(z, 0.24, 0.3) * (1 - band(Math.abs(x), 0.03, 0.08))));
+  ]);
+  const bodyBones = (y) => (y < 0.7 ? [B.pelvis, 0, B.pelvis] : y < 0.95 ? [B.chest, smooth01((y - 0.7) / 0.25), B.pelvis]
+    : [B.neck, smooth01((y - 0.95) / 0.36), B.chest]);
+  // the pale belly runs on up the front of the chest and narrows into the throat, with no edge
+  const front = (x, y, z) => {
+    const r = body.at(y);
+    const f = band((z - r.c[2]) / r.ry, 0.35, 0.8) * (1 - band(Math.abs(x) / r.rx, 0.3, 0.75));
+    return lerp(0.85, 0.6, band(y, 1.0, 1.3)) * f;
+  };
+  const bodyPaint = (x, y, z) => paint(0, lerp(belly(x, y, z)[1], front(x, y, z), band(y, 0.66, 0.86)));
+  const tubes = [{ name: 'body', start: S.pos.length / 3, rings: body.rings.length, seg: seg + 2 }];
+  S.add(loft(body.rings, seg + 2, { up: [0, 0, 1] }), B.pelvis, bodyPaint, (i) => bodyBones(body.y(i, seg + 2)));
   // head: deer-like, with a square muzzle
   S.add(loft([
     { c: [0, 1.34, 0.18], rx: 0.06, ry: 0.06, ryd: 0.06, cap: 0.6 },
@@ -124,11 +131,62 @@ function rooGeometry(far) {
       { c: [sx * 0.12, 0.025, 0.28], rx: 0.02, ry: 0.015, ryd: 0.015, cap: 0.6 },
     ], far ? 5 : 8), ft, () => paint(0.7));
   }
-  // thick tapering tail, about as long as the body, resting on the ground behind
-  S.add(loft([{ c: K.tail[0], rx: 0.11, ry: 0.11 }, { c: [0, 0.42, -0.42], rx: 0.085, ry: 0.08 }, { c: K.tail[1], rx: 0.07, ry: 0.065 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail1, () => paint());
-  S.add(loft([{ c: K.tail[1], rx: 0.068, ry: 0.062 }, { c: [0, 0.2, -0.8], rx: 0.055, ry: 0.05 }, { c: K.tail[2], rx: 0.042, ry: 0.036 }], far ? 6 : 9, { up: [0, 1, 0] }), B.tail2, () => paint());
-  S.add(loft([{ c: K.tail[2], rx: 0.034, ry: 0.03 }, { c: [0, 0.06, -1.22], rx: 0.022, ry: 0.02 }, { c: [0, 0.04, -1.32], rx: 0.012, ry: 0.012, cap: 1 }], far ? 5 : 7, { up: [0, 1, 0] }), B.tail3, (x, y, z) => paint(0.6 * band(-z, 1.2, 1.3)));
-  return S.build();
+  // thick tapering tail, about as long as the body, resting on the ground behind. It grows out of
+  // the rump at nearly the rump's width and follows the pelvis and the three tail bones, blended
+  // across each joint, as one tube.
+  const tail = ring([
+    { c: [0, 0.6, -0.12], rx: 0.16, ry: 0.16 },
+    { c: [0, 0.54, -0.22], rx: 0.145, ry: 0.14 },
+    { c: [0, 0.47, -0.33], rx: 0.12, ry: 0.11 },
+    { c: [0, 0.4, -0.46], rx: 0.092, ry: 0.085 },
+    { c: K.tail[1], rx: 0.07, ry: 0.064 },
+    { c: [0, 0.2, -0.8], rx: 0.055, ry: 0.05 },
+    { c: K.tail[2], rx: 0.04, ry: 0.035 },
+    { c: [0, 0.07, -1.18], rx: 0.026, ry: 0.023 },
+    { c: [0, 0.04, -1.32], rx: 0.012, ry: 0.012, cap: 1 },
+  ]);
+  const tailBones = (z) => (z > -0.11 ? [B.pelvis, 0, B.pelvis] : z > -0.45 ? [B.tail1, smooth01((-0.11 - z) / 0.34), B.pelvis]
+    : z > -0.47 ? [B.tail1, 0, B.tail1] : z > -0.75 ? [B.tail2, smooth01((-0.47 - z) / 0.28), B.tail1]
+      : z > -0.85 ? [B.tail2, 0, B.tail2] : z > -1.15 ? [B.tail3, smooth01((-0.85 - z) / 0.3), B.tail2] : [B.tail3, 0, B.tail3]);
+  tubes.push({ name: 'tail', start: S.pos.length / 3, rings: tail.rings.length, seg: far ? 6 : 10 });
+  S.add(loft(tail.rings, far ? 6 : 10, { up: [0, 1, 0] }), B.tail1, (x, y, z) => paint(0.6 * band(-z, 1.2, 1.3)), (i) => tailBones(tail.z(i, far ? 6 : 10)));
+  const g = S.build();
+  g.userData.tubes = tubes;          // where the blended tubes are, for the checks
+  return g;
+}
+
+/**
+ * Rings for one blended tube, each key ring with `split - 1` rings added on the way to the next, and lookups for
+ * loft vertex i (the ring it lies on, cap points on their end ring) and the ring at a height y.
+ */
+function ring(keys, split = 3) {
+  const rings = [];
+  keys.forEach((k, i) => {
+    rings.push(k);
+    const n = keys[i + 1];
+    if (!n) return;
+    for (let q = 1; q < split; q++) {
+      const t = q / split;
+      rings.push({ c: k.c.map((v, j) => lerp(v, n.c[j], t)), rx: lerp(k.rx, n.rx, t), ry: lerp(k.ry, n.ry, t) });
+    }
+  });
+  rings.forEach((r) => { delete r.cap; });
+  rings[0].cap = keys[0].cap;
+  rings[rings.length - 1].cap = keys[keys.length - 1].cap;
+  const N = rings.length;
+  const of = (i, seg) => (i < N * seg ? Math.floor(i / seg) : i === N * seg ? 0 : N - 1);
+  return {
+    rings,
+    y: (i, seg) => rings[of(i, seg)].c[1],
+    z: (i, seg) => rings[of(i, seg)].c[2],
+    /** Centre and radii at height y, between the rings either side (the body runs upward). */
+    at(y) {
+      let k = 0;
+      while (k < N - 2 && rings[k + 1].c[1] < y) k++;
+      const a = rings[k], b = rings[k + 1], t = clamp((y - a.c[1]) / (b.c[1] - a.c[1]), 0, 1);
+      return { c: a.c.map((v, j) => lerp(v, b.c[j], t)), rx: lerp(a.rx, b.rx, t), ry: lerp(a.ry, b.ry, t) };
+    },
+  };
 }
 
 /** Coats: base, points, pale belly, white whisker mark, black whisker mark. */
