@@ -288,6 +288,12 @@ function buildBrumbies(kind, rnd) {
  * tail as a fifth leg, sitting up to look about, and hopping off now and then. At night they keep
  * grazing (they are mostly nocturnal), and in the morning they hop back to the trees.
  *
+ * Each kangaroo has its own spot at the resting ground and at the feeding ground, on its own lane
+ * across the line between the two, so the mob never piles up: the trips there and back run side by
+ * side, a lane apart. While feeding, a kangaroo only sets off for a place it can reach without
+ * coming within a body length of another, and while moving it eases off behind one in its way
+ * rather than pushing past. Nothing is ever pushed sideways.
+ *
  * Emus: a group of three walking the fence line west of the pad, pecking at the ground as they go,
  * sometimes breaking into a run.
  *
@@ -299,6 +305,12 @@ const EMU_N = 3;
 const ROO_SHADE = new THREE.Vector2(-168, -104);     // near flat ground by a few trees to the north-west, south of the dry creek, where they lie up
 const ROO_FEED = new THREE.Vector2(-110, -40);       // open grass they come out to at dusk
 const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along, west of the pad
+/** Nose to tail tip of a kangaroo at scale 1 (natives.js), in metres. */
+export const ROO_LENGTH = 1.75;
+/** Closest two kangaroos may stand, centre to centre: a body length suited to the two of them. */
+export const rooGap = (a, b) => 0.5 * ROO_LENGTH * (a.scale + b.scale);
+const ROO_LANE = 3;                                  // metres between lanes, across the trip line
+const ROO_ROAM = 8;                                  // how far from its spot a kangaroo feeds
 
 /** Daylight 1 at noon to 0 at night; dusk and dawn are the in-between. */
 const activeRoo = (daylight) => daylight < 0.55;
@@ -307,18 +319,75 @@ function okWild(x, z) {
   return !insidePad(x, z, 25) && !nearRoad(x, z, 10) && Math.hypot(x - STOCK_BORE.x, z - STOCK_BORE.z) > 15;
 }
 
+/** Closest distance between segments ab and cd in plan. */
+function segSeg(ax, az, bx, bz, cx, cz, dx, dz) {
+  const pt = (px, pz, x0, z0, x1, z1) => {
+    const ux = x1 - x0, uz = z1 - z0, L = ux * ux + uz * uz;
+    const t = L > 1e-9 ? Math.max(0, Math.min(1, ((px - x0) * ux + (pz - z0) * uz) / L)) : 0;
+    return Math.hypot(px - x0 - t * ux, pz - z0 - t * uz);
+  };
+  const o = (px, pz, qx, qz, rx, rz) => Math.sign((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
+  if (o(ax, az, bx, bz, cx, cz) * o(ax, az, bx, bz, dx, dz) < 0 && o(cx, cz, dx, dz, ax, az) * o(cx, cz, dx, dz, bx, bz) < 0) return 0;
+  return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
+}
+
+/** Plan footprint of a kangaroo lying or sitting at (x, z) facing h: nose to tail tip, and its half width. */
+const footprint = (x, z, h, s) => [x + Math.sin(h) * 0.5 * s, z + Math.cos(h) * 0.5 * s, x - Math.sin(h) * 1.4 * s, z - Math.cos(h) * 1.4 * s, 0.3 * s];
+
 function buildNatives(roos, emus, rnd) {
   const mob = [];
   for (let i = 0; i < ROO_N; i++) {
     const male = i === 0, joey = i === ROO_N - 1;
     const coats = male ? ROO_COATS.male : ROO_COATS.female;
+    // the same draws from the shared stream as before, so the emus after them start as they did
+    const x = ROO_SHADE.x + (rnd() - 0.5) * 20, z = ROO_SHADE.y + (rnd() - 0.5) * 20, heading = rnd() * 6.3;
+    const cyc = rnd(), phase0 = rnd() * 6;
+    const scale = male ? 1.12 : joey ? 0.55 : 0.75 + rnd() * 0.1;
+    const timer = rnd() * 8;
+    rnd(); rnd();
     mob.push(roos.add({
-      kind: 'kangaroo', male, x: ROO_SHADE.x + (rnd() - 0.5) * 20, z: ROO_SHADE.y + (rnd() - 0.5) * 20, heading: rnd() * 6.3,
-      speed: 0, cyc: rnd(), mode: 'rest', alert: 0, look: 0, headYaw: 0, phase0: rnd() * 6, t: 0,
-      scale: male ? 1.12 : joey ? 0.55 : 0.75 + rnd() * 0.1, timer: rnd() * 8, tx: 0, tz: 0, off: new THREE.Vector2((rnd() - 0.5) * 26, (rnd() - 0.5) * 26),
+      kind: 'kangaroo', male, x, z, heading,
+      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, look: 0, headYaw: 0, phase0, t: 0,
+      scale, timer, tx: 0, tz: 0,
       colours: rooCoat(coats[Math.floor(rnd() * coats.length)]),
     }));
   }
+  // the spots and every later choice draw on the kangaroos' own stream
+  const rr = mulberry32(7272);
+  const U = new THREE.Vector2().subVectors(ROO_FEED, ROO_SHADE).normalize();      // shade to feed
+  const V = new THREE.Vector2(U.y, -U.x);                                         // across the trip line
+  const lanes = mob.map((_, i) => i - (ROO_N - 1) / 2);
+  for (let i = lanes.length - 1; i > 0; i--) { const j = Math.floor(rr() * (i + 1)); [lanes[i], lanes[j]] = [lanes[j], lanes[i]]; }
+  const toShade = Math.atan2(-U.x, -U.y);
+  mob.forEach((r, i) => {
+    const lane = lanes[i] * ROO_LANE;
+    const a = (rr() - 0.5) * 12, b = (rr() - 0.5) * 12;
+    r.shadeSpot = new THREE.Vector2(ROO_SHADE.x + V.x * lane + U.x * a, ROO_SHADE.y + V.y * lane + U.y * a);
+    r.feedSpot = new THREE.Vector2(ROO_FEED.x + V.x * lane + U.x * b, ROO_FEED.y + V.y * lane + U.y * b);
+    r.delay = rr() * 6;                    // they do not all leave on the same second
+  });
+  // the way each one settles at the resting ground: turned from the way it came in, but never so
+  // its body reaches a neighbour's, at any point of the turn
+  const sweepClear = (r, h, i) => {
+    for (let j = 0; j < i; j++) {
+      const o = mob[j];
+      for (let k = 0; k <= 4; k++) for (let m = 0; m <= 4; m++) {
+        const ha = toShade + (h - toShade) * k / 4, hb = toShade + (o.restHeading - toShade) * m / 4;
+        const A = footprint(r.shadeSpot.x, r.shadeSpot.y, ha, r.scale), B = footprint(o.shadeSpot.x, o.shadeSpot.y, hb, o.scale);
+        if (segSeg(A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3]) < A[4] + B[4] + 0.3) return false;
+      }
+    }
+    return true;
+  };
+  mob.forEach((r, i) => {
+    r.restHeading = toShade;
+    for (let k = 0; k < 30; k++) { const h = toShade + (rr() - 0.5) * 1.8; if (sweepClear(r, h, i)) { r.restHeading = h; break; } }
+    r.x = r.tx = r.shadeSpot.x;
+    r.z = r.tz = r.shadeSpot.y;
+    r.heading = r.restHeading;
+    r.trip = null;
+    r.blocked = 0;
+  });
   const birds = [];
   for (let i = 0; i < EMU_N; i++) {
     birds.push(emus.add({
@@ -328,6 +397,8 @@ function buildNatives(roos, emus, rnd) {
     }));
   }
   let daylight = 1;
+  let wasNight = activeRoo(daylight);
+  const stats = { held: 0 };            // steps a kangaroo was stopped short of another (for the checks)
 
   function steer(a, tx, tz, top, dt, turn = 1.5) {
     const dx = tx - a.x, dz = tz - a.z;
@@ -344,40 +415,138 @@ function buildNatives(roos, emus, rnd) {
     return d;
   }
 
+  /** Is the straight way from r to (x, z) at least a body length (and a little) from every other kangaroo's way? */
+  function wayClear(r, x, z) {
+    if (!okWild(x, z)) return false;
+    for (const o of mob) {
+      if (o === r) continue;
+      if (segSeg(r.x, r.z, x, z, o.x, o.z, o.tx, o.tz) < rooGap(r, o) + 0.4) return false;
+    }
+    return true;
+  }
+
+  /** Would a kangaroo at (x, z) moving to (nx, nz) come inside the gap of any other, or closer to one already inside it? */
+  function pathHits(r, x, z, nx, nz, margin) {
+    for (const o of mob) {
+      if (o === r) continue;
+      const g = rooGap(r, o) + margin, now = Math.hypot(x - o.x, z - o.z);
+      const ux = nx - x, uz = nz - z, L = ux * ux + uz * uz;
+      const k = L > 1e-9 ? Math.max(0, Math.min(1, ((o.x - x) * ux + (o.z - z) * uz) / L)) : 0;
+      const d = Math.hypot(x + k * ux - o.x, z + k * uz - o.z);
+      if (d < g && d < now - 1e-6) return true;
+    }
+    return false;
+  }
+
+  const DODGE = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.25, -1.25, 1.6, -1.6, 2.1, -2.1];
+
+  /**
+   * One step of a kangaroo towards (tx, tz). It heads for the clear direction nearest the way to
+   * its goal, going round any kangaroo in the way (always passing on the same side, so two coming
+   * head on both give way), turns at its own pace and only moves off once facing the way it goes.
+   * If no way is clear it waits. A last check stops any step that would close inside the gap.
+   */
+  function rooStep(r, tx, tz, top, dt, turn = 2) {
+    const dx = tx - r.x, dz = tz - r.z;
+    const d = Math.hypot(dx, dz);
+    const look = Math.min(d, Math.max(1.2, r.speed * 0.9));
+    let want = d > 0.8 ? Math.min(top, 0.3 + d * 0.6) : 0;
+    let wantH = r.heading;
+    if (d > 0.3) {
+      const hg = Math.atan2(dx, dz);
+      let found = false;
+      for (const off of DODGE) {
+        const h = hg + off;
+        if (pathHits(r, r.x, r.z, r.x + Math.sin(h) * look, r.z + Math.cos(h) * look, 0.3)) continue;
+        wantH = h; found = true; break;
+      }
+      if (!found) want = 0;
+    }
+    const dh = Math.atan2(Math.sin(wantH - r.heading), Math.cos(wantH - r.heading));
+    r.heading += THREE.MathUtils.clamp(dh, -dt * turn, dt * turn);
+    want *= THREE.MathUtils.clamp(1.6 * Math.cos(dh) - 0.6, 0, 1);
+    r.speed += THREE.MathUtils.clamp(want - r.speed, -dt * 4, dt * 2);
+    const s = Math.sin(r.heading), c = Math.cos(r.heading);
+    const nx = r.x + s * r.speed * dt, nz = r.z + c * r.speed * dt;
+    const held = r.speed > 0 && (!okWild(nx, nz) || pathHits(r, r.x, r.z, nx, nz, 0));
+    if (held) { r.speed = 0; stats.held++; } else { r.x = nx; r.z = nz; }
+    r.blocked = want === 0 && d > 0.8 ? r.blocked + dt : 0;
+    return d;
+  }
+
+  /** Set off on a trip to its own spot at the other ground. */
+  function startTrip(r, night) {
+    r.trip = { goal: night ? r.feedSpot : r.shadeSpot, wait: r.delay };
+    r.alertWant = 0;
+  }
+
   function update(dt, t) {
     const night = activeRoo(daylight);
+    if (night !== wasNight) { for (const r of mob) startTrip(r, night); wasNight = night; }
     for (const r of mob) {
       r.t = t;
       r.timer -= dt;
-      const home = night ? ROO_FEED : ROO_SHADE;
-      const gx = home.x + r.off.x, gz = home.y + r.off.y;
-      const far = Math.hypot(gx - r.x, gz - r.z);
-      if (far > 20) {
+      if (r.trip) {
         // hop over to the feeding ground at dusk, or back to the shade in the morning
-        r.mode = 'hop';
-        const v = r.male ? 6.5 : 5.5;
-        steer(r, gx, gz, v * r.scale + 1, dt, 2);
-        r.cyc += dt * HOP_RATE;
-        r.alert = 0;
-      } else if (!night) {
-        // lying up in the shade: sitting, sometimes standing tall to look about
-        if (r.timer <= 0) { r.alert = rnd() < 0.25 ? 1 : 0; r.timer = 6 + rnd() * 14; r.headYaw = (rnd() - 0.5) * 1.2; }
-        r.mode = 'rest';
-        r.speed = Math.max(0, r.speed - dt * 3);
-      } else {
-        // grazing: crawl on a step at a time, sit up and look, or hop a few metres
-        if (r.timer <= 0) {
-          const k = rnd();
-          if (k < 0.5) { r.mode = 'graze'; r.timer = 4 + rnd() * 8; r.look = 0; }
-          else if (k < 0.75) { r.mode = 'crawl'; r.timer = 2 + rnd() * 3; r.tx = r.x + (rnd() - 0.5) * 4; r.tz = r.z + (rnd() - 0.5) * 4; }
-          else if (k < 0.92) { r.mode = 'rest'; r.alert = rnd() < 0.5 ? 1 : 0; r.timer = 3 + rnd() * 5; r.headYaw = (rnd() - 0.5) * 1.2; }
-          else { r.mode = 'hop'; r.timer = 1.2 + rnd(); r.tx = gx + (rnd() - 0.5) * 16; r.tz = gz + (rnd() - 0.5) * 16; }
+        if (r.trip.wait > 0) { r.trip.wait -= dt; r.speed = Math.max(0, r.speed - dt * 3); }
+        else {
+          const goal = r.trip.goal;
+          r.tx = goal.x; r.tz = goal.y;
+          const d = rooStep(r, goal.x, goal.y, (r.male ? 6.5 : 5.5) * r.scale + 1, dt);
+          // waiting for another to pass: sit up and watch, rather than hop on the spot
+          r.mode = r.blocked > 0.3 && r.speed < 0.05 ? 'rest' : 'hop';
+          r.alertWant = r.mode === 'rest' ? 1 : 0;
+          if (r.mode === 'hop') r.cyc += dt * HOP_RATE;
+          // arrived, or near enough with its spot taken by one feeding there
+          if ((d < 0.8 && r.speed < 0.05) || (d < 5 && r.blocked > 4)) {
+            r.trip = null;
+            r.mode = 'rest';
+            r.speed = 0;
+            r.tx = r.x; r.tz = r.z;
+            r.timer = 2 + rr() * 4;
+          }
         }
-        if (r.mode === 'crawl') { steer(r, r.tx, r.tz, 0.35 * r.scale, dt); r.cyc += dt * 0.9; }
-        else if (r.mode === 'hop') { steer(r, r.tx, r.tz, 4.5 * r.scale, dt, 2); r.cyc += dt * HOP_RATE; }
-        else r.speed = Math.max(0, r.speed - dt * 3);
+      } else if (!night) {
+        // lying up in the shade: sitting, sometimes standing tall to look about, after settling round
+        const dh = Math.atan2(Math.sin(r.restHeading - r.heading), Math.cos(r.restHeading - r.heading));
+        r.heading += THREE.MathUtils.clamp(dh, -dt * 0.6, dt * 0.6);
+        if (r.timer <= 0) { r.alertWant = rr() < 0.25 ? 1 : 0; r.timer = 6 + rr() * 14; r.headYaw = (rr() - 0.5) * 1.2; }
+        r.mode = 'rest';
+        r.speed = 0;
+      } else {
+        // grazing: crawl on a step at a time, sit up and look, or hop a few metres, but only where
+        // the way there is clear of the others
+        const moving = r.mode === 'crawl' || r.mode === 'hop';
+        if (r.timer <= 0 && !moving) {
+          const k = rr();
+          if (k < 0.5) { r.mode = 'graze'; r.timer = 4 + rr() * 8; r.look = 0; }
+          else if (k < 0.75 || k >= 0.92) {
+            const hop = k >= 0.92;
+            let ok = false;
+            for (let n = 0; n < 8 && !ok; n++) {
+              const a = rr() * Math.PI * 2, len = hop ? 3 + rr() * 4 : 1 + rr() * 1.5;
+              let x = r.x + Math.sin(a) * len, z = r.z + Math.cos(a) * len;
+              const off = Math.hypot(x - r.feedSpot.x, z - r.feedSpot.y);
+              if (off > ROO_ROAM) { x = r.feedSpot.x + (x - r.feedSpot.x) * ROO_ROAM / off; z = r.feedSpot.y + (z - r.feedSpot.y) * ROO_ROAM / off; }
+              if (wayClear(r, x, z)) { r.tx = x; r.tz = z; ok = true; }
+            }
+            if (ok) { r.mode = hop ? 'hop' : 'crawl'; r.timer = 0; }
+            else { r.mode = 'graze'; r.timer = 2 + rr() * 3; }
+          } else { r.mode = 'rest'; r.alertWant = rr() < 0.5 ? 1 : 0; r.timer = 3 + rr() * 5; r.headYaw = (rr() - 0.5) * 1.2; }
+        }
+        if (r.mode === 'crawl' || r.mode === 'hop') {
+          const hop = r.mode === 'hop';
+          const d = rooStep(r, r.tx, r.tz, hop ? 4.5 * r.scale : 0.35 * r.scale, dt, hop ? 2 : 1.5);
+          r.cyc += dt * (hop ? HOP_RATE : 0.9);
+          if ((d < 0.8 && r.speed < 0.05) || r.blocked > 2.5) {
+            r.mode = 'graze'; r.timer = 3 + rr() * 6; r.speed = 0; r.tx = r.x; r.tz = r.z; r.blocked = 0;
+          }
+        } else r.speed = 0;
+        if (r.mode !== 'rest') r.alertWant = 0;
         r.look += ((r.mode === 'graze' && Math.sin(t * 0.5 + r.phase0) > 0.85 ? 1 : 0) - r.look) * Math.min(1, dt * 2);
       }
+      // sitting up tall and back down takes a moment
+      r.alert += THREE.MathUtils.clamp(r.alertWant - r.alert, -dt * 1.5, dt * 1.5);
       placeItem(r);
     }
     for (const e of birds) {
@@ -401,7 +570,7 @@ function buildNatives(roos, emus, rnd) {
       placeItem(e);
     }
   }
-  return { mob, birds, update, setDaylight: (f) => { daylight = f; } };
+  return { mob, birds, update, stats, setDaylight: (f) => { daylight = f; } };
 }
 
 /** Copy a herd animal's state into the fields its instanced kind draws from. */
