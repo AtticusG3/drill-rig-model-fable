@@ -1,0 +1,113 @@
+{
+  "stage": 71,
+  "title": "Stage 7 part B1: floor tools (elevator, slips, iron roughneck, visible hydraulics)",
+  "maxFixRounds": 2,
+  "budgetOutputTokens": 3200000,
+  "scope": [
+    "Builds B1 of docs/plans/0002-stage-7b.md. Stage number 71 is used because the gate script takes whole numbers.",
+    "Main means the application code at be17ff7683ad3e8386d5ac36030d24352deb740a.",
+    "Step order, step times, hoist path and rig rules from part A do not change. The link tilt path changes only as inputs.handlerTurn allows.",
+    "Out of scope: surface equipment (B2), crew, new textures, the Live hole depth faults in ticket 10, and training sign-off."
+  ],
+  "inputs": {
+    "runs": "At 30 ticks a second: Drilling from reset through 2 connections; Trip out from reset until the setback is full; Trip in from there until the bit is back on bottom; Trip out from reset stopped after 8 stands are racked, then Build stands until 1 stand is built and racked. Each run must be shown to have reached its end state.",
+    "geometry": "Checks measure the shapes that are drawn, from the built scene or from one pure function shared with the view. They do not keep their own copy of a shape.",
+    "pipe": "Handled pipe is the stand, single, build and the string above the rotary table. Body 0.127 m, tool joint 0.168 m outside diameter; box 0.42 m and pin 0.30 m long, as drawn by makeTubular.",
+    "elevatorStudy": "Orchestrator's study, not a required design: a body on the drawworks side with two doors opening to the V-door, ring radius 0.2 m, tube 0.06 m, lining up with the nearest handled pipe at no more than 90 degrees a second, kept more than 0.010 m from pipe in all the runs. On main the overlap is up to 0.157 m and the elevator turns up to 48.9 degrees in one tick. That study left out the string at the well. With the doors to the V-door, the string overlaps the elevator body by up to 0.141 m as the links tilt to drill-down.",
+    "slipTaper": "4 inches per foot on the diameter, about 9.5 degrees a side, from published handling tool catalogues.",
+    "roughneckParts": "Published descriptions list a base on a track or pedestal, a frame, an extending arm, a lower backup wrench, an upper torque wrench turned by cylinders, and a spinner with powered rollers.",
+    "extra": "Live drilling and tripping from the RigFeed simulator with seed 7; Idle manual hoist 9.35 to 39.8 to 20 m from reset; the 12 mode switches in the clearance check. B1-01, B1-02, B1-05 and B1-06 cover these as well as inputs.runs. The Live fault in ticket 10, the elevator drawn away from the string it holds, is not a B1 failure.",
+    "slipHeadroom": "Measured on main: the elevator seat comes down to 8.700 m over the slips while they set or pull. Lifting straight up a 9.46 degree taper takes 0.303 m to clear a tool joint by 0.03 m. Segments whose set tops are at or below 8.32 m, recessed in the bowl, therefore clear a 0.06 m elevator tube by about 0.017 m when pulled. Another motion is allowed if it meets B1-03.",
+    "decisions": "The elevator seat, stickup and hoist path stay as in part A. A new state value, roughneckGrip, closes the jaws inside the existing roughneck steps without changing their order or times. The elevator has its own turn limit, so it may lag its links. A tick on which Live hand-back or reset sets the state directly is exempt from the turn and rod-speed limits only.",
+    "handlerTurn": "Owner-approved change, 2026-12-27: the pipe handler, links and elevator may turn 180 degrees about the well centre while the links hang vertical, so the doors face the way the pipe leaves. Inside an existing step, the links may wait for the doors to open before they tilt. Step order and step times stay the same."
+  },
+  "criteria": [
+    {
+      "id": "B1-01",
+      "grader": "qa-tester",
+      "text": "On every tick of inputs.runs and inputs.extra, every drawn elevator part is at least 0.010 m from handled pipe. Named gripping faces are exempt only while the elevator is at least 0.999 closed, and may then overlap pipe by no more than 0.002 m. View and check use one shared pure function. The check fails if the body, either door or either link ear is missing, or if any distance is not finite, and it reports an overlap of at least 0.10 m on main's elevator."
+    },
+    {
+      "id": "B1-02",
+      "grader": "qa-tester",
+      "text": "On every tick that the string is in the elevator, or a tubular is attached to it and latched, the elevator is at least 0.999 closed. Its closed bore, measured on the drawn faces, is 0.130 to 0.160 m. It never turns more than 5 degrees in one tick, apart from the exempt ticks in inputs.decisions. The check fails if no tick carries weight."
+    },
+    {
+      "id": "B1-03",
+      "grader": "qa-tester",
+      "text": "There are at least 3 slip segments. With slips at least 0.999 set in the built-in runs, every segment touches the pipe body and the bowl within 0.005 m, with no overlap above 0.002 m. With slips at most 0.001, every slip part is at least 0.03 m from a tool joint on the well centre. On every tick, including while they move, slip parts are at least 0.010 m from the elevator and the roughneck and do not overlap the bowl or pipe by more than 0.002 m. The taper of the bowl and segment backs, sampled from the drawn geometry at 8 or more heights, is within 1 degree of inputs.slipTaper."
+    },
+    {
+      "id": "B1-04",
+      "grader": "qa-tester",
+      "text": "On every tick of roughneckSpinIn, torqueUp, breakOutLower, breakOutStand and roughneckSpinMousehole, the lower jaws are within 0.005 m of the lower tool joint and the upper jaws or rollers within 0.005 m of the upper joint or pipe body, with no overlap above 0.002 m. On every tick of roughneckIn, roughneckOut, roughneckToMousehole and roughneckPark, every roughneck part is at least 0.03 m from all pipe, unless its jaws are opening or closing round the joint at the end of travel. Every roughneck mesh keeps its world scale within 1e-6. The check fails if any of these steps never ran."
+    },
+    {
+      "id": "B1-05",
+      "grader": "qa-tester",
+      "text": "There is at least one working cylinder on each of the slips, roughneck arm, roughneck jaws, elevator doors and link tilt. On every tick, in world space, each barrel and rod keeps its length within 0.001 m, at least 0.05 m of rod stays in the barrel, and both ends stay within 0.005 m of pins read from the drawn parts they join. Each rod moves at least 0.05 m in inputs.runs. When the part it drives moves less than 0.0001 m or rad in a tick, the rod moves less than 0.001 m."
+    },
+    {
+      "id": "B1-06",
+      "grader": "qa-tester",
+      "text": "Each tool in B1-05 has at least one hose with an end on a moving part. On every tick each hose end is within 0.01 m of its fitting, read from the drawn part, and the hose surface stays at least 0.005 m from handled pipe. The check fails if a tool has no hose."
+    },
+    {
+      "id": "B1-07",
+      "grader": "art-director",
+      "text": "In 1280x720 close-ups with no labels, showing slips set, slips pulled, the roughneck at the well, the roughneck at the mousehole and the elevator closing, a grader given only the pictures names the slips and the iron roughneck, and points to a cylinder that has moved between two frames of the same action."
+    },
+    {
+      "id": "B1-08",
+      "grader": "qa-tester",
+      "text": "check, check:switches, check:clearance, check:browser, smoke and build exit 0. The clearance check compares handled pipe with the drawn elevator and uses the shared shapes for the elevator and roughneck. The stage 4 moved-equipment check has a rule for each part B1 changes and passes. Overview draw calls at 11:00 with shadows on stay at or below 440 at 1280x720 and 560 at 390x844."
+    },
+    {
+      "id": "B1-09",
+      "grader": "code-reviewer",
+      "text": "No existing check is removed or loosened, and every rewritten check is listed with its reason. New sizes, positions and speeds live in src/layout.js, each with a source or marked as an assumption. src/sim stays free of meshes and browser APIs. The README describes the new tools."
+    },
+    {
+      "id": "B1-10",
+      "grader": "owner",
+      "text": "The owner accepts a close-up of the elevator, slips, roughneck and hydraulics."
+    }
+  ],
+  "mutations": [
+    {
+      "id": "M1",
+      "change": "Turn the elevator back to open away from the racking board",
+      "caughtBy": "B1-01"
+    },
+    {
+      "id": "M2",
+      "change": "Let the elevator snap to the pipe axis in one tick",
+      "caughtBy": "B1-02"
+    },
+    {
+      "id": "M3",
+      "change": "Stop the slips 0.03 m short of the pipe",
+      "caughtBy": "B1-03"
+    },
+    {
+      "id": "M4",
+      "change": "Hold roughneckGrip at 0 during roughneckSpinIn",
+      "caughtBy": "B1-04"
+    },
+    {
+      "id": "M5",
+      "change": "Hold one cylinder end at its starting world position while its part moves",
+      "caughtBy": "B1-05"
+    },
+    {
+      "id": "M6",
+      "change": "Hold the moving hose end on the slips at its starting world position while the slips move",
+      "caughtBy": "B1-06"
+    },
+    {
+      "id": "M7",
+      "change": "Make the shared elevator shape function return no parts",
+      "caughtBy": "B1-01"
+    }
+  ]
+}

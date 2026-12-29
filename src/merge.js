@@ -99,6 +99,15 @@ function plainMaterial(src, key) {
   return m;
 }
 
+/**
+ * The shared paint for a plain material, for code that builds its own merged meshes: { key, material }.
+ * The geometry must carry `color` and `surface` per vertex. Null when the material is not plain.
+ */
+export function sharedPaint(m) {
+  const key = plainKey(m);
+  return key === null ? null : { key, material: plainMaterial(m, key) };
+}
+
 /** A group made by makePipeRun: static, and only its userData.points is read. */
 function isPipeRun(o) {
   const k = Object.keys(o.userData);
