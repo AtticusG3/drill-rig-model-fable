@@ -7,7 +7,9 @@
 //    the ground, the feet or the body take the weight (within 15 mm of it), and the tail lies on it;
 //  - lying, the haunch and flank are on the ground (within 15 mm) and the tail lies on it;
 //  - in the heat of the day (10:00 to 14:00, the mob settled) at least four of the seven are lying;
-//  - lying down and getting up never move any part more than 0.12 m in a tick (no snap).
+//  - lying down and getting up never move any part more than 0.12 m in a tick (no snap);
+//  - each kangaroo has a contact shadow on the ground under it, in the wildlife's one blob shadow
+//    mesh, that fades out at night.
 //   node scripts/kangaroo-ground-check.mjs [--tree <folder>]
 // --tree runs it on another copy of the code (to show it fails on the old upright resting mob).
 import path from 'node:path';
@@ -103,5 +105,29 @@ check('lying kangaroos have the haunch and flank and the tail on the ground', ly
   lyingN ? `largest gap under the body ${mm(W.flank.v)}, under the tail ${mm(W.ltail.v)}, over ${lyingN} lying samples` : 'no kangaroo ever lay down');
 check('in the heat of the day most of the mob lie down', heatTicks > 0 && heatLying >= 4, `fewest lying between 10:24 and 14:00: ${Number.isFinite(heatLying) ? heatLying : 0} of ${mob.length}`);
 check('lying down and getting up are smooth', sawLie && lieMoves > 0 && W.snap.v <= 0.12, sawLie ? `largest move of any part in one tick ${mm(W.snap.v)} over ${lieMoves} ticks${W.snap.at ? `, at ${W.snap.at}` : ''}` : 'never seen lying down or getting up');
+// contact shadows: the blob instances under each kangaroo at 11:00 and at midnight
+{
+  const blobs = wl.group.children.filter((o) => o.isInstancedMesh && o.geometry.type === 'CircleGeometry');
+  const M = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  let under = 0, worst = 0;
+  if (blobs.length === 1) {
+    const b = blobs[0];
+    for (const r of mob) {
+      let best = Infinity;
+      for (let i = 0; i < b.count; i++) {
+        b.getMatrixAt(i, M); M.decompose(p, q, sc);
+        if (sc.x < 0.05) continue;
+        const d = Math.hypot(p.x - r.x, p.z - r.z), dy = Math.abs(p.y - terrainHeight(p.x, p.z));
+        if (d < sc.z + 0.2 && dy < 0.1) best = Math.min(best, d);
+      }
+      if (Number.isFinite(best)) under++;
+      worst = Math.max(worst, best);
+    }
+  }
+  wl.setDaylight(daylightAt(11)); const day = blobs[0] ? blobs[0].material.opacity : 0;
+  wl.setDaylight(daylightAt(0)); const night = blobs[0] ? blobs[0].material.opacity : 1;
+  check('every kangaroo has a contact shadow under it that fades out at night', blobs.length === 1 && under === mob.length && day > 0.2 && night < 0.01,
+    `${blobs.length} blob shadow mesh, ${under} of ${mob.length} kangaroos with a shadow on the ground under them, opacity ${day.toFixed(2)} at 11:00 and ${night.toFixed(2)} at midnight`);
+}
 console.log(`kangaroo ground: ${count - failed}/${count} passed`);
 process.exit(failed ? 1 : 0);

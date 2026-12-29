@@ -309,6 +309,7 @@ const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along
 export const ROO_LENGTH = 1.75;
 /** Closest two kangaroos may stand, centre to centre: a body length suited to the two of them. */
 export const rooGap = (a, b) => 0.5 * ROO_LENGTH * (a.scale + b.scale);
+const ROO_RINGS = [1, 0.62];                     // contact shadow: nested blobs, outer to inner
 const ROO_LANE = 3;                                  // metres between lanes, across the trip line
 const ROO_ROAM = 8;                                  // how far from its spot a kangaroo feeds
 
@@ -670,12 +671,14 @@ export function buildWildlife(particles) {
   const natives = buildNatives(rooKind, emuKind, mulberry32(7171));      // own random stream: the herds see no change
   group.add(...rooKind.meshes, ...emuKind.meshes);
 
-  // soft blob shadows (the sun shadow map only covers the pad)
+  // soft blob shadows (the sun shadow map only covers the pad); the kangaroos' rows come after the
+  // tumbleweeds, in the same mesh, so they cost no extra draw call
   const all = [...cattle.animals, ...horses.animals];
   const TUMBLE_N = 5;
+  const ROO0 = all.length + TUMBLE_N;
   const blobGeom = new THREE.CircleGeometry(1, 14);
   blobGeom.rotateX(-Math.PI / 2);
-  const blobs = new THREE.InstancedMesh(blobGeom, new THREE.MeshBasicMaterial({ color: 0x2a1408, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), all.length + TUMBLE_N);
+  const blobs = new THREE.InstancedMesh(blobGeom, new THREE.MeshBasicMaterial({ color: 0x2a1408, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ROO0 + ROO_N * ROO_RINGS.length);
   blobs.frustumCulled = false;
   blobs.renderOrder = 2;
   group.add(blobs);
@@ -684,6 +687,33 @@ export function buildWildlife(particles) {
   const _q = new THREE.Quaternion();
   const _s = new THREE.Vector3();
   const UP = new THREE.Vector3(0, 1, 0);
+
+  /*
+   * A kangaroo's contact shadow: two blobs, one inside the other, so it is darkest under the body
+   * (0.54 there, 0.32 at the edge, from the shared opacity) and fades towards the edge, sized to the
+   * body's footprint on the ground and shrinking as a hop lifts the kangaroo off it. The mesh's
+   * opacity already follows the daylight, so it fades out at night.
+   */
+  function rooShadow(r, row) {
+    const y = r.py ?? terrainHeight(r.x, r.z);
+    const up = Math.min(1, (r.flight || 0) / 0.5);
+    const hop = r.mode === 'hop', low = r.mode === 'graze' || r.mode === 'crawl';
+    const lie = hop || low ? 0 : r.lie || 0;
+    // half length and half width of the body's footprint on the ground at scale 1, and how far back
+    // of the root its middle is (measured from the posed model: sitting, the feet and the tail make
+    // a long narrow print; lying it is wider; hopping only the feet are down)
+    const along = hop ? 0.35 : low ? 0.85 : 0.75 - 0.05 * lie;
+    const across = hop ? 0.22 : low ? 0.26 : 0.22 + 0.15 * lie;
+    const back = hop ? -0.15 : low ? 0.3 : 0.45 - 0.05 * lie;
+    const side = 0.06 * lie * (r.side || 1);
+    const sh = Math.sin(r.heading), ch = Math.cos(r.heading);
+    const cx = r.x + (-sh * back + ch * side) * r.scale, cz = r.z + (-ch * back - sh * side) * r.scale;
+    _q.setFromAxisAngle(UP, r.heading);
+    ROO_RINGS.forEach((k, j) => {
+      const s = r.hidden ? 0 : r.scale * (1 - 0.45 * up);
+      blobs.setMatrixAt(row + j, _m.compose(_p.set(cx, y + 0.05 + 0.004 * j, cz), _q, _s.set((across + 0.08) * k * s, 1, (along + 0.08) * k * s)));
+    });
+  }
 
   // tumbleweeds roll downwind on lines that pass either side of the pad
   const perp = new THREE.Vector3(-WIND.z, 0, WIND.x);
@@ -765,6 +795,7 @@ export function buildWildlife(particles) {
       const sc = a.scale * (a.kind === 'cattle' ? 1 + 0.25 * a.rest : 1);
       blobs.setMatrixAt(i, _m.compose(_p.set(a.x + 0.25, a.group.position.y + 0.07, a.z - 0.15), _q, _s.set(0.55 * sc, 1, len * sc)));
     });
+    natives.mob.forEach((r, i) => rooShadow(r, ROO0 + i * ROO_RINGS.length));
     blobs.instanceMatrix.needsUpdate = true;
 
     flocks.update(dt, t);
