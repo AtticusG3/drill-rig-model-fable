@@ -393,7 +393,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
       for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(end, () => fly.hold(move, false));
       // Space or Enter holds the button down like a finger; a screen reader sends only a click, which moves one step
       const isPress = (e) => e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
-      b.addEventListener('keydown', (e) => { if (isPress(e)) { e.preventDefault(); fly.hold(move, true); } });
+      b.addEventListener('keydown', (e) => { if (isPress(e)) { e.preventDefault(); if (!e.repeat) fly.hold(move, true); } });
       b.addEventListener('keyup', (e) => { if (isPress(e)) { e.preventDefault(); fly.hold(move, false); } });
       b.addEventListener('click', (e) => { if (e.detail === 0) fly.step(move); });
       b.addEventListener('contextmenu', (e) => e.preventDefault());

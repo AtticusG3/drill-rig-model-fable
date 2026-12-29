@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { FLY } from './flyCamera.js';
 
 /** Camera presets: elevated three-quarter overview first (initial view). */
 export const CAMERA_PRESETS = [
@@ -120,7 +121,7 @@ export function createScene(container) {
   controls.dampingFactor = 0.08;
   controls.minDistance = 2;
   controls.maxDistance = CAMERA_MAX_DISTANCE;
-  controls.maxTargetRadius = 760;              // from the well: the far top corner of the fly camera's limits, and a little over
+  controls.maxTargetRadius = FLY.orbitTarget;  // from the well
   controls.maxPolarAngle = Math.PI / 2 - 0.01; // never below ground
   controls.update();
 

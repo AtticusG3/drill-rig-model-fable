@@ -1,10 +1,12 @@
 // Fly camera check (src/flyCamera.js): looks straight up, moves along the line of sight, stays above
 // the ground and inside the site, and hands back to the orbit controls without a jump.
 // node scripts/fly-check.mjs
+import fs from 'node:fs';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { FlyCamera, FLY, isTyping, keepOrbitInside } from '../src/flyCamera.js';
+import { FlyCamera, FLY, cameraFrame, isTyping, keepOrbitInside } from '../src/flyCamera.js';
 import { terrainHeight } from '../src/site/terrain.js';
+import { creekZ } from '../src/site/country/land.js';
 
 let failed = 0;
 let count = 0;
@@ -120,7 +122,7 @@ const orbit = (pos, target) => {
   c.dampingFactor = 0.08;
   c.minDistance = 2;
   c.maxDistance = 520;
-  c.maxTargetRadius = 760;
+  c.maxTargetRadius = FLY.orbitTarget;
   c.maxPolarAngle = Math.PI / 2 - 0.01;
   c.update();
   return { camera: m.camera, controls: c, fly: new FlyCamera(m.camera, c, terrainHeight) };
@@ -136,11 +138,8 @@ const above = (p) => p.y - terrainHeight(p.x, p.z);
     fly.update(DT);
     const at = camera.position.clone();
     fly.leave();
-    fly.update(DT);
-    controls.update();
-    keepOrbitInside(camera, controls, terrainHeight);
+    for (let k = 0; fly.active && k < 900; k++) cameraFrame(fly, DT);
     jump = Math.max(jump, camera.position.distanceTo(at));
-    // from eye level looking steeply down, the orbit controls' 2 m minimum reaches just under the surface
     if (pitch > -0.5) leastTarget = Math.min(leastTarget, above(controls.target));
     else leastSteep = Math.min(leastSteep, above(controls.target));
     // then orbit down to the horizon and all the way round
@@ -156,7 +155,7 @@ const above = (p) => p.y - terrainHeight(p.x, p.z);
     }
   }
   check('leaving while looking down keeps the orbit point above ground', leastTarget > 0, `least ${leastTarget.toFixed(2)} m`);
-  check('looking steeply down at eye level, it is no deeper than the minimum orbit distance allows', leastSteep >= FLY.eye - FLY.orbitNear - 0.05, `least ${leastSteep.toFixed(2)} m`);
+  check('looking steeply down at eye level keeps it above ground too', leastSteep > 0.9, `least ${leastSteep.toFixed(2)} m`);
   check('orbiting afterwards stays above ground', leastCamera >= FLY.orbitFloor - 1e-6, `least ${leastCamera.toFixed(2)} m`);
   check('leaving while looking down does not throw the camera', jump < 0.05, `largest ${jump.toFixed(3)} m`);
 }
@@ -197,6 +196,104 @@ const above = (p) => p.y - terrainHeight(p.x, p.z);
   const y = camera.position.y;
   fly.step('up');
   check('a screen reader press moves one step', Math.abs(camera.position.y - y - FLY.tapStep) < 1e-6, `${(camera.position.y - y).toFixed(2)} m`);
+}
+/* second review: far out, creek banks, held drags and keys, low starts */
+const settle = (m) => { let k = 0; while (m.fly.active && k++ < 900) cameraFrame(m.fly, DT); return k; };
+{
+  let jump = 0, stuck = 0, n = 0;
+  for (const r of [650, 700, 880]) for (const h of [2, 150, 260]) for (let a = 0; a < 8; a++) for (const yaw of [0, 2, 4]) for (const pitch of [0.6, -0.2]) {
+    const x = Math.cos(a * Math.PI / 4) * r, z = Math.sin(a * Math.PI / 4) * r;
+    if (Math.hypot(r, h) > FLY.orbitReach) continue;
+    const m = orbit([x, terrainHeight(x, z) + h, z], [x * 0.98, terrainHeight(x, z) + h - 1, z * 0.98]);
+    m.fly.enter();
+    m.fly.yaw = yaw;
+    m.fly.pitch = pitch;
+    m.fly.update(DT);
+    m.fly.leave();
+    let k = 0, before = m.camera.position.clone();
+    while (m.fly.active && k++ < 900) { before = m.camera.position.clone(); cameraFrame(m.fly, DT); }
+    if (m.fly.active) stuck++;
+    for (let i = 0; i < 5; i++) { jump = Math.max(jump, m.camera.position.distanceTo(before)); before = m.camera.position.clone(); cameraFrame(m.fly, DT); }
+    n++;
+  }
+  check('leaving far from the well does not throw the camera', jump < 0.1 && stuck === 0, `${n} hand-overs, largest ${jump.toFixed(3)} m, ${stuck} never finished`);
+}
+{
+  let least = Infinity, stuck = 0, climb = 0, turned = 0, n = 0;
+  for (let x = -600; x <= 600; x += 40) for (const off of [-6, -3, 0, 3, 6]) for (const pitch of [0, -0.7, -1.5]) for (const yaw of [0.3, 3.4]) {
+    const z = creekZ(x) + off;
+    if (Math.hypot(x, z) > 690) continue;
+    const y = terrainHeight(x, z) + FLY.eye;
+    const m = orbit([x + 20, y + 10, z + 20], [x, y, z]);
+    m.fly.enter();
+    m.camera.position.set(x, y, z);
+    m.fly.yaw = yaw;
+    m.fly.pitch = pitch;
+    m.fly.update(DT);
+    m.fly.leave();
+    let k = 0;
+    while (m.fly.active && k++ < 900) {
+      const p = m.camera.position.clone(), d = facing(m.camera);
+      cameraFrame(m.fly, DT);
+      climb = Math.max(climb, m.camera.position.distanceTo(p));
+      turned = Math.max(turned, deg(facing(m.camera).angleTo(d)));
+    }
+    if (m.fly.active) stuck++;
+    least = Math.min(least, above(m.controls.target));
+    n++;
+  }
+  check('on creek banks the orbit point stays above ground', least > 0.9 && stuck === 0, `${n} hand-overs, least ${least.toFixed(2)} m, ${stuck} never finished`);
+  check('making room for it is smooth', climb < 0.1 && turned < 3, `largest ${climb.toFixed(3)} m and ${turned.toFixed(2)} deg a frame`);
+}
+{
+  const x = -63.7, z = -146.9, g = terrainHeight(x, z);
+  const m = orbit([x + 4, g + 3, z + 4], [x, g + 0.2, z]);
+  let flips = 0, last = 0, stretch = 0, was = facing(m.camera).y;
+  for (let f = 0; f < 240; f++) {
+    m.controls._rotateUp(-0.02);
+    cameraFrame(m.fly, DT);
+    const now = facing(m.camera).y, d = now - was;
+    if (f > 120) {
+      if (Math.abs(d) > 1e-4 && last && Math.sign(d) !== Math.sign(last)) flips++;
+      stretch = Math.max(stretch, Math.abs(m.camera.position.distanceTo(m.controls.target) - Math.hypot(4, 2.8, 4)));
+    }
+    if (Math.abs(d) > 1e-4) last = d;
+    was = now;
+  }
+  check('orbiting against a slope does not shake', flips === 0 && above(m.camera.position) >= FLY.orbitFloor - 1e-6, `${flips} reversals`);
+  check('the ground does not push the orbit further out', stretch < 0.01, `${stretch.toFixed(4)} m`);
+}
+{
+  const m = orbit([60, terrainHeight(60, 80) + 0.6, 80], [50, terrainHeight(50, 70) + 0.7, 70]);
+  const at = m.camera.position.clone();
+  m.fly.enter();
+  m.fly.update(DT);
+  check('starting to fly from near the ground does not lift the camera', m.camera.position.distanceTo(at) < 1e-6, `${m.camera.position.distanceTo(at).toFixed(4)} m`);
+  const far = orbit([880, 60, 0], [860, 58, 0]);
+  const from = far.camera.position.clone();
+  far.fly.enter();
+  far.fly.update(DT);
+  check('starting to fly from far out does not pull the camera in', far.camera.position.distanceTo(from) < 1e-6, `${far.camera.position.distanceTo(from).toFixed(4)} m`);
+}
+{
+  const m = orbit([77, 30, 90], [0, 22, 0]);
+  m.controls._rotateLeft(0.3);
+  m.controls.state = 0;                       // a drag in progress
+  const at = m.camera.position.clone();
+  m.fly.enter();
+  check('starting to fly ends an orbit drag', m.controls.state === -1 && m.camera.position.distanceTo(at) < 1e-6 && m.controls.enableDamping, `state ${m.controls.state}`);
+  m.fly.leave();
+  m.fly.hold('forward', true);
+  check('a key pressed while leaving is ignored', m.fly.held.size === 0, `${m.fly.held.size} held`);
+  settle(m);
+  const rest = m.camera.position.clone();
+  for (let i = 0; i < 120; i++) cameraFrame(m.fly, DT);
+  check('no orbit drift is left over after flying', m.camera.position.distanceTo(rest) < 1e-3, `${m.camera.position.distanceTo(rest).toFixed(4)} m in 2 s`);
+}
+{
+  // the page itself needs a browser, so its wiring is read from the source
+  const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  check('the page uses the same limits and frame order', /^\s*controls\.maxTargetRadius = FLY\.orbitTarget;/m.test(src('scene.js')) && /^\s*cameraFrame\(fly, dt\);/m.test(src('main.js')) && FLY.orbitTarget >= FLY.orbitReach + FLY.orbitAhead, 'scene.js and main.js');
 }
 console.log(`fly camera: ${count - failed}/${count} passed`);
 process.exit(failed ? 1 : 0);

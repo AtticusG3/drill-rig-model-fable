@@ -18,7 +18,9 @@ export const FLY = {
   orbitClear: 1,         // least height of that point above the ground
   orbitNear: 2,          // least distance to it, the orbit controls' own minimum
   orbitFloor: 0.5,       // least height of the orbiting camera above the ground
-  orbitReach: 900,       // furthest the orbiting camera may be from the well, inside the 1000 m sky
+  liftRate: 4,           // climb when leaving with the ground too close ahead, m/s
+  orbitReach: 900,       // furthest the camera may be from the well, inside the 1000 m sky
+  orbitTarget: 930,      // furthest the orbit point may be: orbitReach and orbitAhead, so leaving never moves it
   tapStep: 3,            // metres moved by one press of a button from a screen reader
 };
 
@@ -44,10 +46,36 @@ export function keepOrbitInside(camera, controls, groundAt) {
   const far = p.length();
   const out = far > FLY.orbitReach;
   if (out) p.multiplyScalar(FLY.orbitReach / far);
-  const floor = groundAt(p.x, p.z) + FLY.orbitFloor;
-  const low = p.y < floor;
-  if (low) p.y = floor;
+  const low = p.y < groundAt(p.x, p.z) + FLY.orbitFloor;
+  if (low) raiseOrbit(p, controls.target, groundAt);
   if (out || low) camera.lookAt(controls.target);
+}
+
+/** Swing a low camera up round its orbit point, at the same distance, until it just clears the ground. */
+function raiseOrbit(p, target, groundAt) {
+  const dx = p.x - target.x, dy = p.y - target.y, dz = p.z - target.z;
+  const flat = Math.hypot(dx, dz), r = Math.hypot(flat, dy);
+  const spare = (a) => target.y + Math.sin(a) * r
+    - groundAt(target.x + (dx / flat) * Math.cos(a) * r, target.z + (dz / flat) * Math.cos(a) * r) - FLY.orbitFloor;
+  if (flat > 1e-6) {
+    let under = Math.atan2(dy, flat), clear = under;
+    while (clear < 1.5 && spare(clear) < 0) { under = clear; clear += 0.02; }
+    if (spare(clear) >= 0) {
+      for (let i = 0; i < 24; i++) { const mid = (under + clear) / 2; if (spare(mid) < 0) under = mid; else clear = mid; }
+      const c = (Math.cos(clear) * r) / flat;
+      p.set(target.x + dx * c, target.y + Math.sin(clear) * r, target.z + dz * c);
+      return;
+    }
+  }
+  p.y = groundAt(p.x, p.z) + FLY.orbitFloor;      // the orbit point is too deep to swing clear of the ground
+}
+
+/** One frame of whichever camera is in charge. */
+export function cameraFrame(fly, dt) {
+  fly.update(dt);
+  if (fly.active) return;
+  fly.controls.update();
+  keepOrbitInside(fly.camera, fly.controls, fly.groundAt);
 }
 
 /**
@@ -68,6 +96,7 @@ export class FlyCamera {
     this.fast = false;
     this.range = FLY.range;
     this.ceiling = FLY.ceiling;
+    this.floor = FLY.eye;
     this.velocity = new THREE.Vector3();
     this.onChange = () => {};
     this._e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -86,8 +115,10 @@ export class FlyCamera {
     const p = this.camera.position;
     this.range = Math.max(FLY.range, Math.hypot(p.x, p.z));
     this.ceiling = Math.max(FLY.ceiling, p.y);
+    this.floor = Math.min(FLY.eye, p.y - this.groundAt(p.x, p.z));
     this.active = true;
     this.controls.enabled = false;
+    this.controls.state = -1;      // end any orbit drag, or it would carry on from its old start point after flying
     this.onChange(true);
   }
 
@@ -105,7 +136,20 @@ export class FlyCamera {
     c.target.copy(target);
   }
 
-  /** Back to orbiting. The view levels off first if it is above the horizon, so nothing jumps. */
+  /** The nearest view orbiting can take over from: not above the horizon, and with room for the orbit point
+   *  above the ground at the least orbit distance. On a steep bank the camera must also climb by `lift`. */
+  rest() {
+    const p = this.camera.position, v = this._v;
+    const lacking = (pitch) => {
+      this.direction(v, pitch).multiplyScalar(FLY.orbitNear);
+      return this.groundAt(p.x + v.x, p.z + v.z) + FLY.orbitClear - p.y - v.y;
+    };
+    let pitch = Math.min(this.pitch, FLY.orbitPitch);
+    while (pitch < FLY.orbitPitch && lacking(pitch) > 1e-4) pitch = Math.min(FLY.orbitPitch, pitch + 0.01);
+    return { pitch, lift: Math.max(0, lacking(pitch)) };
+  }
+
+  /** Back to orbiting. The view first turns, and climbs if it must, to one orbiting can hold, so nothing jumps. */
   leave() {
     if (!this.active) return;
     this.release();
@@ -131,6 +175,7 @@ export class FlyCamera {
       ahead = d;
     }
     this.controls.target.copy(p).addScaledVector(this._v, ahead);
+    this.release();
     this.active = false;
     this.leaving = false;
     this.controls.enabled = true;
@@ -143,8 +188,8 @@ export class FlyCamera {
   }
 
   hold(move, on) {
-    if (on) this.held.add(move);
-    else this.held.delete(move);
+    if (!on) this.held.delete(move);
+    else if (!this.leaving) this.held.add(move);
   }
 
   direction(out, pitch = this.pitch) {
@@ -179,8 +224,14 @@ export class FlyCamera {
     const p = this.camera.position;
     const r = Math.hypot(p.x, p.z);
     if (r > this.range) { p.x *= this.range / r; p.z *= this.range / r; }
-    p.y = clamp(p.y, this.groundAt(p.x, p.z) + FLY.eye, this.ceiling);
+    p.y = clamp(p.y, this.groundAt(p.x, p.z) + this.floor, this.ceiling);
+    if (p.length() > FLY.orbitReach) {      // far out and climbing: stay where orbiting may take over
+      const k = Math.sqrt(Math.max(0, FLY.orbitReach ** 2 - p.y ** 2)) / Math.hypot(p.x, p.z);
+      p.x *= k;
+      p.z *= k;
+    }
     // coming in from outside the limits, they close up behind the camera
+    this.floor = Math.min(FLY.eye, Math.max(this.floor, p.y - this.groundAt(p.x, p.z)));
     this.range = Math.max(FLY.range, Math.min(this.range, r));
     this.ceiling = Math.max(FLY.ceiling, Math.min(this.ceiling, p.y));
   }
@@ -201,9 +252,15 @@ export class FlyCamera {
     if (want.lengthSq() === 0 && this.velocity.lengthSq() < 1e-4) this.velocity.set(0, 0, 0);
     this.camera.position.addScaledVector(this.velocity, step);
     this.keepInside();
-    if (this.leaving) this.pitch = Math.max(Math.min(this.pitch, FLY.orbitPitch), this.pitch - FLY.levelRate * step);
+    let ready = false;
+    if (this.leaving) {
+      const rest = this.rest(), turn = FLY.levelRate * step;
+      ready = Math.abs(rest.pitch - this.pitch) <= turn && rest.lift <= FLY.liftRate * step;
+      this.pitch += clamp(rest.pitch - this.pitch, -turn, turn);
+      this.camera.position.y += Math.min(rest.lift, FLY.liftRate * step);
+    }
     this.camera.quaternion.setFromEuler(this._e.set(this.pitch, this.yaw, 0, 'YXZ'));
-    if (this.leaving && this.pitch <= FLY.orbitPitch) this.finish();
+    if (ready) this.finish();
   }
 
   /** Mouse, touch, wheel and keyboard. A movement key starts flying from the orbit view. */
