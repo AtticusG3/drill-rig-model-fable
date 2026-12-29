@@ -9,8 +9,8 @@ import { setFinish, finish, KIND } from '../finish/shader.js';
  * lumps was), following a rounded rectangle 2.3 m outside the pad edge and open at the gateway.
  *
  * Height, width, lean and line all wander on several unrelated length scales, so nothing repeats
- * and no stretch is ruler straight. Some stretches are worn down nearly flat and a few are broken
- * right through, as where a loader has cut it or water has run over it. The slopes start and end
+ * and no stretch is ruler straight, but the crest holds between about 0.4 and 0.7 m all the way
+ * round, so it reads as one graded bank. It is open only at the gateway. The slopes start and end
  * with zero slope, so the bank grows out of the pad on one side and out of the red soil on the
  * other. The surface takes the pad's own finish (KIND.pad): gravel grading into red earth over the
  * same ragged band as the ground round it, so the two meet without a seam.
@@ -76,7 +76,7 @@ function makePath() {
 export function buildPadWindrow() {
   const rnd = mulberry32(SEED);
   const nH1 = noise1(rnd), nH2 = noise1(rnd), nH3 = noise1(rnd), nW = noise1(rnd), nC = noise1(rnd);
-  const nLean = noise1(rnd), nWear = noise1(rnd), nBreak = noise1(rnd), nSurf = noise1(rnd), nSurf2 = noise1(rnd);
+  const nLean = noise1(rnd), nWear = noise1(rnd), nSurf = noise1(rnd), nSurf2 = noise1(rnd);
   const { total, at } = makePath();
   const rows = Math.ceil(total / STEP) + 1;
   const pos = new Float32Array(rows * ACROSS * 3);
@@ -84,12 +84,11 @@ export function buildPadWindrow() {
   for (let j = 0; j < rows; j++) {
     const s = Math.min(total, j * STEP);
     const p = at(s);
-    // height: three unrelated scales (about 31 m, 11 m and 4.3 m), 0.35 to 1.0 m
-    let H = 0.35 + 0.45 * nH1(s / 31 + 3.1) + 0.15 * nH2(s / 11 + 7.7) + 0.06 * nH3(s / 4.3 + 1.9);
-    // worn low over long stretches where traffic and wind have taken it down
-    H *= 0.35 + 0.65 * THREE.MathUtils.smoothstep(nWear(s / 23 + 5.0), 0.22, 0.5);
-    // broken right through in a few places, a few metres across each
-    H *= THREE.MathUtils.smoothstep(nBreak(s / 9 + 11.0), 0.1, 0.2);
+    // height: three unrelated scales (about 31 m, 11 m and 4.3 m), 0.45 to 0.7 m. The crest never drops
+    // away between the gate ends, or the bank reads as a row of separate mounds from a distance
+    let H = 0.45 + 0.16 * nH1(s / 31 + 3.1) + 0.06 * nH2(s / 11 + 7.7) + 0.03 * nH3(s / 4.3 + 1.9);
+    // worn a little lower over long stretches where traffic and wind have taken it down
+    H *= 0.85 + 0.15 * THREE.MathUtils.smoothstep(nWear(s / 23 + 5.0), 0.2, 0.8);
     // runs down to nothing at each side of the gateway
     H *= THREE.MathUtils.smoothstep(Math.min(s, total - s), 0, GATE_TAPER);
     // half width about 0.8 to 2.1 m, wider where it is higher, as a spread bank
