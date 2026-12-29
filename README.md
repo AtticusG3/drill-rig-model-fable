@@ -282,7 +282,7 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   Four Australian Stock Horses in the east paddock graze with one fore leg forward, doze with a
   hind leg cocked, wander and sometimes canter off together; a small mob of brumbies is only ever
   seen far out to the south-east. Paddocks are fenced off in logic: animals never enter the pad or
-  the road corridor. A mob of red kangaroos lies up in the trees to the south-west by day and comes
+  the road corridor. A mob of red kangaroos lies up in the trees to the north-west by day and comes
   out at dusk to graze until dawn, crawling on all fours with the tail as a fifth leg, sitting up to
   look about and hopping off; three emus walk and peck their way along the west side, now and then
   breaking into a run. The animals are smooth bodies, one instanced mesh per kind with near and far
