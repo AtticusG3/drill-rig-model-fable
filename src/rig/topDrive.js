@@ -221,7 +221,7 @@ export function buildHoistingAssembly(mast) {
         body.localToWorld(_w);
         serviceLoop.update(mast.serviceLoopAnchor, _w);
       }
-      rotating.rotation.y = quillAngle;
+      rotating.rotation.y = -quillAngle;      // positive is to the right, clockwise from above
 
       // links from the ears to the elevator ears
       elevatorPoint(q, tilt, _E);

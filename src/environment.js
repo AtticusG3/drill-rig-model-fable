@@ -344,7 +344,7 @@ function buildWindmill(g) {
     hold.rotation.z = (i / 18) * Math.PI * 2;
     const blade = new THREE.Mesh(bladeGeom, bladeMat);
     blade.position.y = 1.0;
-    blade.rotation.y = 0.5;
+    blade.rotation.y = -0.5;      // pitched so the wind drives the wheel clockwise, seen from upwind
     blade.castShadow = true;
     hold.add(blade);
     wheel.add(hold);
