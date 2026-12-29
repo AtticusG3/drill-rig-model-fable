@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sharedPaint } from '../merge.js';
+import { primFlip, primMatrix } from './primFrames.js';
 
 /*
  * Meshes for shapes made of plain primitives (src/sim/elevatorShape.js, src/sim/slipsShape.js).
  * A shape is { parts: [{ name, kind, group, prims }] }. Parts that share a group move as one, so
- * buildGroupMeshes() makes one mesh per group and material, built once in the frame of the group's
+ * buildGroupMeshes() makes one mesh per group and paint setting, built once in the frame of the group's
  * first primitive, and placeGroupMeshes() then only moves those meshes. Primitive types:
  *  - box  { centre, axes: [3 unit vectors], half: [3] }
  *  - arc  { centre, u, v, radius, tube, a0, a1 }: a torus segment
@@ -13,18 +14,9 @@ import { sharedPaint } from '../merge.js';
  *  - rod  { a, b, r }: a round bar from a to b
  */
 
-const _u = new THREE.Vector3();
-const _v = new THREE.Vector3();
-const _n = new THREE.Vector3();
-const _c = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const ROD_SIDES = 12;
-
-/** Whether a ring's basis is mirrored (u, v, n left handed). */
-export function primFlip(pr) {
-  return pr.type === 'ring' && _c.crossVectors(pr.v, pr.n).dot(pr.u) < 0;
-}
 
 /** Geometry of one primitive in its own frame, and whether its basis is mirrored. */
 export function primMesh(pr) {
@@ -52,36 +44,6 @@ export function primMesh(pr) {
     geom.computeVertexNormals();
   }
   return { geom, flip };
-}
-
-/** World matrix of a primitive's frame (into `out`). */
-export function primMatrix(pr, flip, out) {
-  if (pr.type === 'box') {
-    _u.copy(pr.axes[0]); _v.copy(pr.axes[1]); _n.copy(pr.axes[2]);
-    if (_c.crossVectors(_u, _v).dot(_n) < 0) _u.negate();   // the box is symmetric: keep the basis right handed
-    out.makeBasis(_u, _v, _n);
-    out.setPosition(pr.centre);
-  } else if (pr.type === 'arc') {
-    _u.copy(pr.u).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.v, Math.sin(pr.a0));
-    _v.copy(pr.v).multiplyScalar(Math.cos(pr.a0)).addScaledVector(pr.u, -Math.sin(pr.a0));
-    _n.crossVectors(_u, _v);
-    out.makeBasis(_u, _v, _n);
-    out.setPosition(pr.centre);
-  } else if (pr.type === 'rod') {
-    // local y along the bar; the side axes are fixed from the bar's direction alone
-    _v.subVectors(pr.b, pr.a).normalize();
-    _c.set(Math.abs(_v.x) < 0.9 ? 1 : 0, Math.abs(_v.x) < 0.9 ? 0 : 1, 0);
-    _n.crossVectors(_c, _v).normalize();
-    _u.crossVectors(_v, _n);
-    out.makeBasis(_u, _v, _n);
-    out.setPosition(_c.addVectors(pr.a, pr.b).multiplyScalar(0.5));
-  } else {
-    _v.copy(pr.v);
-    if (flip) _v.negate();
-    out.makeBasis(_v, pr.n, pr.u);
-    out.setPosition(pr.centre);
-  }
-  return out;
 }
 
 function plainAttrs(q) {
@@ -127,16 +89,20 @@ export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => f
       const key = `${g}|${paint ? `p${paint.key}` : mat.uuid}|${cast ? 1 : 0}`;
       if (!bins.has(key)) bins.set(key, { group: g, mat: paint ? paint.material : mat, cast, items: [] });
       const flat = plainAttrs(geom.index ? geom.toNonIndexed() : geom);
-      bins.get(key).items.push({ part: part.name, geom: paint ? paintAttrs(flat, mat) : flat });
+      bins.get(key).items.push({ part: part.name, own: mat, geom: paint ? paintAttrs(flat, mat) : flat });
     }
   }
   const meshes = [];
   for (const { group: g, mat, cast, items } of bins.values()) {
     const geom = mergeGeometries(items.map((it) => it.geom));
     const ranges = new Map();
+    const boxes = new Map();    // the part's own material -> box of what it draws, in the mesh's frame
     let at = 0;
     for (const it of items) {
       const n = it.geom.attributes.position.count;
+      it.geom.computeBoundingBox();
+      if (!boxes.has(it.own)) boxes.set(it.own, new THREE.Box3());
+      boxes.get(it.own).union(it.geom.boundingBox);
       const r = ranges.get(it.part);
       if (r) r.push([at, n]); else ranges.set(it.part, [[at, n]]);
       at += n;
@@ -145,6 +111,12 @@ export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => f
     const mesh = new THREE.Mesh(geom, mat);
     mesh.name = `${prefix}_${g}_${meshes.filter((e) => e.group === g).length}`;
     mesh.userData.shapeGroup = g;
+    // sharing a mesh must not make the clearance boxes bigger: collectBoxes (src/validation.js) still
+    // gets one box per material, as it does for the parts merged in src/merge.js
+    if (boxes.size > 1) {
+      const one = new THREE.Matrix4().elements;
+      mesh.userData.mergedParts = { boxes: [...boxes.values()], matrices: Float64Array.from([...boxes].flatMap(() => one)) };
+    }
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
     parent.add(mesh);

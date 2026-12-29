@@ -14,7 +14,7 @@
 //    a stray, and inside a rule it breaks that rule's main count.
 import * as THREE from 'three';
 import { LAYOUT } from '../../src/layout.js';
-import { primMatrix, primFlip } from '../../src/rig/primMeshes.js';
+import { primMatrix, primFlip } from '../../src/rig/primFrames.js';
 import { fingerboardGeometry, standpipeClamps, standpipeOutlet, mastHalfXAtY, gooseneckElbow, hoseFixedEndFittings, topDriveInletMount, handlerEarParts } from '../../src/structure.js';
 import { hoseSag } from '../../src/hoseSag.js';
 import { slipsShape } from '../../src/sim/slipsShape.js';
