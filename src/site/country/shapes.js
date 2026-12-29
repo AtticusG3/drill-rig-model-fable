@@ -181,7 +181,14 @@ export function bottleTree(seed) {
   const trunk = prep(new THREE.LatheGeometry(pts, 9));
   trunk.computeVertexNormals();
   parts.push(paint(trunk, 0x8f8a80, 0.1, rnd));
-  const fork = new THREE.Vector3(0, H, 0);
+  // The limbs start inside the neck, below the trunk's top edge, and a low dome closes the top,
+  // so no sky shows between trunk and crown.
+  const top = pts[pts.length - 1];
+  const cap = prep(new THREE.SphereGeometry(top.x, 9, 2, 0, Math.PI * 2, 0, Math.PI / 2));
+  cap.translate(0, top.y, 0);
+  cap.computeVertexNormals();
+  parts.push(paint(cap, 0x8f8a80));
+  const fork = new THREE.Vector3(0, top.y - 0.03, 0);
   for (let i = 0; i < 5; i++) {
     const ang = (i / 5) * Math.PI * 2 + rnd() * 0.6;
     const tip = new THREE.Vector3(Math.cos(ang) * (0.14 + rnd() * 0.1), 0.74 + rnd() * 0.12, Math.sin(ang) * (0.14 + rnd() * 0.1));
