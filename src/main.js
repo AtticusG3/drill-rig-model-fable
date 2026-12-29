@@ -28,6 +28,8 @@ import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
 import { createSunShadowFit } from './sunShadow.js';
+import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
+import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -91,10 +93,15 @@ rig.animator = animator;
 animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
 rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
-const ui = createUI({ animator, rig, cameraRig, labels, renderer });
+const fly = new FlyCamera(camera, controls, terrainHeight);
+const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly });
+fly.onChange = (on) => { if (on) cameraRig.stop(); ui.setFlying(on); };
+cameraRig.onStart = () => fly.cancel();
+fly.listen(renderer.domElement);
 
 // keyboard camera presets
 window.addEventListener('keydown', (e) => {
+  if (isTyping(e.target, e.code)) return;
   const idx = parseInt(e.key, 10) - 1;
   if (idx >= 0 && idx < CAMERA_PRESETS.length && !e.ctrlKey && !e.metaKey) {
     cameraRig.flyTo(CAMERA_PRESETS[idx]);
@@ -151,7 +158,7 @@ function frame() {
   particles.setViewport(renderer.domElement.height / renderer.getPixelRatio(), camera.fov);
 
   cameraRig.update(dt);
-  controls.update();
+  cameraFrame(fly, dt);
   renderer.render(scene, camera);
   // hidden labels cost nothing: the main render has already updated the matrices
   if (labels.visible) labelRenderer.render(scene, camera);
@@ -170,4 +177,4 @@ frame();
 
 // expose for console inspection / scripted testing
 window.rig = rig;
-window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
