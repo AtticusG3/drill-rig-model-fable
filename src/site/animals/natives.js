@@ -202,6 +202,46 @@ export const rooCoat = (c) => setCoat(null, c[0], c[1], c[2], c[3], c[4]);
  * hop or per crawl step; `it.alert` stands it up tall to look about.
  */
 function poseRoo(it, pose, root) {
+  const P = pose;
+  const hop = it.mode === 'hop';
+  const graze = it.mode === 'graze' || it.mode === 'crawl';
+  const lie = !hop && !graze ? smooth01(it.lie || 0) : 0;
+  // the grounded body pose depends only on a few inputs; keep the ones already worked out (the
+  // searches that put it on the ground are the costly part), so a resting mob costs little a frame
+  let key = null;
+  if (!hop) {
+    const q = (v, n) => Math.round((v || 0) * n);
+    key = `${it.mode},${q(lie, 100)},${it.side || 1},${q(it.doze, 50)},${q(it.alert, 50)},${q(it.look, 20)},${it.mode === 'crawl' ? q(it.cyc - Math.floor(it.cyc), 48) % 48 : 0}`;
+  }
+  const hit = key && _poseCache.get(key);
+  if (hit) {
+    for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) P[i][k] = hit[i][k];
+    it.flight = 0;
+  } else {
+    poseRooBody(it, P);
+    if (key) {
+      if (_poseCache.size > 4000) _poseCache.clear();
+      const c = ROO_SKELETON.pose();
+      for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) c[i][k] = P[i][k];
+      _poseCache.set(key, c);
+    }
+  }
+  // the head turns to look about (less when lying), and the ears turn independently, like radar
+  P.head.ry += (it.headYaw || 0) * (1 - lie);
+  P.neck.ry += (it.headYaw || 0) * 0.5 * (1 - lie);
+  P.earL.ry = 0.5 * Math.sin((it.t || 0) * 0.7 + it.phase0);
+  P.earR.ry = -0.5 * Math.sin((it.t || 0) * 0.6 + it.phase0 * 2);
+  P.pelvis.oy += it.flight;
+  blendFrom(it, P, it.mode, lie);
+  root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading));
+  // it sits, lies and hops along the slope under it (at most a couple of degrees where they go)
+  root.multiply(_r.makeRotationX(it.pitch || 0)).multiply(_r.makeRotationZ(it.roll || 0));
+  root.multiply(_s.makeScale(it.scale, it.scale, it.scale));
+}
+const _poseCache = new Map();
+
+/** The body pose of a kangaroo, standing, sitting, lying or hopping, put on flat ground. */
+function poseRooBody(it, pose) {
   resetPose(pose);
   const P = pose;
   const hop = it.mode === 'hop' ? 1 : 0;
@@ -271,29 +311,253 @@ function poseRoo(it, pose, root) {
     }
     flatFeet(0.35 * up);
   }
-  P.head.ry = it.headYaw || 0;
-  P.neck.ry = (it.headYaw || 0) * 0.5;
-  // ears turn independently, like radar
-  P.earL.ry = 0.5 * Math.sin((it.t || 0) * 0.7 + it.phase0);
-  P.earR.ry = -0.5 * Math.sin((it.t || 0) * 0.6 + it.phase0 * 2);
-  // stand the pose on its feet, then let the fore paws and tail down onto the same ground
-  P.pelvis.oy -= lowestPoint(ROO_SKELETON, P, ROO_CONTACTS, ['footL', 'footR']);
-  if (graze) for (const side of ['L', 'R']) reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
-  if (tail) reachGround(P, 'tail1', ['tail3', 'tail2'], -1.2, 1.2);
-  P.pelvis.oy += it.flight;
-  root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading)).multiply(_s.makeScale(it.scale, it.scale, it.scale));
+  const lie = !hop && !graze ? smooth01(it.lie || 0) : 0;
+  if (lie > 0) {
+    // lying up in the heat: it sinks forward onto the haunches, then rolls over onto its side; the
+    // hind legs keep their feet under it until late, then swing out in front
+    // the sitting tail, laid on the ground as it would be sitting, to blend the lying tail from
+    const sitTail = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
+    {
+      const oy = P.pelvis.oy;
+      P.pelvis.oy -= lowestVertex(P, FEET);
+      reachGround(P, 'tail1', ['tail3', 'tail2'], -1.2, 1.2);
+      sitTail[0] = P.tail1.rx; sitTail[1] = P.tail1.ry; sitTail[2] = P.tail1.rz;
+      P.pelvis.oy = oy;
+    }
+    liePose(LIE, it.side || 1, it, Math.round(smooth01((lie - 0.3) / 0.7) * 100) / 100);
+    const legs = smooth01((lie - 0.45) / 0.55);
+    for (let i = 0; i < ROO_SKELETON.n; i++) { const w = ROO_LEGS.includes(i) ? legs : lie; for (const k of FIELDS) P[i][k] = lerp(P[i][k], LIE[i][k], w); }
+    // down onto the haunch and flank, the underneath hind foot and the fore paws onto the ground,
+    // nothing below it, and last the tail laid back along the ground
+    const s = it.side || 1, D = s > 0 ? 'L' : 'R', B = ROO_SKELETON.index;
+    P.pelvis.oy -= lerp(lowestVertex(P, NOT_TAIL), lowestVertex(P, [B.pelvis, B[`thigh${D}`]]), lie);
+    // each reach grows with the lie, so the pose leaves sitting smoothly
+    // the underneath foot and both fore paws onto the ground: turns found once on the finished
+    // lying shape and eased in, so getting down and up stays smooth
+    const reach = lieReach(s, it.doze || 0), k = smooth01((lie - 0.5) / 0.5);
+    for (const [bone, d, axis] of reach) P[bone][axis] += d * k;
+    P.pelvis.oy -= Math.min(0, lowestVertex(P, NOT_TAIL));
+    tailAlongGround(P, s, lie, sitTail);      // a little more to the side as it rolls
+  } else {
+    // stand the pose on its feet, then let the fore paws and tail down onto the same ground
+    P.pelvis.oy -= lowestVertex(P, FEET);
+    if (graze) {
+      // crouched forward, the belly would touch down before the feet: ease the body up off the
+      // ground by pitching it a little less, keeping the feet flat
+      const base = P.pelvis.rx;
+      const oy0 = P.pelvis.oy + lowestVertex(P, FEET);
+      const clear = (d) => { P.pelvis.rx = base - d; flatFeet(); P.pelvis.oy = oy0; P.pelvis.oy -= lowestVertex(P, FEET); return lowestVertex(P, BELLY); };
+      if (clear(0) < 0.01) {
+        let lo = 0, hi = 0.5;
+        if (clear(hi) < 0.01) lo = hi;
+        else for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (clear(m) < 0.01) lo = m; else hi = m; }
+        clear(lo === 0.5 ? lo : hi);
+      }
+      // the fore paws then reach the ground again from the eased body, straightening the elbow if
+      // the shoulder alone cannot get them there
+      for (const side of ['L', 'R']) {
+        reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
+        if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) > 0.005) reachGround(P, `fore${side}`, [`fore${side}`], -1.3, 1.3);
+        if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) > 0.005) reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
+      }
+    }
+    if (graze) for (const side of ['L', 'R']) reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
+    if (tail) reachGround(P, 'tail1', ['tail3', 'tail2'], -1.2, 1.2);
+    // hopping, the fore paws swing up out of the ground rather than through it
+    if (hop) for (const side of ['L', 'R']) if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) + it.flight < 0.01) {
+      const a0 = P[`arm${side}`].rx;
+      reachGround(P, `arm${side}`, [`fore${side}`], a0, a0 - 1.2);
+      P[`arm${side}`].rx -= 0.02;
+    }
+    // nothing else below the feet: a body that would go into the ground lifts the whole pose
+    if (!hop) P.pelvis.oy -= Math.min(0, lowestVertex(P));
+  }
+}
+
+const FIELDS = ['rx', 'ry', 'rz', 'ox', 'oy', 'oz', 'sx', 'sy', 'sz'];
+const LIE = ROO_SKELETON.pose();
+const FEET = ['footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
+const BELLY = ['pelvis', 'chest', 'thighL', 'thighR', 'shinL', 'shinR'].map((n) => ROO_SKELETON.index[n]);
+const TAIL = ['tail1', 'tail2', 'tail3'].map((n) => ROO_SKELETON.index[n]);
+const NOT_TAIL = ROO_SKELETON.bones.map((b, i) => i).filter((i) => !/^tail/.test(ROO_SKELETON.bones[i].name));
+const ROO_LEGS = ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
+
+/*
+ * Lying on one side (side 1: the left side down), as red kangaroos lie up in the shade on a hot
+ * day. Built in two steps so nothing sprawls: first the kangaroo lying on its front with every bone
+ * in the plane of its body (the body along the ground, the hind legs folded forward under it with
+ * the feet along the belly, the fore paws down, the head up, the tail straight back), then the
+ * whole body rolled over about its spine onto the haunch, with the forequarters twisted part of the
+ * way back so it props itself on the underneath elbow and keeps its head up. Dozing, the head goes
+ * down. The upper hind leg is let down onto the lower one.
+ */
+export const LIE_SHAPE = {
+  pitch: 0.85,              // body along the ground (the bind pose spine already leans forward)
+  roll: 1.45,               // onto its side, about the spine
+  chestBack: 0.35,          // share of the roll the chest turns back
+  neckBack: 0.3,            // and the neck
+  thigh: -1.75, shin: 1.5,  // hind legs folded forward under the body
+  neck: -0.45, head: 0.35,  // head up and level, the neck not stretched
+};
+const _lieCache = new Map();
+const _sp = new THREE.Vector3(), _sa = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _se = new THREE.Euler(), _wq = [], _rq = [];
+function liePose(P, side, it, rollK = 1) {
+  // the lying shape with the head up and with it down, cached, mixed by how sleepy it is
+  const doze = clamp(it.doze || 0, 0, 1);
+  const get = (d) => {
+    const key = `${side},${d},${rollK}`;
+    let c = _lieCache.get(key);
+    if (!c) {
+      if (_lieCache.size > 800) _lieCache.clear();
+      c = ROO_SKELETON.pose();
+      buildLie(c, side, d, rollK);
+      _lieCache.set(key, c);
+    }
+    return c;
+  };
+  const a = get(0), b = get(1);
+  for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) P[i][k] = lerp(a[i][k], b[i][k], doze);
+}
+/** Turns of the underneath shin and both arms that bring the foot and paws onto the ground when lying. */
+const _reachCache = new Map();
+function lieReach(side, doze) {
+  const get = (d) => {
+    const key = `${side},${d}`;
+    let r = _reachCache.get(key);
+    if (r) return r;
+    const P = ROO_SKELETON.pose();
+    buildLie(P, side, d, 1);
+    const D = side > 0 ? 'L' : 'R', U = side > 0 ? 'R' : 'L', B = ROO_SKELETON.index;
+    P.pelvis.oy -= lowestVertex(P, [B.pelvis, B[`thigh${D}`]]);
+    r = [];
+    for (const [bone, part, span, axis] of [[`shin${D}`, `foot${D}`, 0.6, 'rx'], [`foot${D}`, `foot${D}`, 0.6, 'rz'], [`thigh${D}`, `foot${D}`, 0.4, 'rz'], [`shin${D}`, `foot${D}`, 0.4, 'rz'], [`arm${D}`, `fore${D}`, 0.8, 'rx'], [`arm${U}`, `fore${U}`, 0.8, 'rx']]) {
+      const a0 = P[bone][axis];
+      reachGround(P, bone, [part], a0 - span, a0 + span, axis);
+      r.push([bone, P[bone][axis] - a0, axis]);
+    }
+    _reachCache.set(key, r);
+    return r;
+  };
+  const a = get(0), b = get(1), t = clamp(doze, 0, 1);
+  return a.map(([bone, d, axis], i) => [bone, lerp(d, b[i][1], t), axis]);
+}
+
+function buildLie(P, side, doze, rollK) {
+  resetPose(P);
+  const L = LIE_SHAPE, s = side, D = s > 0 ? 'L' : 'R', U = s > 0 ? 'R' : 'L';
+  // 1. lying on its front, every bone turned only about its own x (in the plane of the body)
+  P.pelvis.rx = L.pitch;
+  P.chest.rx = -0.2;
+  P.neck.rx = lerp(L.neck, 0.35, doze);
+  P.head.rx = lerp(L.head, 0.6, doze);
+  for (const leg of ['L', 'R']) {
+    P[`thigh${leg}`].rx = L.thigh;
+    P[`shin${leg}`].rx = L.shin;
+    P[`foot${leg}`].rx = -(L.pitch + L.thigh + L.shin);      // along the belly, sole down
+  }
+  // the underneath elbow down under the chest with the forearm forward; the upper arm hangs loose
+  P[`arm${D}`].rx = 0.25; P[`fore${D}`].rx = -1.45;
+  P[`arm${U}`].rx = -0.3; P[`fore${U}`].rx = -0.6;
+  P.tail1.rx = -0.9;
+  // 2. roll it over about the line of the spine in the world, the whole of the hindquarters and
+  //    less of the forequarters, so it props itself up on the elbow with the head upright
+  const sk = ROO_SKELETON, n = sk.n;
+  for (let i = 0; i < n; i++) {
+    const q = P[i], par = sk.parent[i];
+    _wq[i] = (_wq[i] || new THREE.Quaternion()).setFromEuler(_se.set(q.rx, q.ry, q.rz));
+    if (par >= 0) _wq[i].premultiply(_wq[par]);
+  }
+  lowestPoint(sk, P, [], null);
+  _sa.setFromMatrixPosition(_pm[sk.index.pelvis]);
+  _sp.setFromMatrixPosition(_pm[sk.index.chest]).sub(_sa).setY(0).normalize();
+  const fore = 1 - L.chestBack, head = 1 - L.chestBack - L.neckBack * (1 - 0.6 * doze);
+  const share = (name) => (/^(chest|arm|fore)/.test(name) ? fore : /^(neck|head|ear)/.test(name) ? head : 1);
+  const roll = -s * L.roll * rollK;
+  for (let i = 0; i < n; i++) {
+    _rq[i] = (_rq[i] || new THREE.Quaternion()).setFromAxisAngle(_sp, roll * share(sk.bones[i].name)).multiply(_wq[i]);
+    const par = sk.parent[i];
+    _sq.copy(_rq[i]);
+    if (par >= 0) _sq.premultiply(_sq2.copy(_rq[par]).invert());
+    _se.setFromQuaternion(_sq, 'XYZ');
+    P[i].rx = _se.x; P[i].ry = _se.y; P[i].rz = _se.z;
+  }
+  // 3. the upper hind leg let down towards the lower one, until it rests on it
+  const Bi = sk.index;
+  const restOn = () => lowestVertex(P, [Bi[`shin${U}`], Bi[`foot${U}`]]) - lowestVertex(P, [Bi[`shin${D}`], Bi[`foot${D}`]]);
+  const q = P[`thigh${U}`], rz0 = q.rz;
+  let lo = 0, hi = 0.8 * s;
+  q.rz = rz0 + hi;
+  if (restOn() < 0.07) {
+    for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; q.rz = rz0 + m; if (restOn() < 0.07) hi = m; else lo = m; }
+  } else lo = hi;
+  q.rz = rz0 + lo * smooth01(rollK / 0.6);      // let down gradually as it rolls
+}
+
+/**
+ * Lay the tail out behind a lying kangaroo: turn the root of the tail so the whole tail runs back
+ * and a little out to the side, sloping down just enough for the tip to meet the ground.
+ */
+const _td = new THREE.Vector3(), _ts = new THREE.Vector3(), _tq2 = new THREE.Quaternion(), _tb = new THREE.Vector3(0, -0.38, -0.76).normalize(), _tq = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _te = new THREE.Euler();
+function tailAlongGround(P, side, lie, from) {
+  const q = P.tail1;
+  // the sitting tail's line in the world, so the aim starts where the sitting tail lies
+  q.rx = from[0]; q.ry = from[1]; q.rz = from[2];
+  lowestPoint(ROO_SKELETON, P, [], null);
+  _tq.setFromRotationMatrix(_tm.extractRotation(_pm[ROO_SKELETON.index.pelvis]));
+  _ts.copy(_tb).applyEuler(_te.set(from[0], from[1], from[2], 'XYZ')).applyQuaternion(_tq);
+  const yaw0 = Math.atan2(_ts.x, -_ts.z);
+  _tq.invert();
+  const set = (a) => {
+    // run back down to the ground, turning from the sitting tail's line to a little out to the side
+    const yaw = lerp(yaw0, side * 0.245, smooth01(lie));
+    _td.set(Math.sin(yaw) * Math.cos(a), -Math.sin(a), -Math.cos(yaw) * Math.cos(a)).applyQuaternion(_tq);
+    _te.setFromQuaternion(_tq2.setFromUnitVectors(_tb, _td), 'XYZ');
+    q.rx = _te.x; q.ry = _te.y; q.rz = _te.z;
+    return lowestVertex(P, TAIL);
+  };
+  let lo = -0.6, hi = 1.2;
+  if (set(lo) <= 0) return;
+  if (set(hi) > 0) return;
+  for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (set(m) > 0) lo = m; else hi = m; }
+  set(hi);
+}
+
+/*
+ * When a kangaroo changes from one gait or pose to another it moves into the new one over half a
+ * second from wherever it was, kept on the ground, rather than jumping.
+ */
+const BLEND_S = 0.5;
+function blendFrom(it, P, key, lie) {
+  const t = it.t || 0;
+  if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; }
+  if (it.poseKey !== key) {
+    for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) it.from[i][k] = it.shown[i][k];
+    it.poseKey = key;
+    it.blendAt = t;
+  }
+  const w = smooth01((t - it.blendAt) / BLEND_S);
+  if (w < 1) {
+    for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) P[i][k] = lerp(it.from[i][k], P[i][k], w);
+    // a grounded pose stays down on the ground while it changes
+    if (!(it.flight > 0)) P.pelvis.oy -= lowestVertex(P);
+  }
+  // last, against the drawn model: nothing goes into the ground
+  P.pelvis.oy -= Math.min(0, lowestVertex(P, null, true));
+  for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) it.shown[i][k] = P[i][k];
 }
 
 /** Turn one bone between lo and hi until the lowest of the named contact bones just meets the ground. */
-function reachGround(P, bone, contacts, lo, hi) {
+function reachGround(P, bone, contacts, lo, hi, axis = 'rx') {
   const q = P[bone];
-  const at = (a) => { q.rx = a; return lowestPoint(ROO_SKELETON, P, ROO_CONTACTS, contacts); };
+  // contacts by vertex: the lowest point of the named bones' own skin, not a few marked points
+  const ids = contacts.map((n) => ROO_SKELETON.index[n]);
+  const at = (a) => { q[axis] = a; return lowestVertex(P, ids); };
   // lo and hi in either order: find the end that goes lower, then search towards the other
   let down = at(lo) < at(hi) ? lo : hi, upA = down === lo ? hi : lo;
-  if (at(down) > 0) { q.rx = down; return; }      // cannot reach: leave it as low as it goes
-  if (at(upA) < 0) { q.rx = upA; return; }
+  if (at(down) > 0) { q[axis] = down; return; }      // cannot reach: leave it as low as it goes
+  if (at(upA) < 0) { q[axis] = upA; return; }
   for (let i = 0; i < 12; i++) { const m = (down + upA) / 2; if (at(m) > 0) upA = m; else down = m; }
-  q.rx = down;
+  q[axis] = down;
 }
 
 /* ================================ emu ================================ */
@@ -423,6 +687,46 @@ let geoms = null;
 function geometries() {
   if (!geoms) geoms = { roo: [rooGeometry(false), rooGeometry(true)], emu: [emuGeometry(false), emuGeometry(true)] };
   return geoms;
+}
+
+/**
+ * The far kangaroo's vertices, grouped by the bone that carries most of each, for finding the lowest
+ * point of a pose or of some of its bones. The far model has the same outline in fewer vertices
+ * (it is what the eye sees beyond a few tens of metres), which keeps the searches cheap; the last
+ * lift onto the ground uses the near model, so the drawn kangaroo never sinks.
+ */
+let ROO_VERTS = null;
+const _bv = new THREE.Vector3(), _bw = new THREE.Vector3();
+function rooVerts(g) {
+  const p = g.attributes.position, b = g.attributes.aBone, w = g.attributes.aBlend;
+  const by = ROO_SKELETON.bones.map(() => []);
+  for (let i = 0; i < p.count; i++) {
+    const b0 = b.getX(i), b1 = w ? w.getX(i) : b0, wt = w ? w.getY(i) : 0;
+    by[Math.round(wt > 0.5 ? b1 : b0)].push(b0, b1, wt, p.getX(i), p.getY(i), p.getZ(i));
+  }
+  return by.map((a) => Float32Array.from(a));
+}
+const ALL_BONES = ROO_SKELETON.bones.map((b, i) => i);
+function lowestVertex(P, bones = null, exact = false) {
+  if (!ROO_VERTS) { const g = geometries().roo; ROO_VERTS = [rooVerts(g[1]), rooVerts(g[0])]; }
+  lowestPoint(ROO_SKELETON, P, [], null);          // fills the bone matrices
+  const sk = ROO_SKELETON, by = ROO_VERTS[exact ? 1 : 0];
+  let lo = Infinity;
+  for (const bi of bones || ALL_BONES) {
+    const V = by[bi];
+    for (let o = 0; o < V.length; o += 6) {
+      const b0 = V[o], b1 = V[o + 1], w = V[o + 2];
+      const pv = sk.bones[b0].pivot;
+      _bv.set(V[o + 3] - pv[0], V[o + 4] - pv[1], V[o + 5] - pv[2]).applyMatrix4(_pm[b0]);
+      if (w > 0) {
+        const pw = sk.bones[b1].pivot;
+        _bw.set(V[o + 3] - pw[0], V[o + 4] - pw[1], V[o + 5] - pw[2]).applyMatrix4(_pm[b1]);
+        _bv.lerp(_bw, w);
+      }
+      if (_bv.y < lo) lo = _bv.y;
+    }
+  }
+  return lo;
 }
 
 export function buildKangaroos(rows) {

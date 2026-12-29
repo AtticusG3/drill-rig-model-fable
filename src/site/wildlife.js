@@ -332,7 +332,7 @@ function segSeg(ax, az, bx, bz, cx, cz, dx, dz) {
 }
 
 /** Plan footprint of a kangaroo lying or sitting at (x, z) facing h: nose to tail tip, and its half width. */
-const footprint = (x, z, h, s) => [x + Math.sin(h) * 0.5 * s, z + Math.cos(h) * 0.5 * s, x - Math.sin(h) * 1.4 * s, z - Math.cos(h) * 1.4 * s, 0.3 * s];
+const footprint = (x, z, h, s) => [x + Math.sin(h) * 0.7 * s, z + Math.cos(h) * 0.7 * s, x - Math.sin(h) * 1.4 * s, z - Math.cos(h) * 1.4 * s, 0.45 * s];
 
 function buildNatives(roos, emus, rnd) {
   const mob = [];
@@ -347,7 +347,7 @@ function buildNatives(roos, emus, rnd) {
     rnd(); rnd();
     mob.push(roos.add({
       kind: 'kangaroo', male, x, z, heading,
-      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, look: 0, headYaw: 0, phase0, t: 0,
+      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, lie: 0, lieWant: 0, side: 1, doze: 0, dozeWant: 0, look: 0, headYaw: 0, phase0, t: 0,
       scale, timer, tx: 0, tz: 0,
       colours: rooCoat(coats[Math.floor(rnd() * coats.length)]),
     }));
@@ -385,9 +385,14 @@ function buildNatives(roos, emus, rnd) {
     r.x = r.tx = r.shadeSpot.x;
     r.z = r.tz = r.shadeSpot.y;
     r.heading = r.restHeading;
+    r.side = rr() < 0.5 ? 1 : -1;
     r.trip = null;
     r.blocked = 0;
   });
+  // in the heat of the day most of the mob lie down on one side; one or two sit up and keep watch
+  const watch = new Set();
+  while (watch.size < 2) watch.add(Math.floor(rr() * ROO_N));
+  mob.forEach((r, i) => { r.lieUp = !watch.has(i); r.lie = r.lieWant = r.lieUp ? 1 : 0; r.doze = r.dozeWant = r.lieUp && rr() < 0.4 ? 1 : 0; });
   const birds = [];
   for (let i = 0; i < EMU_N; i++) {
     birds.push(emus.add({
@@ -478,6 +483,8 @@ function buildNatives(roos, emus, rnd) {
   function startTrip(r, night) {
     r.trip = { goal: night ? r.feedSpot : r.shadeSpot, wait: r.delay };
     r.alertWant = 0;
+    r.lieWant = 0;
+    r.dozeWant = 0;
   }
 
   function update(dt, t) {
@@ -488,8 +495,12 @@ function buildNatives(roos, emus, rnd) {
       r.timer -= dt;
       if (r.trip) {
         // hop over to the feeding ground at dusk, or back to the shade in the morning
-        if (r.trip.wait > 0) { r.trip.wait -= dt; r.speed = Math.max(0, r.speed - dt * 3); }
-        else {
+        if (r.trip.wait > 0 || r.lie > 0) {
+          // getting up off its side first, then off when its turn comes
+          r.trip.wait -= dt;
+          r.mode = 'rest';
+          r.speed = Math.max(0, r.speed - dt * 3);
+        } else {
           const goal = r.trip.goal;
           r.tx = goal.x; r.tz = goal.y;
           const d = rooStep(r, goal.x, goal.y, (r.male ? 6.5 : 5.5) * r.scale + 1, dt);
@@ -507,10 +518,16 @@ function buildNatives(roos, emus, rnd) {
           }
         }
       } else if (!night) {
-        // lying up in the shade: sitting, sometimes standing tall to look about, after settling round
+        // lying up in the shade: it turns round to settle, then most lie down on one side, now and
+        // then dozing with the head down; the watchers sit up and sometimes stand tall to look about
         const dh = Math.atan2(Math.sin(r.restHeading - r.heading), Math.cos(r.restHeading - r.heading));
-        r.heading += THREE.MathUtils.clamp(dh, -dt * 0.6, dt * 0.6);
-        if (r.timer <= 0) { r.alertWant = rr() < 0.25 ? 1 : 0; r.timer = 6 + rr() * 14; r.headYaw = (rr() - 0.5) * 1.2; }
+        if (r.lie <= 0) r.heading += THREE.MathUtils.clamp(dh, -dt * 0.6, dt * 0.6);
+        if (r.timer <= 0) {
+          r.timer = 6 + rr() * 14;
+          r.headYaw = (rr() - 0.5) * (r.lieUp ? 0.6 : 1.2);
+          if (r.lieUp) { r.alertWant = 0; r.dozeWant = rr() < 0.5 ? 1 : 0; } else r.alertWant = rr() < 0.25 ? 1 : 0;
+        }
+        r.lieWant = r.lieUp && Math.abs(dh) < 0.05 ? 1 : 0;
         r.mode = 'rest';
         r.speed = 0;
       } else {
@@ -545,8 +562,11 @@ function buildNatives(roos, emus, rnd) {
         if (r.mode !== 'rest') r.alertWant = 0;
         r.look += ((r.mode === 'graze' && Math.sin(t * 0.5 + r.phase0) > 0.85 ? 1 : 0) - r.look) * Math.min(1, dt * 2);
       }
-      // sitting up tall and back down takes a moment
-      r.alert += THREE.MathUtils.clamp(r.alertWant - r.alert, -dt * 1.5, dt * 1.5);
+      // sitting up tall and back down takes a moment; lying down or getting up a few seconds
+      if (night && !r.trip) r.lieWant = 0;
+      r.alert += THREE.MathUtils.clamp((r.lie > 0 ? 0 : r.alertWant) - r.alert, -dt * 1.5, dt * 1.5);
+      if (r.alert <= 0.001) r.lie += THREE.MathUtils.clamp(r.lieWant - r.lie, -dt / 2.5, dt / 3.5);
+      r.doze += THREE.MathUtils.clamp((r.lie >= 1 ? r.dozeWant : 0) - r.doze, -dt / 1.5, dt / 2.5);
       placeItem(r);
     }
     for (const e of birds) {
@@ -581,6 +601,8 @@ function placeItem(a) {
   const s = Math.sin(a.heading), c = Math.cos(a.heading);
   const half = 0.8 * a.scale;
   a.pitch = Math.atan2(terrainHeight(a.x - s * half, a.z - c * half) - terrainHeight(a.x + s * half, a.z + c * half), 2 * half);
+  // a kangaroo lying down lies across the slope too
+  if (a.kind === 'kangaroo') a.roll = Math.atan2(terrainHeight(a.x + c * 0.4, a.z - s * 0.4) - terrainHeight(a.x - c * 0.4, a.z + s * 0.4), 0.8);
 }
 
 /* ---------------- Tumbleweeds ---------------- */
