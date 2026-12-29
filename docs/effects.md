@@ -10,7 +10,7 @@ The rig effects show what the rig is doing: smoke from the engines, dust in the 
 
 | Effect | Shows | Driven by |
 |---|---|---|
-| Generator exhaust | A soft plume from each generator stack. It bends with the wind. Thin and pale at idle, thicker, darker and faster under load, with a short dark puff when the load steps up | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
+| Generator exhaust | A plume from each generator stack that is densest at the outlet and thins as it rises and spreads, bending with the wind. At a steady load it is a thin pale haze, a little greyer the higher the load. A step up in load (pumps coming up, the block starting to lift) gives a short dark burst. The three sets differ in exit speed, rhythm, tint and share of the load. At night the smoke darkens with height, out of reach of the floodlights | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
 | Truck exhaust | Puffs from the truck's stack, harder as it pulls away, a thin haze while it stands | The truck's speed and acceleration |
 | Wind dust | Low, wide, soft sheets of red dust lifted off the bare ground round the pad and off the access road, running with the wind | Wind speed: the same gusts as the tumbleweeds, stronger in the afternoon. Nothing lifts below 2.8 m/s. None rises on the gravel pad |
 | Mud returns | Mud running along the open top of the header box from the flowline and over its weir in a dark glossy sheet onto each shaker screen. Each screen holds wet mud at the feed end, thinning to a drier band of cuttings at the discharge end. Strands of mud fall through the wet half into the tank. Cuttings are many small irregular chips carried to the discharge lip at about 0.25 m/s and dropping off it. The tank surfaces are dark wet mud with a soft sky reflection, a sun glint and slow heavy swells about 3 m across. It builds over a couple of seconds and drains off in about four | Returns: the pumps on (`state.pumpsOn` and `state.flow`), returns going to the active system, scaled by flow. In Live mode only while the feed reports pumping. Hidden with the mud system |
@@ -52,6 +52,10 @@ The code is in `src/site/effects/`: `index.js` runs the effects and sets their l
 | FX-16 | Mud surfaces and spill points are read from the layout |
 | FX-17 | At full returns the cuttings are many small chips: at least 100 at every sample, none over 7 cm |
 | FX-18 | No mud surface, sheet or strand draws more than 8 s after returns stop |
+| FX-19 | An exhaust puff is most opaque in the first tenth of its life, near the outlet, and thins as it rises |
+| FX-20 | The three generator plumes are not copies: each has its own share of the load, exit speed, tint and rhythm |
+| FX-21 | At a steady load, plume opacity at the outlet is under 0.3 |
+| FX-22 | Dark bursts only follow a step up in load: none after 20 s at a steady load, and one within 4 s of the pumps coming up |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 

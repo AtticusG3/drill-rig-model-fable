@@ -14,6 +14,8 @@
 //             while returns flow; cuttings are many small chips; drips only while wet pipe
 //             is pulled or a connection is broken out on a trip, in Live only while the feed reports
 //             pumping, and every mud position is read from the layout
+//   plume     an exhaust puff is densest at the outlet and thins as it rises; the three sets differ;
+//             a steady load gives a thin haze and dark bursts only follow a step up in load
 //   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
 //             within the pools; switching the effects off empties every pool at once
 // It does not render anything: look at the effects in a browser before you merge them.
@@ -24,7 +26,8 @@ import { buildRigScene } from './lib/rig-scene.mjs';
 import { Report } from './lib/stage7-harness.mjs';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { createRigEffects } from '../src/site/effects/index.js';
-import { generatorLoad } from '../src/site/effects/exhaust.js';
+import { generatorLoad, steadyAlpha } from '../src/site/effects/exhaust.js';
+import { EffectPool, createEffectLight } from '../src/site/effects/pool.js';
 import { windSpeed } from '../src/site/effects/index.js';
 import { ParticleSystem } from '../src/site/particles.js';
 import { insidePad, terrainHeight } from '../src/site/terrain.js';
@@ -102,6 +105,7 @@ const firstDiff = (a, b) => {
 /* ---------------- one-way link ---------------- */
 const base = session('none');
 const mudSeen = { chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
+const exhaustSeen = { steady: 0, lastWant: -1, steadyPuff: 0, stepPuffs: 0, watch: 0, lastAct: '' };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
 const loadBy = {};
@@ -168,6 +172,15 @@ const on = session('on', (rig, fx, tick) => {
       if (shown && mudSeen.liveQuiet > 8) mudSeen.liveWrong++;
     }
   }
+  {
+    const ex = fx.parts[0], s = rig.animator.state;
+    const want = generatorLoad(s, fx.state.hoistSpeed, L);
+    exhaustSeen.steady = Math.abs(want - exhaustSeen.lastWant) < 1e-6 ? exhaustSeen.steady + DT : 0;
+    if (exhaustSeen.steady > 20 && ex.sets.some((m) => m.puff > 0.05)) exhaustSeen.steadyPuff++;
+    if (s.activity === 'pumpsUp' && exhaustSeen.lastAct !== 'pumpsUp') exhaustSeen.watch = 4;
+    if (exhaustSeen.watch > 0) { exhaustSeen.watch -= DT; if (ex.sets.some((m) => m.puff > 0.2)) { exhaustSeen.stepPuffs++; exhaustSeen.watch = 0; } }
+    exhaustSeen.lastWant = want; exhaustSeen.lastAct = s.activity;
+  }
   const act = rig.animator.mode === 'idle' && !rig.animator.busy ? 'idleMode' : rig.animator.state.activity;
   (loadBy[act] ||= []).push(fx.state.load);
 });
@@ -211,6 +224,28 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   // stacks come from the layout, not typed in
   const ok = on.fx.parts[0].stacks.length === L.generatorZs.length && on.fx.parts[0].stacks.every((p, i) => Math.abs(p.z - (L.generatorZs[i] + 0.6)) < 1e-9 && Math.abs(p.x - (L.generatorX - 4.5)) < 1e-9);
   report.check('FX-9', 'one exhaust plume per generator, at the stack read from the layout', ok, on.fx.parts[0].stacks.map((p) => `(${p.x}, ${p.z})`).join(' '));
+}
+
+/* ---------------- exhaust plume shape ---------------- */
+{
+  // FX-19: one puff in the smoke pool is densest at the outlet and thins as it rises and spreads
+  const pool = new EffectPool(8, 'smoke', createEffectLight(), { value: 1000 }, 'probe');
+  const c = new THREE.Color(0.6, 0.6, 0.6);
+  pool.emit(0, 6, 0, 0, 3, 0, { life: 4, size: 0.5, grow: 7, alpha: 0.3, color: c, drag: 0.6, lift: 0.4 });
+  const at = [];
+  for (let t = 0; t <= 4; t += DT) { pool.update(DT); if (pool.life[0] > 0) at.push([pool.pos[1] - 6, pool.alpha[0] * pool.size[0] * pool.size[0], pool.alpha[0]]); }
+  // column opacity along the plume: alpha per unit area stays highest near the outlet; peak in the first tenth of the life
+  const peak = at.reduce((b, x, i) => (x[2] > at[b][2] ? i : b), 0);
+  const early = at[Math.floor(at.length * 0.1)][2], mid = at[Math.floor(at.length * 0.5)][2], late = at[Math.floor(at.length * 0.85)][2];
+  report.check('FX-19', 'an exhaust puff is most opaque within its first tenth of a life (near the outlet) and thins as it rises', peak < at.length * 0.1 && early > mid && mid > late,
+    `peak at ${(100 * peak / at.length).toFixed(0)}% of its life, opacity ${early.toFixed(3)} at 10%, ${mid.toFixed(3)} at 50%, ${late.toFixed(3)} at 85%`);
+  // FX-20: the three sets differ, and at a steady load the plume is a thin haze; the dark burst comes only with a step up
+  const ex = on.fx.parts[0];
+  const sets = ex.sets.map((m) => [m.share, m.exit, m.tint, m.rhythm].map((v) => v.toFixed(3)).join(','));
+  report.check('FX-20', 'the three generator plumes are not copies: each has its own share of the load, exit speed, tint and rhythm', new Set(sets).size === sets.length && sets.length === 3, sets.join(' | '));
+  report.check('FX-21', 'steady-load plume opacity at the outlet is a thin haze: under 0.3 at any steady load', steadyAlpha(0) < 0.3 && steadyAlpha(1) < 0.3, `${steadyAlpha(0).toFixed(2)} at idle, ${steadyAlpha(1).toFixed(2)} at full load`);
+  report.check('FX-22', 'dark bursts only follow a step up in load: none after 20 s at a steady load, and a burst within 4 s of pumps coming up',
+    exhaustSeen.steadyPuff === 0 && exhaustSeen.stepPuffs > 0, `${exhaustSeen.steadyPuff} ticks dark at a steady load, ${exhaustSeen.stepPuffs} pump starts with a burst`);
 }
 
 /* ---------------- dust ---------------- */

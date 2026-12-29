@@ -18,9 +18,9 @@ import * as THREE from 'three';
  */
 
 const SHADER_DEFS = {
-  smoke: { g: 0.55, mud: 0 },
-  dust: { g: 0.35, mud: 0 },
-  mud: { g: 0.0, mud: 1 },
+  smoke: { g: 0.55, mud: 0, smoke: 1 },
+  dust: { g: 0.35, mud: 0, smoke: 0 },
+  mud: { g: 0.0, mud: 1, smoke: 0 },
 };
 
 export const LAMP_COUNT = 4;
@@ -34,6 +34,7 @@ export function createEffectLight() {
     uLampPos: { value: Array.from({ length: LAMP_COUNT }, () => new THREE.Vector3(0, -1000, 0)) },
     uLampCol: { value: new THREE.Color(0, 0, 0) },
     uSunView: { value: new THREE.Vector3(0, 1, 0) },
+    uNight: { value: 0 },                                    // 0 by day, 1 at night
     uSkyZen: { value: new THREE.Color(0.2, 0.35, 0.7) },     // sky at the zenith and the horizon, for reflections
     uSkyHor: { value: new THREE.Color(0.55, 0.7, 0.85) },
   };
@@ -43,7 +44,7 @@ const vertexShader = `
   attribute float aSize; attribute float aAlpha; attribute vec3 aColor; attribute float aFloor; attribute float aShape;
   uniform float uScale;
   uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb;
-  uniform vec3 uLampPos[${LAMP_COUNT}]; uniform vec3 uLampCol;
+  uniform vec3 uLampPos[${LAMP_COUNT}]; uniform vec3 uLampCol; uniform float uNight;
   varying float vAlpha; varying vec3 vColor; varying float vAbove; varying float vSpan; varying float vSeed; varying float vShape;
   void main() {
     vAlpha = aAlpha;
@@ -70,11 +71,20 @@ const vertexShader = `
     light += uSunCol * 0.25;
 #endif
     // floodlights aim down at the pad: they light what is low and near, not smoke high above them
+#if SMOKE_KIND == 1
+    float lampReach = 1.0 - smoothstep(5.0, 16.0, wp.y);
+#else
     float lampReach = 1.0 - smoothstep(6.0, 26.0, wp.y);
+#endif
     for (int i = 0; i < ${LAMP_COUNT}; i++) {
       vec3 d = uLampPos[i] - wp.xyz;
       light += uLampCol * lampReach * (500.0 / (dot(d, d) + 500.0));
     }
+#if SMOKE_KIND == 1
+    // at night the only light on smoke is the floodlights below and a little moon and sky: smoke
+    // higher above the pad gets less of both, so it darkens with height (none of this by day)
+    light *= mix(1.0, 1.0 - 0.75 * smoothstep(7.0, 22.0, wp.y), uNight);
+#endif
     vColor = aColor * light;
   }`;
 
@@ -161,7 +171,7 @@ export class EffectPool {
     this.material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      defines: { MUD_KIND: def.mud },
+      defines: { MUD_KIND: def.mud, SMOKE_KIND: def.smoke },
       uniforms: { uScale, ...light },
       vertexShader: vertexShader.replace('G_VALUE', def.g.toFixed(3)),
       fragmentShader,
@@ -220,9 +230,13 @@ export class EffectPool {
       }
       live++;
       this.size[i] = this.size0[i] * (1 + this.grow[i] * k);
-      this.alpha[i] = mud
-        ? this.alpha0[i] * Math.min(1, (1 - k) * 6)
-        : this.alpha0[i] * Math.min(1, k * 7) * (1 - k) * (1 - k * 0.5);
+      if (mud) this.alpha[i] = this.alpha0[i] * Math.min(1, (1 - k) * 6);
+      else if (this.kind === 'smoke') {
+        // exhaust is densest at the outlet: full strength almost at once, then thinning as the puff
+        // spreads (opacity falls with the area it covers) and mixes away toward the end of its life
+        const spread = 1 + this.grow[i] * k;
+        this.alpha[i] = this.alpha0[i] * Math.min(1, k * 40) * (1 - k) / (spread * Math.sqrt(spread)) * 2.2;
+      } else this.alpha[i] = this.alpha0[i] * Math.min(1, k * 7) * (1 - k) * (1 - k * 0.5);
     }
     this.live = live;
     this.points.visible = live > 0;

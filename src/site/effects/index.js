@@ -83,6 +83,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     light.uSunDir.value.copy(sunDir);
     light.uSunCol.value.copy(lowSun).lerp(highSun, THREE.MathUtils.smoothstep(e, 0, 25)).multiplyScalar(0.95 * sunUp);
     light.uAmb.value.copy(skyNight).lerp(skyDay, dn.daylight);
+    light.uNight.value = 1 - THREE.MathUtils.smoothstep(dn.daylight, 0.05, 0.5);
     const spots = rig.dayNight && rig.dayNight.spots ? rig.dayNight.spots : [];
     for (let i = 0; i < LAMP_COUNT; i++) {
       if (spots[i]) light.uLampPos.value[i].copy(spots[i].position);
