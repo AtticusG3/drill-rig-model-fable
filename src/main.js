@@ -16,6 +16,7 @@ import { ParticleSystem } from './site/particles.js';
 import { buildTraffic } from './site/vehicles.js';
 import { buildWildlife } from './site/wildlife.js';
 import { createDayNight } from './site/dayNight.js';
+import { createNightSky } from './sky/nightSky.js';
 import { buildSeasonal } from './site/seasonal/index.js';
 import { TelemetryValidator } from './telemetry/validator.js';
 import { LiveDriver } from './telemetry/liveDriver.js';
@@ -31,6 +32,8 @@ import { loadFinishTextures, whenFinishTexturesReady } from './finish/textures.j
 import { finishUnmerged } from './finish/assign.js';
 import { buildPadMask } from './finish/padMask.js';
 import { collectBoxes } from './validation.js';
+import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
+import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -75,7 +78,8 @@ const site = { enabled: true, time: 0 };
 // stage 5: finish the parts left unmerged, and bake the pad's tyre tracks, mud, oil and contact shade
 finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group]);
 buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group]) });
-const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife });
+const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
+const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
 /* ---------------- Sun shadow fit ----------------
  * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
@@ -90,7 +94,7 @@ const live = { validator, driver: new LiveDriver(validator), client: new Telemet
 
 const labels = createLabels(scene, hoist);
 const rig = {
-  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, live,
+  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, sky, live,
   obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group],
 };
 const animator = new RigAnimator(rig);
@@ -98,10 +102,15 @@ rig.animator = animator;
 animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
 rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
-const ui = createUI({ animator, rig, cameraRig, labels, renderer });
+const fly = new FlyCamera(camera, controls, terrainHeight);
+const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly });
+fly.onChange = (on) => { if (on) cameraRig.stop(); ui.setFlying(on); };
+cameraRig.onStart = () => fly.cancel();
+fly.listen(renderer.domElement);
 
 // keyboard camera presets
 window.addEventListener('keydown', (e) => {
+  if (isTyping(e.target, e.code)) return;
   const idx = parseInt(e.key, 10) - 1;
   if (idx >= 0 && idx < CAMERA_PRESETS.length && !e.ctrlKey && !e.metaKey) {
     cameraRig.flyTo(CAMERA_PRESETS[idx]);
@@ -158,7 +167,7 @@ function frame() {
   particles.setViewport(renderer.domElement.height / renderer.getPixelRatio(), camera.fov);
 
   cameraRig.update(dt);
-  controls.update();
+  cameraFrame(fly, dt);
   renderer.render(scene, camera);
   // hidden labels cost nothing: the main render has already updated the matrices
   if (labels.visible) labelRenderer.render(scene, camera);
@@ -180,5 +189,5 @@ whenFinishTexturesReady().then(() => {
 
   // expose for console inspection / scripted testing
   window.rig = rig;
-  window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+  window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
 });

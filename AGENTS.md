@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> **Type:** Reference · **Audience:** agents · **Last reviewed:** 2026-12-25 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
 
 Rules for any coding agent working in this repo.
 
@@ -18,6 +18,7 @@ covers the architecture, world layout, procedures and telemetry format.
 | Dev server | `npm run dev` | Needs a WebGL2 browser |
 | Procedure and telemetry checks | `npm run check` | No browser needed |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
+| Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
 | Build | `npm run build` | Output goes to `dist/` |
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
