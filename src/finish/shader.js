@@ -75,6 +75,9 @@ const vec3 FIN_DUST = vec3(0.47, 0.2, 0.09);
 // drilling mud here is made from the local red clay: a dark wet red-brown, not black like oil
 const vec3 FIN_MUD_WET = vec3(0.062, 0.03, 0.016);
 const vec3 FIN_MUD_DRY = vec3(0.16, 0.085, 0.045);
+// fresh mud on the drill floor: red clay about as light as the deck plate but far more saturated, so
+// it reads by colour as a coat of mud, and neither as shade (cool) nor as dust (pale)
+const vec3 FIN_MUD_FRESH = vec3(0.115, 0.042, 0.019);
 const vec3 FIN_OIL = vec3(0.018, 0.015, 0.012);
 const vec3 FIN_GREASE = vec3(0.028, 0.022, 0.015);
 const vec3 FIN_STEEL = vec3(0.075, 0.068, 0.06);
@@ -115,6 +118,11 @@ vec3 finGround(vec2 w) {
   float c = cos(w.x * 0.071 + w.y * 0.083) * 0.25;
   float p = clamp(0.5 + (a + b + c) * 0.36, 0.0, 1.0);
   return vec3(0.456, 0.102, 0.034) * mix(vec3(1.0, 0.97, 0.94), vec3(0.76, 0.68, 0.62), p);
+}
+/* distance from p to the segment a..b */
+float finSegD(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
 }
 float finBoxSd(vec2 p, vec2 lo, vec2 hi) {
   vec2 c = (lo + hi) * 0.5, e = (hi - lo) * 0.5;
@@ -259,16 +267,50 @@ FinOut finishSurface(vec3 base) {
     col = pc.rgb * FIN_PLATE_TINT * mix(0.75, 1.0, pn.a) * (0.85 + 0.3 * grime);
     rough = mix(0.35, 0.8, pn.z); roughW = 1.0; metal = 0.55; metalW = 1.0;
     if (N.y > 0.5) { o.n = finNormal(pn, N, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 1.0); o.nW = 1.0; }
+    if (onFloor && h < 0.3 && N.y > 0.5) {
+      /* drill floor: boots wear the paint and grime off the lugs along the routes the crew walks
+         (stairs, V-door and driller's side to the rotary, and round the rotary itself), and carry
+         mud out along them; oily grime gathers round the machines */
+      vec2 w = P.xz;
+      float wob = (finNoise(P * 0.9 + 3.0) - 0.5) * 0.5;
+      float dPath = min(min(finSegD(w, vec2(0.0), vec2(7.6, -4.5)), finSegD(w, vec2(0.0), vec2(-7.6, 4.5))),
+                        min(finSegD(w, vec2(0.0, 2.2), vec2(0.0, 6.0)), finSegD(w, vec2(-4.2, 1.2), vec2(-1.6, 0.4))));
+      dPath = min(dPath, abs(length(w) - 2.5));
+      float walk = (1.0 - smoothstep(0.3, 0.85, dPath + wob)) * (0.7 + 0.3 * finNoise(P * 3.1));
+      // only the raised lugs are rubbed bright; the valleys keep their grime
+      float lug = smoothstep(0.5, 0.75, pn.a);
+      vec3 bright = vec3(0.3, 0.29, 0.275) * (0.85 + 0.3 * grime);
+      col = mix(col, bright, walk * lug * 0.9);
+      // boots also keep the valleys clear of dust, which shows the darker steel there
+      col *= 1.0 - walk * (1.0 - lug) * 0.25;
+      // bare steel, but rubbed matt: a polished finish mirrored the sky and read as blue patches
+      rough = mix(rough, 0.55, walk * lug); metal = mix(metal, 0.15, walk * lug);
+      // dried mud trodden out from the rotary along the same routes
+      float trod = walk * (1.0 - smoothstep(2.6, 6.5, length(w))) * smoothstep(0.45, 0.7, finNoise(P * 2.4) * 0.7 + finNoise(P * 8.0) * 0.3);
+      col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), trod * (1.0 - lug * 0.6) * 0.8);
+      rough = mix(rough, 0.85, trod);
+      // oily grime round the drawworks skid and along the roughneck track
+      float sdW = finBoxSd(w - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-1.8, -1.3), vec2(1.8, 1.3));
+      float sdR = finBoxSd(w, vec2(1.4, -0.75), vec2(5.4, 0.75));
+      float oily = max(1.0 - smoothstep(0.0, 0.9, sdW + wob), 1.0 - smoothstep(0.0, 0.6, sdR + wob));
+      oily *= smoothstep(0.3, 0.6, finNoise(P * 1.7) * 0.6 + finNoise(P * 6.0) * 0.4);
+      col = mix(col, FIN_GREASE * 1.6 + col * 0.12, oily * 0.85);
+      rough = mix(rough, 0.3, oily); metal = mix(metal, 0.2, oily);
+    }
   }
 
-  // grime mottling breaks up every flat colour, at two scales so it reads as stains, not speckle
+  // grime mottling breaks up every flat colour, at two scales so it reads as stains, not speckle.
+  // Small kit on the drill floor is less than a tile of the large scale, which turned into a soft
+  // blur over the whole box, so it keeps mostly the fine scale and gets crisp rust below instead.
   float grimeL = textureGrad(finWear, tuv * 0.23 + 0.37, tdx * 0.23, tdy * 0.23).r;
-  col *= 1.0 + ((grime - 0.5) * 0.25 + (grimeL - 0.5) * 0.6) * dirtK;
+  float bigK = (onFloor && h < 1.4) ? 0.25 : 1.0;
+  col *= 1.0 + ((grime - 0.5) * 0.25 + (grimeL - 0.5) * 0.6 * bigK) * dirtK;
 
   /* worn paint: chips and bright rubbed edges, from the distance to the face's edge (its uv) */
   vec3 fn = cross(dpx, dpy);
   float fl = length(fn);
   float ed = 1e3;
+  float faceMin = 0.0;
   vec3 outward = vec3(0.0);
   float px = max(length(dpx), length(dpy));
   #ifdef FINISH_LITE
@@ -283,6 +325,7 @@ FinOut finishSurface(vec3 base) {
       vec3 gu = (dux.x * cross(dpy, fn) + duy.x * cross(fn, dpx)) / D;
       vec3 gv = (dux.y * cross(dpy, fn) + duy.y * cross(fn, dpx)) / D;
       float lu = length(gu), lv = length(gv);
+      faceMin = min(1.0 / max(lu, 1e-4), 1.0 / max(lv, 1e-4));
       // only flat faces with 0..1 uv have edges here: round parts wrap their uv, and shapes
       // such as extruded decks carry uv in metres
       // (a cylinder's v still ends at its rims, which are real edges)
@@ -322,6 +365,22 @@ FinOut finishSurface(vec3 base) {
     col = mix(col, col * vec3(0.6, 0.38, 0.26) + FIN_RUST * 0.55, rustB * 0.8);
     rough = mix(rough, 0.8, rustB); roughW = max(roughW, rustB);
     rough = mix(rough, 0.85, rustA); roughW = max(roughW, rustA);
+    // faces at least 0.3 m across only: handrails, posts and gauges stay clean enough to read
+    if (onFloor && h < 1.4 && rustK > 0.25 && faceMin > 0.3 && curv < 0.35) {
+      /* painted kit standing on the drill floor (tool boxes, skids, the roughneck base): rust with
+         a crisp edge, where it really starts. It creeps up from the foot, where mud and wash water
+         stand, grows out of chipped corners and edges, and runs down in narrow tears below them.
+         The edge is held to about a pixel, so it stays sharp at every distance. */
+      float aaR = clamp(px * 2.5, 0.015, 0.12);
+      float foot = 1.0 - smoothstep(0.0, 0.08, h - 0.05 - 0.22 * finNoise(Q * vec3(4.0, 0.6, 4.0)) - 0.12 * chips);
+      float edgeR = 1.0 - smoothstep(0.0, w * 2.6, ed);
+      float pit = (rustM * 0.9 + chips * 0.4 + edgeR * 0.5 + foot * 0.75) * (0.65 + 0.7 * finNoise(Q * 6.5));
+      float sharpR = smoothstep(0.6 - aaR, 0.6 + aaR, pit);
+      float tear = smoothstep(0.5 - aaR, 0.5 + aaR, textureGrad(finWear, vec2(suv.x * 2.3, suv.y), sdx * vec2(2.3, 1.0), sdy * vec2(2.3, 1.0)).g * 2.2 * vert) * smoothstep(0.55, 0.7, finNoise(vec3(Q.x * 2.0 + Q.z * 2.0, 0.0, 3.0)));
+      float rc = max(sharpR, tear * 0.8) * clamp(rustK * 1.4, 0.0, 1.0);
+      col = mix(col, FIN_RUST * (0.5 + 0.9 * rustL) * (0.8 + 0.4 * chips), rc);
+      rough = mix(rough, 0.88, rc); roughW = max(roughW, rc); metal = mix(metal, 0.1, rc); metalW = max(metalW, rc);
+    }
   }
   // bevel: bend the normal over the last few centimetres of a box edge so edges catch the light
   if (ed < 0.06 && (kind < 1.5)) {
@@ -360,10 +419,19 @@ FinOut finishSurface(vec3 base) {
   /* mud: wet round the rotary, down the substructure, on shakers and mud tanks */
   float rr = length(P.xz);
   float mud = 0.0;
+  float floorMud = 0.0;
   if (P.y > ${n(L.floorY - 0.15)} && P.y < ${n(L.floorY + 1.6)}) {
-    mud = (1.0 - smoothstep(2.0, 3.8, rr + (finNoise(P * 1.4) - 0.5) * 1.8)) * (1.0 - smoothstep(0.2, 1.6, P.y - ${n(L.floorY)}));
-    // splashes and boot prints carried out from the rotary
-    mud = max(mud, smoothstep(0.62, 0.8, finNoise(P * 2.2) * 0.7 + finNoise(P * 7.0) * 0.3) * (1.0 - smoothstep(3.0, 6.0, rr)) * 0.8 * step(P.y, ${n(L.floorY + 0.3)}));
+    // a wet film round the rotary with a ragged, fairly sharp edge, up to knee height on parts in it
+    float hf = P.y - ${n(L.floorY)};
+    float ragF = (finNoise(P * 1.3) - 0.5) * 1.3 + (finNoise(P * 4.6) - 0.5) * 0.45;
+    float film = 1.0 - smoothstep(2.5, 2.75, rr + ragF * 0.8);
+    float lowF = 1.0 - smoothstep(0.12, 0.85, hf);
+    // splashes thrown out when a connection is broken: small sharp spots, thinning with distance
+    float sw = clamp(px * 3.0, 0.025, 0.2);
+    float sn = finNoise(P * 5.5) * 0.75 + finNoise(P * 1.2 + 2.0) * 0.35;
+    float drops = smoothstep(0.8 - sw, 0.8 + sw, sn) * (1.0 - smoothstep(2.4, 4.2, rr + ragF));
+    mud = max(film * 0.95, drops * 0.85) * lowF;
+    floorMud = 1.0;
   } else if (P.y < ${n(L.floorY - 0.15)}) {
     float run = smoothstep(0.5, 0.72, finNoise(vec3(P.x * 3.2, P.y * 0.3, P.z * 3.2)) * 0.8 + finNoise(P * 5.0) * 0.2);
     mud = run * (1.0 - smoothstep(2.2, 3.6, rr)) * 0.95;
@@ -397,6 +465,18 @@ FinOut finishSurface(vec3 base) {
   vec2 rl = vec2(abs(P.x) - ${n(L.guideRailX)}, P.z - (${n(L.guideRailZ)}));
   if (P.y > ${n(L.floorY + 0.8)} && P.y < ${n(L.crownUndersideY)}) grease = (1.0 - smoothstep(0.1, 0.2, length(rl))) * 0.9;
   if (kind > 0.5 && kind < 1.5 && abs(P.x) < 1.6 && abs(P.z) < 1.6 && P.y > ${n(L.crownUndersideY - 1.5)}) grease = max(grease, 0.8 * smoothstep(0.3, 0.6, finNoise(Q * 6.0)));
+  /* grease and black grime on the drill floor machines, where parts turn or slide: the rotary
+     housing and bushing, the drawworks drum ends, bearings and brake, and the roughneck's carriage,
+     track and jaws. Only parts down in the machines, not the rails or anything at eye height */
+  if (onFloor && kind < 1.5 && h < 2.4) {
+    float gn = smoothstep(0.35, 0.65, finNoise(Q * 3.5) * 0.6 + finNoise(Q * 11.0) * 0.4);
+    float rot = (1.0 - smoothstep(1.3, 1.75, rr)) * (1.0 - smoothstep(0.3, 0.9, h));
+    float sdDw = finBoxSd(P.xz - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-1.7, -2.2), vec2(1.7, 1.25));
+    float dw = (1.0 - smoothstep(-0.1, 0.25, sdDw)) * (1.0 - smoothstep(1.2, 2.2, h)) * (0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.25, abs(abs(P.z - ${n(dwZ)}) - 0.85))));
+    float sdRn = finBoxSd(P.xz, vec2(1.2, -0.8), vec2(5.6, 0.8));
+    float rn = (1.0 - smoothstep(-0.1, 0.2, sdRn)) * (1.0 - smoothstep(0.5, 1.6, h));
+    grease = max(grease, max(rot * 0.9, max(dw * 0.8, rn * 0.75)) * gn);
+  }
   grease *= 0.7 + 0.3 * finNoise(Q * 8.0);
 
   // apply: dust first, then the wet and oily layers over it
@@ -404,8 +484,10 @@ FinOut finishSurface(vec3 base) {
   dust *= dry;
   col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.82);
   rough = mix(rough, 0.95, dust); roughW = max(roughW, dust); metal = mix(metal, 0.0, dust); metalW = max(metalW, dust);
-  col = mix(col, FIN_MUD_WET * (0.8 + 0.4 * dn), mud * 0.93);
-  rough = mix(rough, 0.05 + 0.1 * dn, mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
+  col = mix(col, mix(FIN_MUD_WET, FIN_MUD_FRESH, floorMud) * (0.8 + 0.4 * dn), mud * 0.93);
+  // wet clay on the open deck is satin, not a mirror: at a mirror finish it showed the sky and
+  // read as blue-grey patches rather than mud
+  rough = mix(rough, mix(0.05 + 0.1 * dn, 0.42 + 0.12 * dn, floorMud), mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
   col = mix(col, FIN_OIL + col * 0.15, oil * 0.82);
   rough = mix(rough, 0.32, oil); roughW = max(roughW, oil);
   col = mix(col, FIN_GREASE, grease);

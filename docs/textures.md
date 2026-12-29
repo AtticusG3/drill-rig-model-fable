@@ -53,7 +53,10 @@ The textures carry no dirt themselves. `src/finish/shader.js` adds it in one sha
 | Faded paint | Patches a few metres across, strongest on faces turned to the sky | Chalky, warm |
 | Worn paint | Box edges and knocks | Chips to steel or rust, rubbed lighter edges |
 | Rust | Spots, thin streaks and broad runs down vertical faces | Matt orange-brown |
-| Drilling mud | The drill floor round the rotary, down the substructure, on the mats round it, along the catwalk and flowline, at the shakers, mud tanks and sump | Wet red-brown clay, shiny |
+| Drilling mud | The drill floor round the rotary, down the substructure, on the mats round it, along the catwalk and flowline, at the shakers, mud tanks and sump | Wet red-brown clay, shiny. On the drill floor a satin coat of fresh red clay with a ragged edge and small sharp splash spots |
+| Drill floor wear | Worn paths from both stairs, the V-door and the driller's side to the rotary, and round it | Raised lugs of the deck plate rubbed to bare steel, with dried mud trodden along the paths |
+| Floor grease | Rotary housing, drawworks drum ends, bearings and skid, iron roughneck carriage and track, and the deck round them | Black and glossy, low down on the machines only |
+| Floor kit rust | Painted boxes and skids at least 0.3 m across standing on the drill floor | Crisp rust at the foot, out of chipped edges and corners, and narrow tears down the faces. Handrails, posts and small parts are left out |
 | Oil | Under the pumps, generators, fuel bund, power house and drawworks, plus older stains | A black satin core in a ring of soaked dust |
 | Grease | Wire rope, top drive rails, crown and block sheaves, tool joint threads | Dark, glossy |
 
