@@ -223,7 +223,12 @@ FinOut finishSurface(vec3 base) {
     o.color = col;
     o.rough = rough; o.roughW = 1.0; o.metal = 0.0; o.metalW = 1.0;
     float nk = (1.0 - wet * 0.85) * (1.0 - toEarth * 0.5);
-    o.n = finNormal(gnr, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 0.9 * nk); o.nW = 1.0;
+    // the surface's own normal, so the pad windrow (src/site/padWindrow.js) keeps its slopes; on the flat pad it is straight up
+    o.n = finNormal(gnr, N, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 0.9 * nk); o.nW = 1.0;
+    // the windrow: loose stones and fines roll to the toe, so the slopes are a little darker and
+    // coarser than its crest, which bakes pale in the sun. Only where the surface is raised or sloped
+    float bank = smoothstep(0.03, 0.25, P.y) + smoothstep(0.985, 0.94, N.y);
+    o.color *= mix(1.0, mix(0.86, 1.14, smoothstep(0.15, 0.6, P.y)) * (0.9 + 0.2 * fine), clamp(bank, 0.0, 1.0));
     return o;
   }
 

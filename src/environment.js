@@ -6,6 +6,7 @@ import { mulberry32, terrainHeight, patchNoise, roadCenterX, nearRoad, insidePad
 import { makeSign } from './site/signs.js';
 import { mergeStatic } from './merge.js';
 import { PAD_BLEND } from './finish/shader.js';
+import { buildPadWindrow, skipOldBermDraws } from './site/padWindrow.js';
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -469,33 +470,13 @@ export function buildEnvironment() {
 
   const hx = LAYOUT.siteX / 2;
   const hz = LAYOUT.siteZ / 2;
-  const berms = [];
-  const bermEdge = (ax, az, bx, bz) => {
-    const len = Math.hypot(bx - ax, bz - az);
-    const n = Math.round(len / 2.6);
-    for (let i = 0; i <= n; i++) {
-      const f = i / n;
-      const x = ax + (bx - ax) * f + (rnd() - 0.5) * 0.9;
-      const z = az + (bz - az) * f + (rnd() - 0.5) * 0.9;
-      if (Math.abs(x - GATE_X) < 8.5 && z > 0) continue;   // gateway
-      berms.push([x, z, 1.2 + rnd() * 0.9, 0.25 + rnd() * 0.3]);
-    }
-  };
-  bermEdge(-hx - 2, -hz - 2, hx + 2, -hz - 2);
-  bermEdge(hx + 2, -hz - 2, hx + 2, hz + 2);
-  bermEdge(hx + 2, hz + 2, -hx - 2, hz + 2);
-  bermEdge(-hx - 2, hz + 2, -hx - 2, -hz - 2);
-  const bermMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }));
-  const berm = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 8), bermMat, berms.length);
-  berms.forEach(([x, z, r, h], i) => {
-    _q.setFromEuler(_e.set(0, rnd() * Math.PI, 0));
-    berm.setMatrixAt(i, _m.compose(_p.set(x, 0, z), _q, _s.set(r, h, r * 0.8)));
-    berm.setColorAt(i, _c.setHSL(0.048 + rnd() * 0.01, 0.52, 0.34 + rnd() * 0.05, THREE.SRGBColorSpace));
-  });
-  berm.receiveShadow = true;
-  berm.castShadow = true;
-  berm.frustumCulled = false;
+  /* the windrow a grader leaves round the pad edge: one continuous bank (src/site/padWindrow.js).
+     The old row of lumps drew from rnd(); the same draws are made here, so nothing placed later moves */
+  skipOldBermDraws(rnd);
+  const berm = buildPadWindrow();
+  registerMaterial(berm.material);
   g.add(berm);
+  const bermMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }));   // termite mounds below
 
   /* ---- Rig mats around the substructure (instanced, slight tone variation) ---- */
   const matGeom = new THREE.BoxGeometry(2.4, 0.2, 8);
