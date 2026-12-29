@@ -10,7 +10,8 @@
 //             on the pad's working area; every dust particle and every shared particle (trucks,
 //             animals, eggs) rests on the ground under it and fades toward it, so none is cut by
 //             the ground or sinks under a rise
-//   mud       mud shows on the screens and tanks only while returns flow, drips only while wet pipe
+//   mud       mud shows on the screens and tanks, the header sheet and the strands into the tank only
+//             while returns flow; cuttings are many small chips; drips only while wet pipe
 //             is pulled or a connection is broken out on a trip, in Live only while the feed reports
 //             pumping, and every mud position is read from the layout
 //   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
@@ -100,7 +101,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
-const mudSeen = { flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
+const mudSeen = { chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
 const loadBy = {};
@@ -145,6 +146,15 @@ const on = session('on', (rig, fx, tick) => {
     if (shown && mudSeen.sinceFlow > 8) mudSeen.shownLongAfterStop++;
     const dripped = mp.counts.drips - mudSeen.drips;
     mudSeen.drips = mp.counts.drips;
+    // cuttings: count the chips and their sizes while returns flow
+    if (flowing && mp.flow > 0.9 && tick % 30 === 0) {
+      const mp2 = fx.pools.mud;
+      let chips = 0, big = 0;
+      for (let i = 0; i < mp2.capacity; i++) if (mp2.life[i] > 0 && mp2.shape[i] > 0.5) { chips++; if (mp2.size[i] > 0.07) big++; }
+      mudSeen.chipSamples++; mudSeen.chipsMin = Math.min(mudSeen.chipsMin, chips); mudSeen.bigChips += big;
+    }
+    // with no returns for more than 8 s, no mud part may draw: surfaces, sheet and strands share one mesh
+    if (mudSeen.sinceFlow > 8 && mp.surfaces.visible) mudSeen.meshLate++;
     if (s.label === 'Iron roughneck breaks out and spins out the connection' || s.label === 'Iron roughneck breaks out and spins out the lower connection') mudSeen.sinceBreak = 0;
     else mudSeen.sinceBreak += DT;
     const wetPull = s.stringInElevator && !s.connected && s.slips < 0.5 && fx.state.hoistSpeed > 0.05;
@@ -245,6 +255,9 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
     m.dripTicks > 0 && m.dripOutOfTurn === 0, `${m.dripTicks} ticks dripping, ${m.dripOutOfTurn} out of turn`);
   report.check('FX-15', 'in Live, mud flows only while the feed reports pumping', m.liveTicks > 0 && m.liveWrong === 0 && m.liveFlowTicks > 0,
     `${m.liveTicks} Live ticks, ${m.liveFlowTicks} with the feed pumping, ${m.liveWrong} showing mud without it`);
+  report.check('FX-17', 'cuttings are many small chips at full returns: at least 100 at every sample, none over 7 cm',
+    m.chipSamples > 100 && m.chipsMin >= 100 && m.bigChips === 0, `${m.chipSamples} samples, fewest ${m.chipsMin} chips, ${m.bigChips} over 7 cm`);
+  report.check('FX-18', 'no mud surface, sheet or strand draws more than 8 s after returns stop', m.meshLate === 0 && m.flowTicks > 0, `${m.meshLate} ticks drawn late`);
   // positions come from the layout through rig.mud.effectPoints
   const P = on.rig.mud.effectPoints;
   const posOk = P.tankTops.length === L.mudTankZs.length + 1 && P.tankTops.slice(1).every((t, i) => t.z === L.mudTankZs[i] && t.x === L.mudTankX)

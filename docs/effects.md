@@ -13,7 +13,7 @@ The rig effects show what the rig is doing: smoke from the engines, dust in the 
 | Generator exhaust | A soft plume from each generator stack. It bends with the wind. Thin and pale at idle, thicker, darker and faster under load, with a short dark puff when the load steps up | Generator load from the rig state: a house load, the mud pumps by flow, the top drive by RPM, and the drawworks while the block lifts the string |
 | Truck exhaust | Puffs from the truck's stack, harder as it pulls away, a thin haze while it stands | The truck's speed and acceleration |
 | Wind dust | Low, wide, soft sheets of red dust lifted off the bare ground round the pad and off the access road, running with the wind | Wind speed: the same gusts as the tumbleweeds, stronger in the afternoon. Nothing lifts below 2.8 m/s. None rises on the gravel pad |
-| Mud returns | Mud spilling over the possum belly onto the shaker screens, a moving sheet of mud running down each screen and drying to cuttings, cuttings falling off the discharge end, and the tank surfaces turning over. It builds over a couple of seconds and drains off in about four | Returns: the pumps on (`state.pumpsOn` and `state.flow`), returns going to the active system, scaled by flow. In Live mode only while the feed reports pumping. Hidden with the mud system |
+| Mud returns | Mud running along the open top of the header box from the flowline and over its weir in a dark glossy sheet onto each shaker screen. Each screen holds wet mud at the feed end, thinning to a drier band of cuttings at the discharge end. Strands of mud fall through the wet half into the tank. Cuttings are many small irregular chips carried to the discharge lip at about 0.25 m/s and dropping off it. The tank surfaces are dark wet mud with a soft sky reflection, a sun glint and slow heavy swells about 3 m across. It builds over a couple of seconds and drains off in about four | Returns: the pumps on (`state.pumpsOn` and `state.flow`), returns going to the active system, scaled by flow. In Live mode only while the feed reports pumping. Hidden with the mud system |
 | Wet pipe | Drips off the pipe coming up through the rotary, with small splashes on the rotary, and a short spill at the stump when a connection is broken out on a trip | The string in the elevator with the slips out and the block rising, or a break-out step on the trip |
 | Truck dust | A soft low skirt behind the truck's wheels, lighter on the pad than on the road. The truck's own dust and spray in `src/site/vehicles.js` are unchanged | The truck's speed |
 
@@ -50,11 +50,14 @@ The code is in `src/site/effects/`: `index.js` runs the effects and sets their l
 | FX-14 | Drips show only while wet pipe is pulled, or for 3 s after a connection is broken out on a trip |
 | FX-15 | In Live mode, mud flows only while the feed reports pumping |
 | FX-16 | Mud surfaces and spill points are read from the layout |
+| FX-17 | At full returns the cuttings are many small chips: at least 100 at every sample, none over 7 cm |
+| FX-18 | No mud surface, sheet or strand draws more than 8 s after returns stop |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 
 ## Known limits
 
+- The moving mud sits level with the tank rim. It cannot sit lower without changing the tank geometry in `src/rig/mudSystem.js`: each tank is a solid box with the static mud surface on its top face, so any surface below the rim is hidden inside the box. Lowering the level means hollowing the tanks, which changes the parts that the start-up checks and the merged-mesh part boxes count.
 - Smoke is drawn as soft round sprites. It casts no shadow and does not shadow itself.
 - Software rendering in the checks shows whether a picture is right, not how fast it is.
 

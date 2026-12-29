@@ -7,15 +7,26 @@ import { LAMP_COUNT } from './pool.js';
  * Flowing mud, shown only when the rig state says mud is moving or pipe is wet.
  *
  *   Returns (s.pumpsOn and s.flow > 0, which in Live is set only when the feed reports pumping):
- *     - mud spills over the possum belly lip onto the feed end of the shaker screens
- *     - a moving sheet of mud runs down each screen and turns to drier cuttings toward the
- *       discharge end; the screens buzz unless the visitor asks for reduced motion
- *     - cuttings drop off the discharge lip
- *     - the tank surfaces turn over slowly round the agitators
- *     all scaled by the flow, and easing in and out as the pumps ramp
+ *     - mud runs along the open top of the header box from the flowline, over its weir in a
+ *       dark glossy sheet onto the feed end of each shaker screen, with a few heavier gouts
+ *     - each screen holds a pool of wet mud at the feed end that thins to a beach, then a drier
+ *       band of cuttings to the discharge end; the screens buzz unless the visitor asks for
+ *       reduced motion
+ *     - strands of mud fall through the wet half of the screens into the tank below
+ *     - cuttings are many small irregular chips carried down the dry half by the shaker's
+ *       motion, about a quarter of a metre a second, and dropping off the discharge lip
+ *     - the tank surfaces are dark wet mud: a soft reflection of the sky, a sun glint, and slow
+ *       heavy swells (about 3 m across, drifting a couple of centimetres a second), with a darker wet
+ *       line where the mud meets the tank side
+ *     all scaled by the flow, building as the pumps ramp up and draining off in about four seconds
+ *     after they stop
  *   Wet pipe (the string hanging in the elevator and coming up, slips out, top drive broken out):
  *     - mud drips off the pipe as it comes through the rotary, and splashes on the rotary
  *     - when a connection is broken out on a trip, a short spill from the joint at the stump
+ *
+ * The moving surfaces sit just above the static mud surface in src/rig/mudSystem.js, level with
+ * the tank rim. They cannot sit lower: the tanks are solid boxes with the static mud surface on top,
+ * so a lower surface would be hidden inside them. Lowering the level means changing that geometry.
  *
  * Positions come from rig.mud.effectPoints, built from the layout in src/rig/mudSystem.js, so moved
  * equipment brings its mud with it. One mesh for every moving surface (one draw call while mud
@@ -30,12 +41,13 @@ function surfaceMaterial(light) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
     uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uBuzz: { value: 1 }, ...light },
     vertexShader: `
-      attribute vec3 aFlow;            // x: 0 tank, 1 screen; y, z: along and across the surface 0..1
+      attribute vec3 aFlow;            // x: kind (0 tank, 1 screen, 2 sheet off the header, 3 falling through, 4 header box); y along the flow 0..1; z across 0..1
       varying vec3 vFlow; varying vec3 vWorld;
       void main() {
         vFlow = aFlow;
@@ -45,7 +57,7 @@ function surfaceMaterial(light) {
       }`,
     fragmentShader: `
       uniform float uTime; uniform float uFlow; uniform float uBuzz;
-      uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb;
+      uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb; uniform vec3 uSkyZen; uniform vec3 uSkyHor;
       uniform vec3 uLampPos[${LAMP_COUNT}]; uniform vec3 uLampCol;
       varying vec3 vFlow; varying vec3 vWorld;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -54,36 +66,87 @@ function surfaceMaterial(light) {
         f = f * f * (3.0 - 2.0 * f);
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
       }
+      // height of the mud surface: two broad octaves, so its slopes are gentle
+      float swell(vec2 p) { return noise(p) + 0.45 * noise(p * 2.1 + 3.7); }
+      // a wet surface: the mud's own colour lit by sun, sky and lamps, plus a sheen of the sky it
+      // reflects (greyed: the surface is not a mirror), a broad sun lobe where swells face the sun, and
+      // a sharp glint
+      vec3 wetShade(vec3 base, vec3 n, vec3 v, vec3 light, float wet) {
+        vec3 r = reflect(-v, n);
+        vec3 sky = mix(uSkyHor, uSkyZen, smoothstep(0.0, 0.8, r.y));
+        sky = mix(vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), sky, 0.8);
+        float c = max(dot(n, v), 0.0);
+        // a thick, slightly rough surface: the sheen rises at grazing angles but never to a mirror
+        float fres = 0.07 + 0.6 * pow(1.0 - c, 5.0);
+        float rs = max(dot(r, uSunDir), 0.0);
+        vec3 spec = sky * fres + uSunCol * (pow(rs, 10.0) * 0.08 + pow(rs, 80.0) * 0.6 + pow(rs, 800.0) * 8.0);
+        return base * light + wet * spec;
+      }
       void main() {
-        // a flat wet surface facing up: sun by its height, sky fill, floodlights near it
         vec3 light = uAmb * 0.7 + uSunCol * max(uSunDir.y, 0.0) * 0.8;
         for (int i = 0; i < ${LAMP_COUNT}; i++) { vec3 d = uLampPos[i] - vWorld; light += uLampCol * (500.0 / (dot(d, d) + 500.0)); }
         vec3 v = normalize(cameraPosition - vWorld);
-        float a; vec3 col; float wet; float n;
-        if (vFlow.x > 0.5) {
-          // screen: mud runs from the feed end (y 0) to the discharge end (y 1), drying to cuttings
+        vec3 wetMud = vec3(0.045, 0.028, 0.017);
+        vec3 dryCut = vec3(0.3, 0.235, 0.165);
+        float kind = vFlow.x;
+        float a; vec3 c;
+        if (kind < 0.5) {
+          // tank: thick mud, slow heavy swells drifting a couple of centimetres a second
+          // (wavelength about 3 m, slopes under 3 degrees: the reflection wobbles, it does not break up)
+          vec2 p = vWorld.xz * 0.33 + vec2(uTime * 0.018, -uTime * 0.013);
+          float e = 0.06;
+          float h0 = swell(p), hx = swell(p + vec2(e, 0.0)), hz = swell(p + vec2(0.0, e));
+          vec3 n = normalize(vec3(-(hx - h0) / e * 0.05, 1.0, -(hz - h0) / e * 0.05));
+          // the mud meets the tank side in a darker wet line
+          float edge = smoothstep(0.0, 0.05, min(vFlow.z, 1.0 - vFlow.z)) * smoothstep(0.0, 0.015, min(vFlow.y, 1.0 - vFlow.y));
+          c = wetShade(wetMud * (0.95 + 0.1 * h0) * mix(0.55, 1.0, edge), n, v, light, 1.0);
+          a = 0.98;
+        } else if (kind < 1.5) {
+          // screen: a pool of mud at the feed end thins down the screen to a beach, then drier cuttings
           float along = vFlow.y, across = vFlow.z;
-          vec2 p = vec2(across * 9.0, along * 7.0 - uTime * 1.6);
-          n = noise(p) * 0.6 + noise(p * 2.3 + 4.0) * 0.4;
-          wet = smoothstep(0.95, 0.25, along + (n - 0.5) * 0.3);
-          col = mix(vec3(0.2, 0.14, 0.09), vec3(0.13, 0.07, 0.03), wet) * (0.85 + 0.3 * n);
-          a = (0.4 + 0.55 * wet) * smoothstep(0.02, 0.1, along) * smoothstep(1.0, 0.92, along) * smoothstep(0.0, 0.05, across) * smoothstep(1.0, 0.95, across);
-          a *= smoothstep(0.2 + 0.6 * n, 0.0, along - uFlow * 1.2 + 0.2);
+          vec2 p = vec2(across * 4.0, along * 3.0 - uTime * 0.9);
+          float h0 = swell(p), hx = swell(p + vec2(0.08, 0.0)), hz = swell(p + vec2(0.0, 0.08));
+          float buzz = uBuzz * 0.04 * sin(uTime * 90.0 + along * 40.0);
+          vec3 n = normalize(vec3(-(hx - h0) * 0.9, 1.0, -(hz - h0) * 0.9 + buzz));
+          float beach = 0.5 + 0.12 * (noise(vec2(across * 6.0, uTime * 0.2)) - 0.5);
+          float wet = 1.0 - smoothstep(beach - 0.06, beach + 0.06, along);
+          float grain = noise(vec2(across * 60.0, along * 50.0 - uTime * 5.5)) * 0.6 + noise(vec2(across * 140.0, along * 120.0 - uTime * 13.0)) * 0.4;
+          vec3 dry = dryCut * (0.55 + 0.8 * grain);
+          c = mix(dry * light, wetShade(wetMud, n, v, light, 1.0), wet);
+          a = mix(0.8 + 0.18 * step(0.45, grain), 0.98, wet);
+          a *= smoothstep(0.0, 0.04, across) * smoothstep(1.0, 0.96, across) * smoothstep(1.0, 0.95, along);
+          // the mud front runs down the screen as the pumps come up
+          a *= smoothstep(0.15, 0.0, along - uFlow * 1.15);
+        } else if (kind < 2.5) {
+          // sheet over the header weir onto the feed end: fast streaky flow, glossy
+          float along = vFlow.y, across = vFlow.z;
+          float s = noise(vec2(across * 26.0, along * 2.0 - uTime * 3.5));
+          float s2 = noise(vec2(across * 70.0, along * 5.0 - uTime * 6.0));
+          vec3 n = normalize(vec3((s - 0.5) * 0.4, 0.6, 0.8));
+          if (dot(n, v) < 0.0) n = -n;          // two-sided: shade the side the camera sees
+          c = wetShade(wetMud * (0.85 + 0.3 * s2), n, v, light * 0.85, 1.0);
+          a = 0.98 * smoothstep(0.0, 0.03, across) * smoothstep(1.0, 0.97, across);
+          a *= 1.0 - smoothstep(0.7, 1.0, along) * step(s2, 0.25);       // breaks into strands just above the screen
+        } else if (kind > 3.5) {
+          // the open top of the header box: mud running from the flowline outlet to both ends
+          float along = vFlow.y, across = vFlow.z;
+          vec2 p = vec2(across * 2.5, along * 6.0 - uTime * 1.2);
+          float h0 = swell(p), hx = swell(p + vec2(0.08, 0.0)), hz = swell(p + vec2(0.0, 0.08));
+          vec3 n = normalize(vec3(-(hx - h0) * 1.4, 1.0, -(hz - h0) * 1.4));
+          c = wetShade(wetMud, n, v, light, 1.0);
+          a = 0.97 * smoothstep(0.0, 0.06, across) * smoothstep(1.0, 0.94, across) * smoothstep(1.0, 0.97, along);
         } else {
-          // tank: slow turning swirls, the same in every direction
-          vec2 p = vWorld.xz * 0.9;
-          n = noise(p + vec2(sin(uTime * 0.21) * 1.3, uTime * 0.13)) * 0.6 + noise(p * 2.3 - uTime * 0.17) * 0.4;
-          wet = 1.0;
-          col = vec3(0.12, 0.065, 0.03) * (0.9 + 0.2 * n);
-          a = 0.85;
+          // falling through the screens into the tank: thin strands, falling fast
+          float along = vFlow.y, across = vFlow.z;
+          float strand = smoothstep(0.35, 0.6, noise(vec2(across * 40.0, 0.0)));
+          float brk = noise(vec2(across * 40.0, along * 4.0 - uTime * 7.0));
+          // round strands: lit on the side facing the camera, a highlight down the middle
+          float roll = fract(across * 40.0);
+          vec3 n = normalize(vec3(roll * 2.0 - 1.0, 0.0, 1.0));
+          if (dot(n, v) < 0.0) n.z = -n.z;
+          c = wetShade(wetMud, n, v, light * 0.7, 1.0);
+          a = 0.9 * strand * smoothstep(0.2, 0.45, brk) * smoothstep(0.0, 0.05, along) * smoothstep(1.0, 0.92, along);
         }
-        // wet sheen: sky reflection at grazing angles (Schlick, water-like) and a sun glint, with the
-        // buzz of the screens breaking the glint up
-        float buzz = vFlow.x > 0.5 ? uBuzz * 0.5 * sin(uTime * 90.0 + vFlow.y * 40.0) : 0.0;
-        float fres = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
-        vec3 hv = normalize(v + uSunDir);
-        float glint = pow(max(hv.y, 0.0), 120.0) * (0.6 + 0.4 * n + buzz);
-        vec3 c = col * light + wet * (uAmb * fres * 0.5 + uSunCol * glint * 1.5);
         a *= uFlow;
         if (a < 0.004) discard;
         gl_FragColor = vec4(c, a);
@@ -93,26 +156,62 @@ function surfaceMaterial(light) {
   });
 }
 
-/** One mesh with a quad for every shaker screen deck and tank top. */
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+/** A point on a shaker basket, from its local frame (x across, y up, z from discharge -Z to feed +Z). */
+function onBasket(sc, lx, ly, lz, out) {
+  out.set(lx, ly, lz).applyAxisAngle(X_AXIS, sc.tilt);
+  return out.set(sc.x + out.x, sc.y + out.y, sc.z + out.z);
+}
+
+/**
+ * One mesh for every moving mud surface: the shaker screens, the tank tops (clear of the grating
+ * walkway), the sheet off the header weir onto each screen, and the strands falling through each
+ * screen into the tank below.
+ */
 function buildSurfaces(points, light) {
   const pos = [], flow = [], index = [];
-  const _v = new THREE.Vector3();
-  const quad = (kind, cx, cy, cz, lx, lz, tilt = 0) => {
+  const _a = new THREE.Vector3();
+  // a strip of `rows` quads; corner(u, w, out) gives the point at along u and across w
+  const strip = (kind, rows, corner) => {
     const base = pos.length / 3;
-    // along: +Z to -Z (feed end to discharge end on the screens), across: -X to +X
-    for (const [u, w] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
-      _v.set((w - 0.5) * lx, 0, (0.5 - u) * lz).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt);
-      pos.push(cx + _v.x, cy + _v.y, cz + _v.z);
-      flow.push(kind, u, w);
+    for (let r = 0; r <= rows; r++) for (const w of [0, 1]) {
+      corner(r / rows, w, _a);
+      pos.push(_a.x, _a.y, _a.z);
+      flow.push(kind, r / rows, w);
     }
-    index.push(base, base + 2, base + 1, base, base + 3, base + 2);     // counter-clockwise seen from above
+    for (let r = 0; r < rows; r++) {
+      const k = base + r * 2;
+      index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
   };
+  const pb = points.possumBelly;
   for (const s of points.screens) {
-    // the deck sits `deck` above the basket centre, in the tilted basket frame
-    const off = new THREE.Vector3(0, s.deck + 0.025, 0).applyAxisAngle(new THREE.Vector3(1, 0, 0), s.tilt);
-    quad(1, s.x + off.x, s.y + off.y, s.z + off.z, s.length, s.width, s.tilt);
+    const lx = s.length / 2, lz = s.width / 2;
+    // screen deck: along from the feed end (+Z) to the discharge end
+    strip(1, 1, (u, w, o) => onBasket(s, (w - 0.5) * s.length, s.deck + 0.025, lz - u * s.width, o));
+    // sheet over the header weir: leaves the lip and falls in a curve onto the feed end
+    const lipZ = pb.z - pb.width / 2 - 0.015;
+    const feed = onBasket(s, 0, s.deck + 0.03, lz * 0.92, new THREE.Vector3());
+    strip(2, 6, (u, w, o) => o.set(s.x + (w - 0.5) * s.length * 0.92, pb.y + (feed.y - pb.y) * u * u, lipZ + (feed.z - lipZ) * u));
+    // strands falling through the wet half of the screen into the tank
+    const bottom = points.tankTops[0].y + 0.01;
+    for (const fz of [0.6, 0.2]) {
+      const top = onBasket(s, 0, -s.under, lz * fz, new THREE.Vector3());
+      strip(3, 1, (u, w, o) => o.set(s.x + (w - 0.5) * (s.length - 0.3), top.y + (bottom - top.y) * u, top.z));
+    }
+    void lx;
   }
-  for (const t of points.tankTops) quad(0, t.x, t.y + 0.012, t.z, t.length, t.width);
+  // the open top of the header box, in two halves running from the flowline outlet to each end
+  const inlet = points.flowlineOutlet ? points.flowlineOutlet.x : pb.x;
+  for (const end of [pb.x - pb.length / 2 + 0.05, pb.x + pb.length / 2 - 0.05]) {
+    const w = pb.width / 2 - 0.05;
+    strip(4, 1, (u, ww, o) => o.set(inlet + (end - inlet) * u, pb.y + 0.012, pb.z + (ww - 0.5) * 2 * w));
+  }
+  for (const t of points.tankTops) {
+    // clear of the walkway along the +Z edge
+    const w0 = t.z - t.width / 2, w1 = t.z + t.width / 2 - (t.walkway || 0);
+    strip(0, 1, (u, w, o) => o.set(t.x - t.length / 2 + u * t.length, t.y + 0.012, w0 + w * (w1 - w0)));
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
@@ -140,6 +239,13 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
   const rotFloor = Math.fround(rotY);        // floors are kept as 32-bit floats
   const BREAK_OUT = new Set([STEP_LABELS.breakOutStand.text, STEP_LABELS.breakOutLower.text]);
   const col = new THREE.Color();
+  const _c = new THREE.Color();
+  const _p = new THREE.Vector3(), _q = new THREE.Vector3();
+  const CHIPS_PER_S = phone ? 90 : 160;
+  // chips on their way to the lip: seconds left, the lip point and colour, in fixed arrays (no allocation)
+  const LIP = 512;
+  const lipT = new Float32Array(LIP), lipP = new Float32Array(LIP * 3), lipC = new Float32Array(LIP * 3);
+  let lipNext = 0, lipLive = 0;
 
   // a drip landing on the rotary splashes a little
   mud.onLand = (x, y, z) => {
@@ -170,31 +276,56 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
     surfaces.visible = flow > 0;
 
     if (flow > 0.05) {
-      // over the possum belly lip onto the feed end of each screen
+      // a few heavier gouts in the sheet off the header weir: the sheet itself is drawn as a surface
       const pb = P.possumBelly;
-      carrySpill += flow * 160 * dt * rate;
+      carrySpill += flow * 24 * dt * rate;
       while (carrySpill >= 1) {
         carrySpill -= 1;
         counts.spill++;
         const sc = P.screens[rnd() < 0.5 ? 0 : 1];
-        const x = sc.x + (rnd() - 0.5) * sc.length * 0.9;
+        const x = sc.x + (rnd() - 0.5) * sc.length * 0.85;
         const zLip = pb.z - pb.width / 2 - 0.02;
         const feedY = sc.y + sc.deck + Math.sin(-sc.tilt) * sc.width / 2;
-        mud.emit(x, pb.y, zLip, 0, -0.1, -0.35 - rnd() * 0.3,
-          { life: 1.2, size: 0.09 + rnd() * 0.06, grow: 0.4, alpha: 0.95, color: MUD, gravity: 9.8, floor: feedY });
+        mud.emit(x, pb.y, zLip, 0, -0.1, -0.3 - rnd() * 0.25,
+          { life: 1.2, size: 0.06 + rnd() * 0.05, grow: 0.3, alpha: 0.95, color: MUD, gravity: 9.8, floor: feedY });
       }
-      // cuttings off the discharge lip of each screen, onto the tank top below
-      carryCut += flow * 90 * dt * rate;
+      // cuttings: small irregular chips carried down the drier half of each screen to the discharge
+      // lip by the shaker's motion (about 0.25 m/s), then dropping off it onto the tank below
+      carryCut += flow * CHIPS_PER_S * dt * rate;
       while (carryCut >= 1) {
         carryCut -= 1;
         const sc = P.screens[rnd() < 0.5 ? 0 : 1];
-        const x = sc.x + (rnd() - 0.5) * sc.length * 0.9;
-        const z = sc.z - sc.width / 2 - 0.03;
-        const y = sc.y + sc.deck - Math.sin(-sc.tilt) * sc.width / 2;
-        col.copy(CUTTINGS).multiplyScalar(0.8 + rnd() * 0.4);
-        mud.emit(x, y, z, (rnd() - 0.5) * 0.1, 0.05, -0.25 - rnd() * 0.25,
-          { life: 1.5, size: 0.06 + rnd() * 0.06, grow: 0, alpha: 1, color: col, gravity: 9.8, floor: P.tankTops[0].y });
+        const lz = sc.width / 2;
+        const start = 0.35 + rnd() * 0.15;                      // along the screen, 0 feed end to 1 discharge
+        const lx = (rnd() - 0.5) * sc.length * 0.92;
+        onBasket(sc, lx, sc.deck + 0.035, lz - start * sc.width, _p);
+        const v = 0.2 + rnd() * 0.1;
+        const run = (1 - start) * sc.width / v;
+        col.copy(CUTTINGS).multiplyScalar(0.65 + rnd() * 0.6);
+        // on the deck the chip follows the slope (no gravity), and ends at the lip
+        mud.emit(_p.x, _p.y, _p.z, 0, v * Math.sin(sc.tilt), -v * Math.cos(sc.tilt),
+          { life: run, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: col, floor: -1e3, shape: 1 });
+        // and one in two drops off the lip when it gets there: a second chip started at the lip
+        if (rnd() < 0.5) {
+          onBasket(sc, lx, sc.deck + 0.03, -lz - 0.02, _q);
+          const k = lipNext;
+          lipNext = (lipNext + 1) % LIP;
+          if (lipT[k] <= 0) lipLive++;
+          lipT[k] = run;
+          lipP[k * 3] = _q.x; lipP[k * 3 + 1] = _q.y; lipP[k * 3 + 2] = _q.z;
+          lipC[k * 3] = col.r; lipC[k * 3 + 1] = col.g; lipC[k * 3 + 2] = col.b;
+        }
       }
+    }
+    // chips reaching the lip fall onto the tank top (scheduled above, so each falls where its run ended)
+    if (lipLive > 0) for (let k = 0; k < LIP; k++) {
+      if (lipT[k] <= 0) continue;
+      lipT[k] -= dt;
+      if (lipT[k] > 0) continue;
+      lipLive--;
+      _c.setRGB(lipC[k * 3], lipC[k * 3 + 1], lipC[k * 3 + 2]);
+      mud.emit(lipP[k * 3], lipP[k * 3 + 1], lipP[k * 3 + 2], (rnd() - 0.5) * 0.08, 0.02, -0.18 - rnd() * 0.15,
+        { life: 1.5, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: _c, gravity: 9.8, floor: P.tankTops[0].y, shape: 1 });
     }
 
     // wet pipe coming up through the rotary: string in the elevator, slips out, block rising
@@ -229,6 +360,8 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
 
   function clear() {
     carrySpill = carryCut = carryDrip = carryJoint = 0;
+    lipT.fill(0);
+    lipLive = 0;
     jointSpill = 0;
     flow = 0;
     u.uFlow.value = 0;

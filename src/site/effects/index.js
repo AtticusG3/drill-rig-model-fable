@@ -40,7 +40,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   const pools = {
     smoke: new EffectPool(phone ? 420 : 700, 'smoke', light, uScale, 'EffectSmoke'),
     dust: new EffectPool(phone ? 260 : 450, 'dust', light, uScale, 'EffectDust'),
-    mud: new EffectPool(phone ? 260 : 420, 'mud', light, uScale, 'EffectMud'),
+    mud: new EffectPool(phone ? 360 : 600, 'mud', light, uScale, 'EffectMud'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
 
@@ -74,7 +74,6 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     if (r.info.render.frame !== litFrame) { litFrame = r.info.render.frame; setLight(); }
     light.uSunView.value.copy(sunDir).transformDirection(cam.matrixWorldInverse);
   };
-  for (const p of Object.values(pools)) p.points.onBeforeRender = viewSun;
 
   function setLight() {
     const dn = rig.dayNight ? rig.dayNight.state : { time: 11, daylight: 1, lights: 0, elevation: 50 };
@@ -90,6 +89,9 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
       else light.uLampPos.value[i].set(0, -1000, 0);
     }
     light.uLampCol.value.copy(lampCol).multiplyScalar(0.3 * dn.lights);
+    // the sky's own colours, read from the sky dome, for the wet reflections
+    const sky = rig.env && rig.env.skyMat && rig.env.skyMat.uniforms;
+    if (sky && sky.zenith && sky.horizon) { light.uSkyZen.value.copy(sky.zenith.value); light.uSkyHor.value.copy(sky.horizon.value); }
   }
 
   function update(dt) {
@@ -119,6 +121,8 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   /** Particles alive in every pool. */
   const live = () => Object.values(pools).reduce((n, p) => n + p.live, 0);
 
+  // every effect mesh sets the shared light before it draws (the pools and the mud surfaces)
+  group.traverse((o) => { if (o.isPoints || o.isMesh) o.onBeforeRender = viewSun; });
   setLight();
   return { group, update, setEnabled, state, pools, parts, light, live, _v };
 }

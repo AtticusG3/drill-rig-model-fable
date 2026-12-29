@@ -298,8 +298,10 @@ export function buildMudSystem(hoist, bop) {
     flowlineOutlet: flowPts[flowPts.length - 1].clone(),
     possumBelly: { x: tankX - 0.2, y: th + 1.6, z: sz + tw / 2 - 0.1, length: 7.5, width: 0.6 },
     // screen deck: basket centre, deck height above it, size, and the basket's tilt about X
-    screens: shakerXs.map((x) => ({ x, y: th + 0.95, z: sz - 0.1, deck: 0.29, length: 2.2, width: 1.7, tilt: -4 * Math.PI / 180 })),
-    tankTops: [sz, ...L.mudTankZs].map((z) => ({ x: tankX, y: th + 0.06, z, length: tl - 0.2, width: tw - 0.2 })),
+    // and how far the basket's underside is below its centre
+    screens: shakerXs.map((x) => ({ x, y: th + 0.95, z: sz - 0.1, deck: 0.29, under: 0.25, length: 2.2, width: 1.7, tilt: -4 * Math.PI / 180 })),
+    // tank tops (the static mud surface), and the width of the grating walkway along their +Z edge
+    tankTops: [sz, ...L.mudTankZs].map((z, i) => ({ x: tankX, y: th + 0.06, z, length: tl - 0.2, width: tw - 0.2, walkway: i === 0 ? 0 : 0.9 })),
     agitators: L.mudTankZs.flatMap((z) => [tankX - 3, tankX + 3].map((x) => ({ x, z: z - 0.4 }))),
   };
 

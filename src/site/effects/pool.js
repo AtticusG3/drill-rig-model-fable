@@ -34,17 +34,20 @@ export function createEffectLight() {
     uLampPos: { value: Array.from({ length: LAMP_COUNT }, () => new THREE.Vector3(0, -1000, 0)) },
     uLampCol: { value: new THREE.Color(0, 0, 0) },
     uSunView: { value: new THREE.Vector3(0, 1, 0) },
+    uSkyZen: { value: new THREE.Color(0.2, 0.35, 0.7) },     // sky at the zenith and the horizon, for reflections
+    uSkyHor: { value: new THREE.Color(0.55, 0.7, 0.85) },
   };
 }
 
 const vertexShader = `
-  attribute float aSize; attribute float aAlpha; attribute vec3 aColor; attribute float aFloor;
+  attribute float aSize; attribute float aAlpha; attribute vec3 aColor; attribute float aFloor; attribute float aShape;
   uniform float uScale;
   uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uAmb;
   uniform vec3 uLampPos[${LAMP_COUNT}]; uniform vec3 uLampCol;
-  varying float vAlpha; varying vec3 vColor; varying float vAbove; varying float vSpan; varying float vSeed;
+  varying float vAlpha; varying vec3 vColor; varying float vAbove; varying float vSpan; varying float vSeed; varying float vShape;
   void main() {
     vAlpha = aAlpha;
+    vShape = aShape;
     vSeed = fract(float(gl_VertexID) * 0.618034);
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vec4 mv = viewMatrix * wp;
@@ -77,7 +80,7 @@ const vertexShader = `
 
 const fragmentShader = `
   uniform vec3 uSunView; uniform vec3 uSunCol;
-  varying float vAlpha; varying vec3 vColor; varying float vAbove; varying float vSpan; varying float vSeed;
+  varying float vAlpha; varying vec3 vColor; varying float vAbove; varying float vSpan; varying float vSeed; varying float vShape;
   void main() {
     vec2 p = gl_PointCoord - 0.5;
     // fragment height above the floor, from the sprite centre and the row in the sprite
@@ -92,8 +95,20 @@ const fragmentShader = `
     if (a < 0.003) discard;
     gl_FragColor = vec4(vColor, a);
 #else
+    if (above < 0.0) discard;
+    if (vShape > 0.5) {
+      // a cutting: an irregular flat chip with a few facets, turned by its own seed
+      float ang = atan(p.y, p.x) + vSeed * 6.2832;
+      float r = length(p) * 2.0 * (1.0 + 0.28 * sin(ang * 3.0 + vSeed * 5.0) + 0.16 * sin(ang * 5.0 + vSeed * 11.0));
+      if (r > 0.92) discard;
+      float facet = fract(sin(floor((ang + 3.1416) * 0.95) * 12.9898 + vSeed * 78.233) * 43758.5453);
+      gl_FragColor = vec4(vColor * (0.62 + 0.5 * facet), vAlpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
     float r2 = dot(p, p) * 4.0;
-    if (r2 > 1.0 || above < 0.0) discard;
+    if (r2 > 1.0) discard;
     vec3 n = vec3(p.x * 2.0, -p.y * 2.0, sqrt(1.0 - r2));
     float lit = 0.55 + 0.45 * max(dot(n, uSunView), 0.0);
     float spec = pow(max(dot(reflect(-uSunView, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
@@ -119,6 +134,7 @@ export class EffectPool {
     this.size = new Float32Array(capacity);
     this.alpha = new Float32Array(capacity);
     this.floor = new Float32Array(capacity);
+    this.shape = new Float32Array(capacity);     // mud pool: 0 a round drop, 1 a cutting chip
     this.life = new Float32Array(capacity);
     this.span = new Float32Array(capacity);
     this.size0 = new Float32Array(capacity);
@@ -139,7 +155,8 @@ export class EffectPool {
     geom.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
     geom.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
     geom.setAttribute('aFloor', new THREE.BufferAttribute(this.floor, 1));
-    for (const k of ['position', 'aColor', 'aSize', 'aAlpha', 'aFloor']) geom.attributes[k].setUsage(THREE.DynamicDrawUsage);
+    geom.setAttribute('aShape', new THREE.BufferAttribute(this.shape, 1));
+    for (const k of ['position', 'aColor', 'aSize', 'aAlpha', 'aFloor', 'aShape']) geom.attributes[k].setUsage(THREE.DynamicDrawUsage);
     const def = SHADER_DEFS[kind];
     this.material = new THREE.ShaderMaterial({
       transparent: true,
@@ -157,7 +174,7 @@ export class EffectPool {
   }
 
   /** Emit one particle. `color` is a THREE.Color (linear). Returns the slot. */
-  emit(x, y, z, vx, vy, vz, { life = 2, size = 1, grow = 1, alpha = 0.4, color, gravity = 0, drag = 0, lift = 0, floor = 0 }) {
+  emit(x, y, z, vx, vy, vz, { life = 2, size = 1, grow = 1, alpha = 0.4, color, gravity = 0, drag = 0, lift = 0, floor = 0, shape = 0 }) {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
     const j = i * 3;
@@ -166,7 +183,7 @@ export class EffectPool {
     this.col[j] = color.r; this.col[j + 1] = color.g; this.col[j + 2] = color.b;
     this.life[i] = life; this.span[i] = life;
     this.size0[i] = size; this.grow[i] = grow; this.alpha0[i] = alpha; this.gravity[i] = gravity;
-    this.drag[i] = drag; this.lift[i] = lift; this.floor[i] = floor;
+    this.drag[i] = drag; this.lift[i] = lift; this.floor[i] = floor; this.shape[i] = shape;
     this.size[i] = size; this.alpha[i] = 0;
     this.emitted++;
     return i;
@@ -216,6 +233,7 @@ export class EffectPool {
       a.aAlpha.needsUpdate = true;
       a.aColor.needsUpdate = true;
       a.aFloor.needsUpdate = true;
+      a.aShape.needsUpdate = true;
     }
     this.dirty = live > 0;
   }
