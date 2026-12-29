@@ -163,7 +163,7 @@ export function buildHoistingAssembly(mast) {
     const m = beamBetween(v3(sx * 0.62, 20, z), v3(sx * 0.62, 30, z), 0.02, MATERIALS.wireRope);
     m.castShadow = false;
     lines.add(m);
-    runs.push({ mesh: m, x: sx * 0.62, z });
+    runs.push({ mesh: m, x: sx * 0.62, side: sx, z });
   }
   const crownRopeY = mast.crownSheaveY;
 
@@ -206,9 +206,14 @@ export function buildHoistingAssembly(mast) {
         lastQ = q;
         group.position.set(0, q, 0);
         group.updateMatrixWorld(true);
+        // the crown sheaves are larger than the block's, so each run leans out to where it touches the crown
+        // groove without a corner
+        const drop = crownRopeY - (q + sheaveY);
+        const leave = Math.acos(mast.crownRopeR / Math.hypot(0.62, drop)) - Math.atan2(drop, 0.62);
+        const topX = Math.cos(leave) * mast.crownRopeR, topY = crownRopeY + Math.sin(leave) * mast.crownRopeR;
         for (const r of runs) {
           _a.set(r.x, q + sheaveY, r.z);
-          _b.set(r.x, crownRopeY, r.z);
+          _b.set(r.side * topX, topY, r.z);
           updateBeam(r.mesh, _a, _b, 0.02);
         }
         for (const s of blockSheaves) s.rotation.y += dq / blockSheaveR;
