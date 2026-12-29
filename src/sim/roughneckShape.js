@@ -196,9 +196,10 @@ export function roughneckShape(s) {
     axes.forEach(({ x, z }, i) => {
       const AB = i ? 'B' : 'A';
       add(`spin${S}${AB}`, 'roller', side, 'roller', [rod(H(x, s0, z), H(x, s1, z), RN.roller)]);
-      // a stripe each side of the roller, standing just proud of its surface so it never fights it for depth
+      // a stripe each side of the roller, standing just proud of its surface so it never fights it for depth.
+      // Positive spin turns the pipe to the right (clockwise from above), so the rollers turn to the left
       const stripes = [0, Math.PI].map((a0) => {
-        const a = p.spin + a0, rad = e.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a));
+        const a = a0 - p.spin, rad = e.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a));
         const tan = V().crossVectors(Y, rad);
         return { type: 'box', centre: H(x, (s0 + s1) / 2, z).addScaledVector(rad, RN.roller + L.roughneckMarkProud - st.half), axes: [rad, Y.clone(), tan], half: [st.half, (s1 - s0) / 2 - st.trim, st.half] };
       });
