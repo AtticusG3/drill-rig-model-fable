@@ -208,15 +208,25 @@ FinOut finishSurface(vec3 base) {
     col = mix(col, col * vec3(0.66, 0.62, 0.6) + vec3(0.012, 0.006, 0.003), clamp(trk, 0.0, 1.0));
     rough = mix(rough, 0.86, trk);
     float wet = smoothstep(0.25, 0.75, mk.g * (0.65 + 0.7 * fine));
-    col = mix(col, FIN_MUD_WET * (0.85 + 0.3 * fine), wet * 0.92);
-    rough = mix(rough, 0.16 + 0.12 * fine, wet);
-    // oil: a black, glossy core with a sharp edge, inside a wider ring of soaked, darkened dust
+    /* wet mud on the pad: red clay slurry, a deep saturated red-brown that is lighter than shade and
+       much warmer, with a darker wetter core and a satin sheen, so it reads as mud from the
+       Overview and not as shadow. A thin dried rim, paler than the gravel, marks its edge */
+    float core = smoothstep(0.55, 0.95, mk.g * (0.7 + 0.6 * fine));
+    vec3 slurry = mix(vec3(0.16, 0.055, 0.024), vec3(0.085, 0.03, 0.014), core) * (0.88 + 0.24 * fine);
+    float rim = smoothstep(0.08, 0.25, mk.g * (0.65 + 0.7 * fine)) * (1.0 - wet);
+    col = mix(col, col * vec3(1.12, 1.02, 0.95) + vec3(0.015, 0.008, 0.004), rim * 0.6);
+    col = mix(col, slurry, wet * 0.95);
+    rough = mix(rough, 0.3 + 0.12 * fine - 0.12 * core, wet);
+    // oil: a black, glossy core with a sharp edge, inside a wider ring of soaked, darkened dust.
+    // The soaked ring is a warm dark chocolate and the core warm black, so neither reads as the cool
+    // blue shade the skids cast
     float oilN = mk.b * (0.7 + 0.6 * finNoise2(w * 0.9 + 4.0));
-    col *= 1.0 - 0.4 * smoothstep(0.05, 0.3, oilN);
-    float oil = smoothstep(0.28, 0.45, oilN);
-    col = mix(col, FIN_OIL * 1.3 + col * 0.05, oil * 0.95);
+    float soak = smoothstep(0.05, 0.3, oilN);
+    col = mix(col, col * vec3(0.5, 0.38, 0.3), soak * 0.85);
+    float oil = smoothstep(0.28, 0.42, oilN);
+    col = mix(col, vec3(0.03, 0.02, 0.012) + col * 0.04, oil * 0.95);
     // satin, not mirror: a mirror finish shows the blue sky and reads as water from above
-    rough = mix(rough, 0.42, oil);
+    rough = mix(rough, 0.34, oil);
     col *= 1.0 - mk.a * 0.7;
     o.ao = (1.0 - mk.a * 0.75) * mix(gnr.a * 0.6 + 0.4, 1.0, max(wet, toEarth));
     col *= mix(mix(0.85, 1.0, gnr.a), 1.0, max(wet, toEarth));
@@ -257,11 +267,14 @@ FinOut finishSurface(vec3 base) {
     float smear = smoothstep(0.45, 0.8, finNoise(P * 0.55) * 0.7 + finNoise(P * 2.1) * 0.3);
     col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), smear * 0.55);
     vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
-    // wet mud lies on the mats round the rig and along the catwalk; it shines
-    float mwet = smoothstep(0.2, 0.6, mk.g * (0.7 + 0.6 * finNoise(P * 0.9)));
-    col = mix(col, FIN_MUD_WET * (0.85 + 0.3 * grime), mwet * 0.9);
+    // wet mud lies on the mats round the rig and along the catwalk: the same red clay slurry as on
+    // the pad (most of the mud near the rig is on the mats), darker in its wettest core, satin
+    float mwN = mk.g * (0.7 + 0.6 * finNoise(P * 0.9));
+    float mwet = smoothstep(0.2, 0.6, mwN);
+    float mcore = smoothstep(0.55, 0.95, mwN);
+    col = mix(col, mix(vec3(0.16, 0.055, 0.024), vec3(0.085, 0.03, 0.014), mcore) * (0.85 + 0.3 * grime), mwet * 0.92);
     col *= 1.0 - mk.a * 0.45;
-    rough = mix(mix(0.8, 0.95, tn.z), 0.3, mwet); roughW = 1.0; metal = 0.0; metalW = 1.0;
+    rough = mix(mix(0.8, 0.95, tn.z), 0.32 - 0.1 * mcore, mwet); roughW = 1.0; metal = 0.0; metalW = 1.0;
     if (an2.y > 0.5) { o.n = finNormal(tn, N, vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, 0.0), 0.8); o.nW = 1.0; }
     dirtK = 0.5;
   } else if (kind > 7.5 && kind < 8.5) {

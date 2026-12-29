@@ -98,14 +98,15 @@ export function buildPadMask({ routes = {}, boxes = [] } = {}) {
   const wet = (x, z, d, w) => 1 - smooth(0, w, d + ragged(x, z));
   stamp(F, 'g', -9, -9, 9, 9, (x, z) => wet(x, z, Math.hypot(x, z) - 3.2, 3.0));                         // round the cellar
   // the substructure stands in it: mud run off the floor spreads past the footprint, so it shows from above
-  stamp(F, 'g', -L.floorX / 2 - 6, -L.floorZ / 2 - 6, L.floorX / 2 + 6, L.floorZ / 2 + 6,
-    (x, z) => 0.9 * wet(x, z, boxDist(x, z, 0, 0, L.floorX / 2, L.floorZ / 2) - 0.5 + ragged(x, z) * 1.6, 4.5) * (0.6 + 0.6 * nz1(x, z, 0.5)));
+  // it reaches a few metres past the mats in tongues and puddles, so it reads beside the rig from the Overview
+  stamp(F, 'g', -L.floorX / 2 - 9, -L.floorZ / 2 - 9, L.floorX / 2 + 9, L.floorZ / 2 + 9,
+    (x, z) => 0.95 * wet(x, z, boxDist(x, z, 0, 0, L.floorX / 2, L.floorZ / 2) - 1.5 + ragged(x, z) * 2.2, 5.5) * (0.55 + 0.7 * nz1(x, z, 0.5)));
   // carried out on boots and pipe from the V-door along the catwalk, and back to the shakers
   stamp(F, 'g', -3, L.floorZ / 2, 3, L.floorZ / 2 + 14, (x, z) => 0.8 * wet(x, z, Math.abs(x) - 2.4, 2.0) * (1 - smooth(3, 14, z - L.floorZ / 2)));
   stamp(F, 'g', -3, L.shakerTankZ, 4, -L.floorZ / 2, (x, z) => 0.55 * wet(x, z, Math.abs(x - 0.6) - 1.0, 1.8) * (0.4 + 0.8 * nz2(x, z, 0.4)));
   stamp(F, 'g', -2, -15, 3, 1, (x, z) => 0.8 * wet(x, z, boxDist(x, z, 0.6, -7, 0.4, 7), 1.0));          // drips under the flowline
   stamp(F, 'g', tankX - tl / 2 - 4, L.shakerTankZ - tw / 2 - 4, tankX + tl / 2 + 4, L.shakerTankZ + tw / 2 + 4,
-    (x, z) => wet(x, z, boxDist(x, z, tankX, L.shakerTankZ, tl / 2, tw / 2) - 0.4, 2.4));                // round the shakers
+    (x, z) => wet(x, z, boxDist(x, z, tankX, L.shakerTankZ, tl / 2, tw / 2) - 1.2, 3.0));                // round the shakers, spreading past the skid
   stamp(F, 'g', tankX + tl / 2 - 1, L.shakerTankZ - 5, tankX + tl / 2 + 7, L.shakerTankZ + 5,
     (x, z) => wet(x, z, boxDist(x, z, tankX + tl / 2 + 2.4, L.shakerTankZ, 2.0, 2.6), 1.6));             // cuttings pile at the shaker end
   for (const z of L.mudTankZs) {
@@ -118,12 +119,15 @@ export function buildPadMask({ routes = {}, boxes = [] } = {}) {
   const pumpX0 = Math.min(...L.mudPumpXs) - 1.9, pumpX1 = Math.max(...L.mudPumpXs) + 1.9;
   // each pump skid is 3.2 x 7.6 m; oil weeps from the fluid end and the crankcase and spreads past the skid
   for (const px of L.mudPumpXs) {
-    stamp(F, 'b', px - 6, L.mudPumpZ - 8, px + 6, L.mudPumpZ + 8, (x, z) => 0.95 * (1 - smooth(0.2, 2.6, boxDist(x, z, px, L.mudPumpZ, 1.6, 3.8) + ragged(x, z) * 1.4)));
+    // spreading a metre or two past the skid, so it shows beside the pump and not only under it
+    stamp(F, 'b', px - 7, L.mudPumpZ - 9, px + 7, L.mudPumpZ + 9, (x, z) => 0.95 * (1 - smooth(0.8, 3.4, boxDist(x, z, px, L.mudPumpZ, 1.6, 3.8) + ragged(x, z) * 1.4)));
   }
   stamp(F, 'b', pumpX0 - 2, L.mudPumpZ - 6, pumpX1 + 2, L.mudPumpZ + 6, (x, z) => 0.35 * (1 - smooth(0, 2.5, boxDist(x, z, (pumpX0 + pumpX1) / 2, L.mudPumpZ, (pumpX1 - pumpX0) / 2, 4) + ragged(x, z))));
   // generator containers are 12 x 3 m with the engine at the exhaust (-X) end
   for (const gz of L.generatorZs) {
-    stamp(F, 'b', L.generatorX - 10, gz - 5, L.generatorX + 8, gz + 5, (x, z) => 0.85 * (1 - smooth(0.0, 2.4, boxDist(x, z, L.generatorX - 3.5, gz, 3.0, 1.5) + ragged(x, z) * 1.3)));
+    stamp(F, 'b', L.generatorX - 11, gz - 6, L.generatorX + 8, gz + 6, (x, z) => 0.85 * (1 - smooth(0.6, 3.2, boxDist(x, z, L.generatorX - 3.5, gz, 3.0, 1.5) + ragged(x, z) * 1.3)));
+    // a fuelling and service patch on the open, sunlit side by the engine end, where it is seen
+    stamp(F, 'b', L.generatorX - 12, gz - 3, L.generatorX - 4, gz + 3, (x, z) => 0.9 * (1 - smooth(0.4, 1.8, Math.hypot((x - (L.generatorX - 7.8)) * 0.8, z - gz - 0.6) + ragged(x, z) * 0.9)));
   }
   const [fx, , fz] = L.fuelTank;
   stamp(F, 'b', fx - 6, fz - 9, fx + 6, fz + 9, (x, z) => 0.6 * (1 - smooth(-1, 1.5, boxDist(x, z, fx, fz, 3.2, 6.2) + ragged(x, z))));
