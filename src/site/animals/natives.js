@@ -484,9 +484,12 @@ export const LIE_SHAPE = {
   arm: 0.05, fore: -1.35,   // forearms folded down, paws on the ground in front of the chest
   dozeFore: -1.5,
   legs: [
-    { thigh: -1.4, shin: 1.0, out: 0.05, upper: 0, tailCurve: 0.5 },
-    { thigh: -1.3, shin: 0.9, out: 0.09, upper: 0, tailCurve: -0.6 },
-    { thigh: -1.5, shin: 1.1, out: 0.03, upper: 0, tailCurve: 0.25 },
+    // head up and turned a little, tail curving well round to one side
+    { thigh: -1.4, shin: 1.0, out: 0.05, upper: 0, tailCurve: 0.6, neck: -0.85, head: 0.55, turn: 0.35 },
+    // head low and forward, legs splayed a little wider, tail nearly straight
+    { thigh: -1.3, shin: 0.9, out: 0.1, upper: 0, tailCurve: -0.15, neck: 0.05, head: 0.05, turn: -0.15 },
+    // folded tighter, head mid height turned well round the other way, tail curving the other way
+    { thigh: -1.5, shin: 1.1, out: 0.03, upper: 0, tailCurve: -0.7, neck: -0.4, head: 0.3, turn: -0.9 },
   ],
 };
 const _lieCache = new Map();
@@ -603,6 +606,11 @@ function buildLie(P, side, doze, rollK, variant = 0) {
     // dozing head let down on the neck's own bend (no roll, no side turns)
     for (const leg of ['L', 'R']) { P[`arm${leg}`].rx = L.arm; P[`fore${leg}`].rx = lerp(L.fore, L.dozeFore ?? L.fore, doze); P[`thigh${leg}`].rz = s * V.out * (leg === 'L' ? 1 : -1); }
     if (doze > 0) P.chest.rx = -0.2 + (L.dozeChest ?? 0.25) * doze;
+    // each shape holds its head its own way: higher or lower, and turned a little to one side
+    P.neck.rx = lerp(V.neck ?? L.neck, L.dozeNeck, doze);
+    P.head.rx = lerp(V.head ?? L.head, 0.25, doze);
+    P.neck.ry = s * (V.turn || 0) * 0.6 * (1 - doze);
+    P.head.ry = s * (V.turn || 0) * 0.4 * (1 - doze);
     return;
   }
   // 2. roll it over about the line of the spine in the world, the whole of the hindquarters and

@@ -318,9 +318,9 @@ const ROO_SHADOW = 1.7;
  * turn towards the down side], measured from the posed model.
  */
 const LIE_PRINTS = [
-  { body: [0.12, -0.01, 0.41, 0.19, 0.02], tail: [-0.74, -0.24, 0.48, 0.1, 0.61] },
-  { body: [0.13, -0.01, 0.39, 0.2, 0.03], tail: [-0.77, 0.02, 0.46, 0.11, -0.21] },
-  { body: [0.11, -0.01, 0.41, 0.18, 0.02], tail: [-0.78, -0.2, 0.49, 0.09, 0.42] },
+  { body: [0.11, -0.01, 0.4, 0.19, 0.02], tail: [-0.73, -0.26, 0.47, 0.11, 0.68] },
+  { body: [0.13, -0.01, 0.39, 0.2, 0.03], tail: [-0.79, -0.09, 0.46, 0.08, 0.14] },
+  { body: [0.11, -0.01, 0.4, 0.18, 0.02], tail: [-0.79, 0.04, 0.47, 0.12, -0.26] },
 ];
 const ROO_KEEP = 0.15;                              // metres a moving kangaroo keeps outside the gap
 const ROO_LANE = 3;                                  // metres between lanes, across the trip line
@@ -437,6 +437,9 @@ function buildNatives(roos, emus, rnd) {
   const watch = new Set();
   while (watch.size < 2) watch.add(Math.floor(rr() * ROO_N));
   mob.forEach((r, i) => { r.lieUp = !watch.has(i); r.lie = r.lieWant = r.lieUp ? 1 : 0; r.doze = r.dozeWant = r.lieUp && rr() < 0.4 ? 1 : 0; });
+  // the three resting shapes dealt out in turn among the ones that rest (dealt by place in the mob,
+  // two of the shapes could go only to watchers and never be seen resting)
+  { let n = 0; mob.forEach((r) => { if (r.lieUp) r.lieVariant = n++ % 3; }); }
   // the emus draw on a stream of their own, so nothing the kangaroos do can move them
   const er = mulberry32(5151);
   const birds = [];
