@@ -341,29 +341,39 @@ FinOut finishSurface(vec3 base) {
          mud out along them; oily grime gathers round the machines */
       vec2 w = P.xz;
       float wob = (finNoise(P * 0.9 + 3.0) - 0.5) * 0.5;
+      // distances to the drawworks skid, the roughneck track and the foot of each mast leg
+      float sdW = finBoxSd(w - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-1.8, -1.3), vec2(1.8, 1.3));
+      float sdR = finBoxSd(w, vec2(1.4, -0.75), vec2(5.4, 0.75));
+      float sdL = length(abs(w) - vec2(${n(L.mastBaseHalfX)}, ${n(L.mastHalfZ)})) - 0.55;
       float dPath = min(min(finSegD(w, vec2(0.0), vec2(7.6, -4.5)), finSegD(w, vec2(0.0), vec2(-7.6, 4.5))),
                         min(finSegD(w, vec2(0.0, 2.2), vec2(0.0, 6.0)), finSegD(w, vec2(-4.2, 1.2), vec2(-1.6, 0.4))));
       dPath = min(dPath, abs(length(w) - 2.5));
-      float walk = (1.0 - smoothstep(0.3, 0.85, dPath + wob)) * (0.7 + 0.3 * finNoise(P * 3.1));
+      float walk = (1.0 - smoothstep(0.4, 0.75, dPath + wob)) * (0.75 + 0.25 * finNoise(P * 3.1));
       // only the raised lugs are rubbed bright; the valleys keep their grime
-      float lug = smoothstep(0.5, 0.75, pn.a);
-      vec3 bright = vec3(0.3, 0.29, 0.275) * (0.85 + 0.3 * grime);
-      col = mix(col, bright, walk * lug * 0.9);
+      float lug = mix(smoothstep(0.5, 0.75, pn.a), 0.8, smoothstep(0.012, 0.035, max(length(dpx), length(dpy))));
+      // rubbed steel: lighter than the grimed plate but well short of white, so it reads as wear and
+      // not as haze; the lower roughness and a little metal make it catch the light as well
+      vec3 bright = vec3(0.27, 0.26, 0.245) * (0.85 + 0.3 * grime);
+      col = mix(col, bright, walk * lug);
       // boots also keep the valleys clear of dust, which shows the darker steel there
       col *= 1.0 - walk * (1.0 - lug) * 0.25;
+      /* off the paths the deck is grimed dark brown: dried mud and oil worked into the plate, so the
+         bright paths read against it from the Drill Floor preset. Patchy over a metre or two */
+      float nearKit = max(1.0 - smoothstep(0.0, 2.5, min(min(sdW, sdR), sdL)), smoothstep(${n(L.floorX / 2 - 2.0)}, ${n(L.floorX / 2)}, max(abs(w.x), abs(w.y) * ${n(L.floorX / L.floorZ)})));
+      float offPath = (1.0 - walk) * smoothstep(0.34, 0.6, finNoise(P * 0.4 + 8.0) * 0.7 + nearKit * 0.45);
+      col = mix(col, col * vec3(0.4, 0.33, 0.28), offPath * 0.85);
       // bare steel, but rubbed matt: a polished finish mirrored the sky and read as blue patches
-      rough = mix(rough, 0.55, walk * lug); metal = mix(metal, 0.15, walk * lug);
+      rough = mix(rough, 0.48, walk * lug); metal = mix(metal, 0.25, walk * lug);
       // dried mud trodden out from the rotary along the same routes
-      float trod = walk * (1.0 - smoothstep(2.6, 6.5, length(w))) * smoothstep(0.45, 0.7, finNoise(P * 2.4) * 0.7 + finNoise(P * 8.0) * 0.3);
-      col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), trod * (1.0 - lug * 0.6) * 0.8);
+      float trod = walk * (1.0 - smoothstep(2.6, 7.5, length(w))) * smoothstep(0.4, 0.65, finNoise(P * 2.4) * 0.7 + finNoise(P * 8.0) * 0.3);
+      col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), trod * (1.0 - lug * 0.5) * 0.9);
       rough = mix(rough, 0.85, trod);
-      // oily grime round the drawworks skid and along the roughneck track
-      float sdW = finBoxSd(w - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-1.8, -1.3), vec2(1.8, 1.3));
-      float sdR = finBoxSd(w, vec2(1.4, -0.75), vec2(5.4, 0.75));
-      float oily = max(1.0 - smoothstep(0.0, 0.9, sdW + wob), 1.0 - smoothstep(0.0, 0.6, sdR + wob));
-      oily *= smoothstep(0.3, 0.6, finNoise(P * 1.7) * 0.6 + finNoise(P * 6.0) * 0.4);
-      col = mix(col, FIN_GREASE * 1.6 + col * 0.12, oily * 0.85);
-      rough = mix(rough, 0.3, oily); metal = mix(metal, 0.2, oily);
+      // oily grime round the drawworks skid, along the roughneck track, and at the foot of each mast
+      // leg, where grease and mud run down the leg and pool on the deck
+      float oily = max(max(1.0 - smoothstep(0.2, 1.5, sdW + wob), 1.0 - smoothstep(0.1, 1.1, sdR + wob)), 1.0 - smoothstep(0.1, 1.5, sdL + wob));
+      if (oily > 0.0) oily *= smoothstep(0.25, 0.5, finNoise(P * 1.7) * 0.6 + finNoise(P * 6.0) * 0.4);
+      col = mix(col, FIN_GREASE * 1.3 + col * 0.08, oily * 0.92);
+      rough = mix(rough, 0.25, oily); metal = mix(metal, 0.2, oily);
     }
   }
 
@@ -505,16 +515,18 @@ FinOut finishSurface(vec3 base) {
   float floorMud = 0.0;
   if (P.y > ${n(L.floorY - 0.15)} && P.y < ${n(L.floorY + 1.6)}) floorMud = 1.0;
   // |ragF| is under 0.9, so past 5.1 m from the well, or above knee height, there is no mud to draw
-  if (floorMud > 0.5 && rr < 5.1 && P.y < ${n(L.floorY + 0.85)}) {
+  if (floorMud > 0.5 && rr < 5.6 && P.y < ${n(L.floorY + 0.85)}) {
     // a wet film round the rotary with a ragged, fairly sharp edge, up to knee height on parts in it
     float hf = P.y - ${n(L.floorY)};
     float ragF = (finNoise(P * 1.3) - 0.5) * 1.3 + (finNoise(P * 4.6) - 0.5) * 0.45;
-    float film = 1.0 - smoothstep(2.5, 2.75, rr + ragF * 0.8);
+    // the film reaches further towards the V-door (+Z), where stands come in wet and drain
+    float rrF = length(vec2(P.x, P.z > 0.0 ? P.z * 0.72 : P.z));
+    float film = 1.0 - smoothstep(2.9, 3.15, rrF + ragF * 0.8);
     float lowF = 1.0 - smoothstep(0.12, 0.85, hf);
     // splashes thrown out when a connection is broken: small sharp spots, thinning with distance
     float sw = clamp(px * 3.0, 0.025, 0.2);
     float sn = finNoise(P * 5.5) * 0.75 + finNoise(P * 1.2 + 2.0) * 0.35;
-    float drops = smoothstep(0.8 - sw, 0.8 + sw, sn) * (1.0 - smoothstep(2.4, 4.2, rr + ragF));
+    float drops = smoothstep(0.76 - sw, 0.76 + sw, sn) * (1.0 - smoothstep(2.6, 4.6, rr + ragF));
     mud = max(film * 0.95, drops * 0.85) * lowF;
   } else if (P.y < ${n(L.floorY - 0.15)} && rr < 4.2) {
     float run = smoothstep(0.5, 0.72, finNoise(vec3(P.x * 3.2, P.y * 0.3, P.z * 3.2)) * 0.8 + finNoise(P * 5.0) * 0.2);
@@ -555,7 +567,8 @@ FinOut finishSurface(vec3 base) {
      settles on top of every horizontal member. All placed by position (the mast is one merged
      mesh per material), so nothing here costs a draw call */
   float mastZone = 0.0;
-  if (P.y > ${n(L.floorY + 1.2)} && P.y < ${n(L.mastTopY + 3.0)} && abs(P.x) < ${n(L.mastBaseHalfX + 0.6)} && abs(P.z) < ${n(L.mastHalfZ + 0.6)}) {
+  // from the floor up: the bottom metre of the legs takes the mud thrown up from the floor
+  if (P.y > ${n(L.floorY + 0.05)} && P.y < ${n(L.mastTopY + 3.0)} && abs(P.x) < ${n(L.mastBaseHalfX + 0.6)} && abs(P.z) < ${n(L.mastHalfZ + 0.6)}) {
     mastZone = 1.0;
     float fromTop = ${n(L.crownUndersideY)} - P.y;
     // drips: narrow runs under the sheave line, longest near the crown, fading over 12 m
@@ -565,8 +578,8 @@ FinOut finishSurface(vec3 base) {
       grease = max(grease, smoothstep(0.58, 0.66, runN) * under * 0.85);
     }
     // guide rail faces where the dolly rollers run: a dark greasy band down the whole rail
-    float railBand = (1.0 - smoothstep(0.12, 0.32, length(rl))) * step(${n(L.floorY + 1.0)}, P.y);
-    if (railBand > 0.0) grease = max(grease, railBand * (0.75 + 0.25 * finNoise(P * vec3(3.0, 0.3, 3.0))));
+    float railBand = (1.0 - smoothstep(0.16, 0.42, length(rl))) * step(${n(L.floorY + 1.0)}, P.y);
+    if (railBand > 0.0) grease = max(grease, railBand * (0.85 + 0.15 * finNoise(P * vec3(3.0, 0.3, 3.0))));
   }
   /* rubbed and grimed by the travelling block, pipe and hoses: the lower mast members round the
      well centre lane, and the V-door face where stands swing in and out */
@@ -574,7 +587,7 @@ FinOut finishSurface(vec3 base) {
   if (mastZone > 0.5) {
     float nearWell = 1.0 - smoothstep(1.9, 3.0, length(P.xz));
     float vdoor = (1.0 - smoothstep(0.0, 0.7, abs(P.z - ${n(L.mastHalfZ)}))) * (1.0 - smoothstep(${n(L.floorY + 2.0)}, ${n(L.monkeyBoardY + 2.0)}, P.y)) * (1.0 - smoothstep(1.6, 3.4, abs(P.x)));
-    lane = max(nearWell, vdoor * 0.8);
+    lane = max(nearWell, vdoor * 0.8) * step(${n(L.floorY + 1.2)}, P.y);
     if (lane > 0.0) lane *= smoothstep(0.35, 0.65, finNoise(Q * 2.2) * 0.6 + finNoise(Q * 7.5) * 0.4);
   }
   /* grease and black grime on the drill floor machines, where parts turn or slide: the rotary
@@ -586,8 +599,11 @@ FinOut finishSurface(vec3 base) {
     float dw = (1.0 - smoothstep(-0.1, 0.25, sdDw)) * (1.0 - smoothstep(1.2, 2.2, h)) * (0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.25, abs(abs(P.z - ${n(dwZ)}) - 0.85))));
     float sdRn = finBoxSd(P.xz, vec2(1.2, -0.8), vec2(5.6, 0.8));
     float rn = (1.0 - smoothstep(-0.1, 0.2, sdRn)) * (1.0 - smoothstep(0.5, 1.6, h));
-    float mach = max(rot * 0.9, max(dw * 0.8, rn * 0.75));
-    if (mach > 0.0) grease = max(grease, mach * smoothstep(0.35, 0.65, finNoise(Q * 3.5) * 0.6 + finNoise(Q * 11.0) * 0.4));
+    vec2 legF = abs(P.xz) - vec2(${n(L.mastBaseHalfX)}, ${n(L.mastHalfZ)});
+    float boot = (1.0 - smoothstep(0.5, 1.0, length(legF))) * (1.0 - smoothstep(0.12, 0.45, h));
+    float mach = max(max(rot * 0.9, max(dw * 0.8, rn * 0.75)), boot * 0.8);
+    // larger patches, and heavier towards the foot of each part, where it runs down and collects
+    if (mach > 0.0) grease = max(grease, mach * smoothstep(0.42, 0.62, finNoise(Q * 2.2) * 0.7 + finNoise(Q * 7.0) * 0.3 + (1.0 - smoothstep(0.05, 0.6, h)) * 0.35));
   }
   if (grease > 0.0) grease *= 0.7 + 0.3 * finNoise(Q * 8.0);
 
@@ -596,7 +612,8 @@ FinOut finishSurface(vec3 base) {
   dust *= dry;
   col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.82);
   rough = mix(rough, 0.95, dust); roughW = max(roughW, dust); metal = mix(metal, 0.0, dust); metalW = max(metalW, dust);
-  col = mix(col, mix(FIN_MUD_WET, FIN_MUD_FRESH, floorMud) * (0.8 + 0.4 * dn), mud * 0.93);
+  vec3 mudCol = mix(FIN_MUD_WET, mix(FIN_MUD_FRESH * vec3(0.9, 0.95, 1.0), FIN_MUD_WET * 1.3, 1.0 - smoothstep(1.2, 2.4, rr)), floorMud);
+  col = mix(col, mudCol * (0.8 + 0.4 * dn), mud * 0.95);
   // wet clay on the open deck is satin, not a mirror: at a mirror finish it showed the sky and
   // read as blue-grey patches rather than mud
   rough = mix(rough, mix(0.05 + 0.1 * dn, 0.42 + 0.12 * dn, floorMud), mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
@@ -612,20 +629,60 @@ FinOut finishSurface(vec3 base) {
     float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
     float light = smoothstep(0.3, 0.5, dot(base, vec3(0.3, 0.59, 0.11))) * (1.0 - smoothstep(0.08, 0.2, sat));
     float hm = P.y - ${n(L.floorY)};
+    // the film, runs and dust as before, from 1.2 m up; below that only the mud on the legs
+    float upper = step(1.2, hm);
+    light *= mix(1.0 - smoothstep(0.45, 0.7, length(abs(P.xz) - vec2(${n(L.mastBaseHalfX)}, ${n(L.mastHalfZ)}))), 1.0, upper);
     if (light > 0.0) {
     // the white paint sits high in the tone curve, so a light film hardly shows in sun: the film has
     // to take the paint well down, to a dusty grey-beige, to read at all
-    float film = (0.6 + 0.3 * (1.0 - smoothstep(2.0, 20.0, hm))) * (0.75 + 0.5 * finNoise(P * vec3(0.6, 0.12, 0.6) + 2.0));
+    // the film is patchy bay by bay (noise over about 6 m of height), so the mast is not one even grey
+    float bayN = finNoise(vec3(P.x * 0.15, P.y * 0.17, P.z * 0.15) + 2.0);
+    float film = (0.5 + 0.3 * (1.0 - smoothstep(2.0, 20.0, hm))) * (0.45 + 1.0 * bayN);
+    float vertM = 1.0 - smoothstep(0.3, 0.6, abs(N.y));
     // narrow runs of grime down the legs from every node, where rain carries the dust
-    float tears = smoothstep(0.62, 0.7, finNoise(vec3(Q.x * 9.0 + Q.z * 9.0, Q.y * 0.4, 5.0))) * (1.0 - smoothstep(0.3, 0.6, abs(N.y)));
-    col = mix(col, col * vec3(0.42, 0.34, 0.27) + vec3(0.008, 0.003, 0.001), clamp(film + tears * 0.35, 0.0, 1.0) * light * (1.0 - grease));
-    float topDust = smoothstep(0.35, 0.8, N.y) * (0.55 + 0.45 * finNoise(Q * 4.0));
+    float tears = smoothstep(0.62, 0.7, finNoise(vec3(Q.x * 9.0 + Q.z * 9.0, Q.y * 0.4, 5.0))) * vertM;
+    col = mix(col, col * vec3(0.46, 0.4, 0.34) + vec3(0.006, 0.003, 0.001), clamp(film + tears * 0.35, 0.0, 1.0) * light * upper * (1.0 - grease));
+    /* rust runs: orange-brown streaks down the vertical faces below every ring of the mast, where
+       water stands in the joints and the paint has cracked. Ring every ${n((L.mastTopY - L.mastBaseY) / L.mastBays)} m; a run is longest just
+       under the joint and fades over about 2.5 m. Wide and saturated enough to show as rust-coloured
+       flecks on the legs from the opening view, where a leg is about 3 pixels wide */
+    float belowRing = (1.0 - fract((P.y - ${n(L.mastBaseY)}) / ${n((L.mastTopY - L.mastBaseY) / L.mastBays)})) * ${n((L.mastTopY - L.mastBaseY) / L.mastBays)};
+    // each run's length is its own (noise along the leg), from about 1 to 3 m
+    float runN = finNoise(vec3(Q.x * 3.4 + Q.z * 3.4, 0.0, 9.0));
+    float runLen = 1.0 - smoothstep(0.1, 1.2 + 2.0 * runN, belowRing);
+    float rustRun = 0.0;
+    if (runLen * vertM * upper > 0.0) rustRun = smoothstep(0.52, 0.6, finNoise(vec3(Q.x * 3.4 + Q.z * 3.4, Q.y * 0.15, 9.0))) * runLen * vertM;
+    col = mix(col, FIN_RUST * (1.25 + 0.6 * dn) + vec3(0.03, 0.008, 0.0), rustRun * 0.9 * light * (1.0 - grease));
+    rough = mix(rough, 0.85, rustRun * light); roughW = max(roughW, rustRun * light);
+    /* below the crown: the top bays are black and brown with grease flung off the sheaves and with
+       rust, as on every working mast, so the top of the mast reads darker than its middle */
+    float fromCrown = ${n(L.crownUndersideY)} - P.y;
+    float crownG = (1.0 - smoothstep(2.0, 11.0, fromCrown)) * step(-3.0, fromCrown);
+    if (crownG > 0.0) {
+      float cg = crownG * (0.6 + 0.4 * finNoise(vec3(Q.x * 3.0 + Q.z * 3.0, Q.y * 0.5, 4.0)));
+      col = mix(col, mix(FIN_GREASE * 1.6, FIN_RUST * 0.7, 0.15 + 0.25 * dn), cg * 0.9 * light);
+      rough = mix(rough, 0.35, cg * light); roughW = max(roughW, cg * light);
+    }
+    /* the foot of the legs: red mud and dust thrown up from the floor, up to about 2.5 m with a
+       ragged top, heaviest on the lowest metre */
+    // only on the legs (within 0.7 m of a corner line), not the pipes, braces and kit between them
+    float onLeg = 1.0 - smoothstep(0.45, 0.7, length(abs(P.xz) - vec2(${n(L.mastBaseHalfX)}, ${n(L.mastHalfZ)})));
+    float footM = 0.0;
+    if (onLeg > 0.0 && hm < 2.2) {
+      float splash = smoothstep(0.35, 0.6, finNoise(Q * vec3(3.0, 1.2, 3.0) + 6.0));
+      // solid up to about a metre (ragged top), splashes above that to about two metres
+      float solid = 1.0 - smoothstep(0.7, 1.1, hm + (finNoise(vec3(Q.x * 1.7 + Q.z * 1.7, 0.0, 6.0)) - 0.5) * 0.6);
+      footM = max(solid, splash * (1.0 - smoothstep(1.2, 2.1, hm))) * onLeg;
+    }
+    col = mix(col, mix(FIN_MUD_DRY * 0.9, FIN_MUD_WET * 1.6, smoothstep(0.7, 1.0, footM)) * (0.85 + 0.3 * dn), footM * 0.9 * light);
+    rough = mix(rough, 0.75, footM * light); roughW = max(roughW, footM * light);
+    float topDust = smoothstep(0.35, 0.8, N.y) * (0.55 + 0.45 * finNoise(Q * 4.0)) * upper;
     col = mix(col, FIN_DUST * (0.9 + 0.2 * dn), topDust * 0.85 * light * (1.0 - grease));
     rough = mix(rough, 0.9, topDust * light); roughW = max(roughW, topDust * light);
     // black grime where the block, pipe and hoses rub the members (mast paint only: the top drive
     // and other yellow kit in the same space keep their own finish)
     float rub = lane * light * (1.0 - grease);
-    col = mix(col, FIN_GREASE * 2.2 + col * 0.15, rub * 0.65);
+    col = mix(col, FIN_GREASE * 2.2 + col * 0.15, rub * 0.8);
     rough = mix(rough, 0.4, rub); roughW = max(roughW, rub);
     }
   }

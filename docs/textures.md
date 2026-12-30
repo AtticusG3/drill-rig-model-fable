@@ -2,7 +2,7 @@
 
 # Textures
 
-> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2026-12-30 · **Owner:** @kevyn
 
 The site uses six photo-scanned texture sets, all under the CC0 1.0 public domain dedication. Rig geometry stays in code. The textures give the pad, the red earth, the rig mats and the deck plate their surfaces, and the wear pack gives every painted part its chips, rust and grime.
 
@@ -47,6 +47,8 @@ The script downloads the 2K sources once into the cache folder and writes both t
 
 The textures carry no dirt themselves. `src/finish/shader.js` adds it in one shader patch shared by every finished material, and `src/finish/padMask.js` bakes where the pad is worn or stained into a small seeded data texture.
 
+The patterns come from a 256 x 256 seeded value-noise table made in code (`src/finish/textures.js`, nothing to download), read with one filtered fetch where the first version hashed eight corners. The pad and its edge bank compile as their own shader program, and the other parts leave the pad's code out; terms are skipped outside the zones where they show. Anisotropic filtering is 4 on the colour sets, 2 on the normal sets and 1 on the wear pack (2, 1 and 1 on phones). Phones also get a lighter variant: one sample where desktops blend two, one noise octave where desktops use two, and no worn edges or crisp floor-kit rust.
+
 | Layer | Where | Look |
 |---|---|---|
 | Red dust | A band up to about 1.7 m on everything that stands on the ground, with a top edge that wanders over metres. Lighter on top faces. A thin coat everywhere else | Matt, lighter than dark paint |
@@ -54,12 +56,12 @@ The textures carry no dirt themselves. `src/finish/shader.js` adds it in one sha
 | Worn paint | Box edges and knocks | Chips to steel or rust, rubbed lighter edges |
 | Rust | Spots, thin streaks and broad runs down vertical faces | Matt orange-brown |
 | Drilling mud | The drill floor round the rotary, down the substructure, on the mats round it and a few metres past them, along the catwalk and flowline, at the shakers and past their skid, mud tanks and sump | Red clay slurry, a deep saturated red-brown with a darker, wetter core and a pale dried rim, satin. On the drill floor a satin coat of fresh red clay with a ragged edge and small sharp splash spots |
-| Drill floor wear | Worn paths from both stairs, the V-door and the driller's side to the rotary, and round it | Raised lugs of the deck plate rubbed to bare steel, with dried mud trodden along the paths |
-| Floor grease | Rotary housing, drawworks drum ends, bearings and skid, iron roughneck carriage and track, and the deck round them | Black and glossy, low down on the machines only |
+| Drill floor wear | Worn paths from both stairs, the V-door and the driller's side to the rotary, and round it, with patches of dark grime on the deck between them | Raised lugs of the deck plate rubbed to bare steel (the whole plate once a pixel covers several lugs), dried mud trodden along the paths; brown-black grime worked into the plate off them |
+| Floor grease | Rotary housing, drawworks drum ends, bearings and skid, iron roughneck carriage and track, the leg boots, and the deck round them and round the foot of each mast leg | Black and glossy, low down on the machines only |
 | Floor kit rust | Painted boxes and skids at least 0.3 m across standing on the drill floor | Crisp rust at the foot, out of chipped edges and corners, and narrow tears down the faces. Handrails, posts and small parts are left out |
 | Oil | Under the pumps and generators and a metre or two past their skids, a service patch at each generator's engine end, the fuel bund, power house and drawworks, plus older stains | A warm black satin core in a ring of soaked, dark chocolate dust |
 | Grease | Wire rope, top drive rails, crown and block sheaves, tool joint threads | Dark, glossy |
-| Mast | The white mast paint over its whole height, heavier on the lower bays; runs under the crown sheaves; both guide rails; members round the well centre lane and the V-door face below the racking board | A dusty warm grey film and narrow grime runs from the nodes, red dust on top of every horizontal member, grease runs and a greasy band down the rails, black grime where the block and pipe rub. Only light, unsaturated paint takes the film, so the yellow top drive, racking board rails and signs stay clean |
+| Mast | The white mast paint over its whole height, heavier on the lower bays and patchy bay by bay; runs under the crown sheaves and the top bays below the crown; both guide rails; members round the well centre lane and the V-door face below the racking board; the bottom two metres of each leg | A dusty warm grey film and narrow grime runs from the nodes, rust runs below every ring joint, red dust on top of every horizontal member, black grease and rust on the top bays, grease runs and a greasy band down the rails, black grime where the block and pipe rub, red mud splashed up the foot of the legs. Only light, unsaturated paint takes the film, so the yellow top drive, racking board rails and signs stay clean |
 
 ## Budgets
 
