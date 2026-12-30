@@ -231,6 +231,9 @@ function poseRoo(it, pose, root) {
   P.neck.ry += (it.headYaw || 0) * 0.5 * (1 - lie);
   P.earL.ry = 0.5 * Math.sin((it.t || 0) * 0.7 + it.phase0);
   P.earR.ry = -0.5 * Math.sin((it.t || 0) * 0.6 + it.phase0 * 2);
+  // dozing, both ears laid back along the neck
+  const dz = lie * clamp(it.doze || 0, 0, 1);
+  P.earL.rx += 0.9 * dz; P.earR.rx += 0.75 * dz;
   P.pelvis.oy += it.flight;
   blendFrom(it, P, it.mode, lie);
   root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading));
@@ -339,7 +342,7 @@ function poseRooBody(it, pose) {
     // each reach grows with the lie, so the pose leaves sitting smoothly
     // the underneath foot and both fore paws onto the ground: turns found once on the finished
     // lying shape and eased in, so getting down and up stays smooth
-    const reach = lieReach(s, it.doze || 0, it.lieVariant || 0), k = smooth01((lie - 0.5) / 0.5);
+    const reach = LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].aim ? [] : lieReach(s, it.doze || 0, it.lieVariant || 0), k = smooth01((lie - 0.5) / 0.5);
     for (const [bone, d, axis] of reach) P[bone][axis] += d * k;
     P.pelvis.oy -= Math.min(0, lowestVertex(P, NOT_TAIL));
     tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);      // a little more to the side as it rolls
@@ -351,6 +354,37 @@ function poseRooBody(it, pose) {
         P.pelvis.oy -= bodyLow;
         tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);
       }
+    }
+    // the laid-out legs and arms: any foot or paw lower than the haunch and flank props the body up
+    // off the ground; tip it up at its parent joint until it rests level with them, then let the
+    // body down
+    if (lie > 0.5 && LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].aim) {
+      settleLie(P, s, lie);
+      // the tail laid again at the body's new height, eased in with the same weight as the settle
+      const w = smooth01((lie - 0.5) / 0.5);
+      const was = TAIL.map((i) => [P[i].rx, P[i].ry, P[i].rz]);
+      tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);
+      TAIL.forEach((i, j) => {
+        _sq.setFromEuler(_se.set(was[j][0], was[j][1], was[j][2], 'XYZ'));
+        _sq2.setFromEuler(_se.set(P[i].rx, P[i].ry, P[i].rz, 'XYZ'));
+        _se.setFromQuaternion(_sq.slerp(_sq2, w), 'XYZ');
+        P[i].rx = _se.x; P[i].ry = _se.y; P[i].rz = _se.z;
+      });
+      // while it eases in, a tail dipping into the ground is lifted at its root rather than lifting
+      // the whole body off the ground
+      if (lowestVertex(P, TAIL, true) < 0) {
+        const q0 = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
+        lowestPoint(ROO_SKELETON, P, [], null);
+        const fw = _sa.setFromMatrixPosition(_pm[ROO_SKELETON.index.chest]).sub(_sp.setFromMatrixPosition(_pm[ROO_SKELETON.index.pelvis])).setY(0).normalize();
+        const across = new THREE.Vector3(fw.z, 0, -fw.x);
+        const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL, true); };
+        const way = h(0.1) > h(-0.1) ? 1 : -1;
+        let lo = 0, hi = 0.8;
+        if (h(way * hi) < 0) h(way * hi);
+        else { for (let n = 0; n < 12; n++) { const m = (lo + hi) / 2; if (h(way * m) < 0) lo = m; else hi = m; } h(way * hi); }
+      }
+      const tl = lowestVertex(P, TAIL, true);
+      if (tl < 0) P.pelvis.oy -= tl;
     }
   } else {
     // stand the pose on its feet, then let the fore paws and tail down onto the same ground
@@ -399,26 +433,39 @@ const ROO_LEGS = ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'].map((n
 
 /*
  * Lying on one side (side 1: the left side down), as red kangaroos lie up in the shade on a hot
- * day. Built in two steps so nothing sprawls: first the kangaroo lying on its front with every bone
- * in the plane of its body (the body along the ground, the hind legs folded forward under it with
- * the feet along the belly, the fore paws down, the head up, the tail straight back), then the
- * whole body rolled over about its spine onto the haunch, with the forequarters twisted part of the
- * way back so it props itself on the underneath elbow and keeps its head up. Dozing, the head goes
- * down. The upper hind leg is let down onto the lower one.
+ * day (notes on the reference photos are kept with the project's animal notes). Built in steps:
+ * first the kangaroo lying on its front with every bone in the plane of its body, then the whole
+ * body rolled over about its spine onto the haunch and flank, the forequarters twisted a little way
+ * back so the chest stays propped on the underneath elbow and the head stays up. Then each hind leg
+ * and arm is laid out bone by bone (layLegs): both hind legs out to the belly side with the thigh,
+ * shin and long foot each showing, the upper leg's knee above and ahead of the lower one, the
+ * underneath forearm planted along the ground. Last, any foot or paw that would prop the body up is
+ * lifted a little (settleLie), so the haunch and flank rest on the ground and the back stays long
+ * and low. Dozing, the head goes down.
  */
 export const LIE_SHAPE = {
-  pitch: 0.85,              // body along the ground (the bind pose spine already leans forward)
-  roll: 1.45,               // onto its side, about the spine
-  chestBack: 0.22,          // share of the roll the chest turns back
-  neckBack: 0.42,           // and the neck
-  neck: -0.45, head: 0.35,  // head up and level, the neck not stretched
+  pitch: 0.6,               // body along the ground (the bind pose spine already leans forward)
+  roll: 1.5,                // onto its side, about the spine
+  chestBack: 0.12,          // share of the roll the chest turns back (propped on the elbow)
+  neckBack: 0.95,           // and the neck, so the head is upright and both ears stand up
+  neck: 0.3, head: 0.15,    // head up off a low neck
   dozeNeck: 0.9,            // dozing, the neck let down so the chin rests near the ground
-  // hind legs stretched out in front of the belly, not folded under it: thigh forward, knee half
-  // open, foot pointing on forward; out to the belly side by `out`. Three variants, one per animal.
+  /*
+   * Three shapes, one per animal. `aim` gives each bone's direction as [forward, out to the belly
+   * side, up] in the frame of the lying body, for the underneath ('down') and the upper ('up') side.
+   * The rest (thigh, shin, out, upper) is the folded front-lying pose the roll starts from, and
+   * tailCurve how the tail curves along the ground.
+   */
   legs: [
-    { thigh: -1.7, shin: 0.55, out: 0.3, upper: 0.12, tailCurve: 0.35 },
-    { thigh: -1.55, shin: 0.4, out: 0.38, upper: 0.2, tailCurve: -0.8 },
-    { thigh: -1.85, shin: 0.7, out: 0.24, upper: 0.08, tailCurve: 0.5 },
+    { thigh: -1.7, shin: 0.55, out: 0.3, upper: 0.12, tailCurve: 0.35,
+      aim: { down: { thigh: [0.7, 0.15, 0.25], shin: [1, 0.25, -0.45], foot: [1, 0.1, 0], arm: [-0.35, 0.1, -0.9], fore: [1, 0.05, -0.05] },
+        up: { thigh: [1, 0.5, -0.1], shin: [0.45, 0.4, -0.6], foot: [1, 0.3, 0], arm: [0.3, 0.3, -0.9], fore: [0.9, 0.2, -0.3] } } },
+    { thigh: -1.55, shin: 0.4, out: 0.38, upper: 0.2, tailCurve: -0.8,
+      aim: { down: { thigh: [0.6, 0.2, 0.3], shin: [1, 0.35, -0.55], foot: [1, 0.2, 0], arm: [-0.25, 0.15, -0.9], fore: [1, 0.1, -0.05] },
+        up: { thigh: [0.9, 0.6, -0.12], shin: [0.1, 0.55, -0.7], foot: [1, 0.35, 0], arm: [0.4, 0.25, -0.85], fore: [0.95, 0.15, -0.25] } } },
+    { thigh: -1.85, shin: 0.7, out: 0.24, upper: 0.08, tailCurve: 0.5,
+      aim: { down: { thigh: [0.9, 0.3, 0.2], shin: [-0.2, 0.5, -0.4], foot: [1, 0.15, 0], arm: [-0.45, 0.1, -0.85], fore: [1, 0, -0.05] },
+        up: { thigh: [1, 0.45, -0.15], shin: [0.2, 0.55, -0.6], foot: [1, 0.3, 0], arm: [0.25, 0.35, -0.9], fore: [0.85, 0.3, -0.35] } } },
   ],
 };
 const _lieCache = new Map();
@@ -519,9 +566,10 @@ function buildLie(P, side, doze, rollK, variant = 0) {
   const V = L.legs[variant % L.legs.length];
   for (const leg of ['L', 'R']) {
     const up = leg === U ? 1 : 0;
-    P[`thigh${leg}`].rx = V.thigh - 0.12 * up;                   // the upper leg a little ahead
-    P[`shin${leg}`].rx = V.shin;
-    P[`foot${leg}`].rx = -(L.pitch + V.thigh - 0.12 * up + V.shin) - 0.1;      // foot on forward, sole down
+    const th = V.thigh - 0.12 * up, sh = V.shin;
+    P[`thigh${leg}`].rx = th;                                     // the upper leg a little ahead
+    P[`shin${leg}`].rx = sh;
+    P[`foot${leg}`].rx = -(L.pitch + th + sh) - 0.1;              // foot on forward, sole down
     // out towards the belly side (the down side after the roll)
     P[`thigh${leg}`].rz = s * (V.out + V.upper * up);
   }
@@ -557,12 +605,14 @@ function buildLie(P, side, doze, rollK, variant = 0) {
   //     once on the fully rolled body and eased in with the roll, so lying down and getting up stay
   //     smooth.
   const spine = _sp.clone();
-  const turns = legTurns(side, doze, variant);
+  if (V.aim) { layLegs(P, side, V, rollK, spine); _sp.copy(spine); }
+  const turns = V.aim ? 0 : legTurns(side, doze, variant);
   const qU = [P[`thigh${U}`].rx, P[`thigh${U}`].ry, P[`thigh${U}`].rz];
   turnWorld(P, `thigh${U}`, qU, spine, turns * smooth01(rollK));
   _sp.copy(spine);
-  // 3b. both long feet laid level along the ground, keeping the way each points
-  for (const leg of ['L', 'R']) {
+  // 3b. both long feet laid level along the ground, keeping the way each points (layLegs has
+  //     already laid them for the variants it poses)
+  for (const leg of V.aim ? [] : ['L', 'R']) {
     const name = `foot${leg}`, i = sk.index[name], x = leg === 'L' ? 0.12 : -0.12;
     const heel = sk.bones[i].pivot, toe = [x, 0.025, 0.28];
     lowestPoint(sk, P, [], null);
@@ -688,6 +738,100 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
       h(way * hi);
     }
   }
+}
+
+/*
+ * The hind legs of a lying kangaroo laid out bone by bone, as in photos of red kangaroos resting on
+ * their side: both legs out on the belly side, the thigh forward to a knee near the ground, the shin
+ * back down to the hock and the long foot flat forward along the ground; the upper leg's knee higher
+ * and further forward and its foot beside the lower one, so the two are staggered and each part
+ * shows. `V.aim` gives each bone's direction as [forward, out to the belly side, up] in the frame of
+ * the lying body; eased in from the rolled pose with the roll.
+ */
+const _lf = new THREE.Vector3(), _lo = new THREE.Vector3(), _ld = new THREE.Vector3(), _lq = new THREE.Quaternion(), _lq2 = new THREE.Quaternion();
+function layLegs(P, side, V, rollK, spine) {
+  const sk = ROO_SKELETON, D = side > 0 ? 'L' : 'R', U = side > 0 ? 'R' : 'L';
+  const k = smooth01(rollK);
+  if (k <= 0) return;
+  lowestPoint(sk, P, [], null);
+  // forward: the spine, flat; out: the belly's way, flat (bind belly is +z on the pelvis)
+  _lf.copy(spine).setY(0).normalize();
+  _lo.set(0, 0, 1).transformDirection(_pm[sk.index.pelvis]).setY(0);
+  _lo.addScaledVector(_lf, -_lo.dot(_lf)).normalize();
+  for (const [leg, a] of [[D, V.aim.down], [U, V.aim.up]]) {
+    const sx = leg === 'L' ? 1 : -1;
+    const parts = [['thigh', a.thigh, null], ['shin', a.shin, null], ['foot', a.foot, [sx * 0.12, 0.025, 0.28]]];
+    // and the arms: the underneath forearm planted along the ground under the chest, the upper one
+    // resting forward in front of it (they were left at the sitting angles, as two stiff pegs)
+    if (a.arm) parts.push(['arm', a.arm, null], ['fore', a.fore, [sx * 0.11, 0.6, 0.38]]);
+    for (const [part, dir, end] of parts) {
+      const name = `${part}${leg}`;
+      const q0 = [P[name].rx, P[name].ry, P[name].rz];
+      const aimAt = (dz) => {
+        _ld.set(0, 0, 0).addScaledVector(_lf, dir[0]).addScaledVector(_lo, dir[1]).add(_lv.set(0, dz, 0)).normalize();
+        aimBone(P, name, _ld, end);
+        // the thigh is a broad flat mass: turned about its own length so its thin side faces the
+        // ground (the aim alone leaves it twisted, and then its broad side stands down under the
+        // flank and props the whole body up off the ground)
+        if (part === 'thigh') flatTwist(P, name, _ld);
+      };
+      aimAt(dir[2]);
+      if (k < 1) {
+        _lq.setFromEuler(_se.set(q0[0], q0[1], q0[2], 'XYZ'));
+        _lq2.setFromEuler(_se.set(P[name].rx, P[name].ry, P[name].rz, 'XYZ'));
+        _se.setFromQuaternion(_lq.slerp(_lq2, k), 'XYZ');
+        P[name].rx = _se.x; P[name].ry = _se.y; P[name].rz = _se.z;
+      }
+    }
+  }
+}
+const _lv = new THREE.Vector3();
+/** See poseRooBody: lift any foot or paw that props a lying body up, then let the body down onto the ground. */
+function settleLie(P, side, lie) {
+  const sk = ROO_SKELETON, B = sk.index, D = side > 0 ? 'L' : 'R', U = side > 0 ? 'R' : 'L';
+  const flankBones = [B.pelvis, B[`thigh${D}`]];
+  const w = smooth01((lie - 0.5) / 0.5);
+  // turned about the line of the body (forward, flat), which on a body rolled onto its side lifts a
+  // limb straight up off the ground; the joint's own bend barely moves it once rolled
+  lowestPoint(sk, P, [], null);
+  const fwd = _sa.setFromMatrixPosition(_pm[B.chest]).sub(_sp.setFromMatrixPosition(_pm[B.pelvis])).setY(0).normalize().clone();
+  for (let pass = 0; pass < 2; pass++) {
+    const flank = lowestVertex(P, flankBones, true);
+    for (const [bone, tip, lift] of [[`shin${D}`, [B[`foot${D}`], B[`shin${D}`]], 0.004], [`arm${D}`, [B[`fore${D}`], B[`arm${D}`]], 0.004],
+      [`shin${U}`, [B[`foot${U}`], B[`shin${U}`]], 0.004], [`arm${U}`, [B[`fore${U}`], B[`arm${U}`]], 0.004],
+      // dozing, the chest goes down further and the elbow itself can prop it: lift that arm at the
+      // shoulder about the body line too
+      [`arm${D}`, [B[`arm${D}`], B[`fore${D}`]], 0.004]]) {
+      const want = flank + lift * w;
+      const q0 = [P[bone].rx, P[bone].ry, P[bone].rz];
+      const gap = (a) => { turnWorld(P, bone, q0, fwd, a); return lowestVertex(P, tip, true) - want; };
+      if (gap(0) >= 0) { gap(0); continue; }
+      const way = gap(0.1) > gap(-0.1) ? 1 : -1;
+      // a small turn only: a large one swings the limb up over the body (the upper shin stood up
+      // above the back)
+      let lo = 0, hi = 0.6;
+      if (gap(way * hi) < 0) { gap(way * hi * w); continue; }
+      for (let n = 0; n < 12; n++) { const m = (lo + hi) / 2; if (gap(way * m) < 0) lo = m; else hi = m; }
+      // eased in as it lies down, so the limb moves smoothly instead of jumping when this starts
+      gap(way * hi * w);
+    }
+    P.pelvis.oy -= lowestVertex(P, NOT_TAIL, true);
+  }
+}
+/** Turn bone `name` about its own length `a` (world) until its local x (across) is as near upright as it goes. */
+const _fx = new THREE.Vector3(), _ft = new THREE.Vector3(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4();
+function flatTwist(P, name, a) {
+  const sk = ROO_SKELETON, i = sk.index[name];
+  lowestPoint(sk, P, [], null);
+  _fa.copy(a).normalize();
+  _fx.set(1, 0, 0).transformDirection(_fm.extractRotation(_pm[i]));
+  _fx.addScaledVector(_fa, -_fx.dot(_fa));
+  _ft.set(0, 1, 0).addScaledVector(_fa, -_fa.y);
+  if (_fx.lengthSq() < 1e-8 || _ft.lengthSq() < 1e-8) return;
+  _fx.normalize(); _ft.normalize();
+  if (_fx.dot(_ft) < 0) _ft.negate();                  // the thin side either way up
+  const ang = Math.atan2(_lv.crossVectors(_fx, _ft).dot(_fa), _fx.dot(_ft));
+  turnWorld(P, name, [P[name].rx, P[name].ry, P[name].rz], _fa.clone(), ang);
 }
 
 /** Set bone `name` to its Euler q0, then turned by `angle` about world axis `axis`. */
