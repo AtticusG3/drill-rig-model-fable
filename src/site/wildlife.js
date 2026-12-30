@@ -309,7 +309,19 @@ const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along
 export const ROO_LENGTH = 1.75;
 /** Closest two kangaroos may stand, centre to centre: a body length suited to the two of them. */
 export const rooGap = (a, b) => 0.5 * ROO_LENGTH * (a.scale + b.scale);
-const ROO_RINGS = [1, 0.62];                     // contact shadow: nested blobs, outer to inner
+const ROO_RINGS = ['body', 'tail'];              // contact shadow: one soft blob under each
+/** Middle darkness of a kangaroo's contact shadow, as a share of the blob mesh's opacity (0.32). */
+const ROO_SHADOW = 1.7;
+/*
+ * Ground footprints of the three lying shapes (natives.js LIE_SHAPE), side 1, at scale 1: body and
+ * tail as [forward of the root, towards the down side, half length, half width, turn towards the
+ * down side], measured from the posed model.
+ */
+const LIE_PRINTS = [
+  { body: [0.14, 0.08, 0.45, 0.32, 0.59], tail: [-0.79, -0.28, 0.55, 0.12, 0.47] },
+  { body: [0.15, 0.1, 0.47, 0.34, 0.72], tail: [-0.81, -0.03, 0.52, 0.14, -0.26] },
+  { body: [0.12, 0.06, 0.44, 0.3, 0.47], tail: [-0.78, -0.3, 0.54, 0.12, 0.56] },
+];
 const ROO_KEEP = 0.15;                              // metres a moving kangaroo keeps outside the gap
 const ROO_LANE = 3;                                  // metres between lanes, across the trip line
 const ROO_ROAM = 8;                                  // how far from its spot a kangaroo feeds
@@ -683,7 +695,27 @@ export function buildWildlife(particles) {
   const ROO0 = all.length + TUMBLE_N;
   const blobGeom = new THREE.CircleGeometry(1, 14);
   blobGeom.rotateX(-Math.PI / 2);
-  const blobs = new THREE.InstancedMesh(blobGeom, new THREE.MeshBasicMaterial({ color: 0x2a1408, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), ROO0 + ROO_N * ROO_RINGS.length);
+  // each blob vertex's distance from the middle (0 at the centre, 1 on the rim), for the kangaroos'
+  // soft-edged shadows; the other blobs ignore it and draw as before
+  const rim = new Float32Array(blobGeom.attributes.position.count);
+  for (let i = 0; i < rim.length; i++) rim[i] = Math.hypot(blobGeom.attributes.position.getX(i), blobGeom.attributes.position.getZ(i));
+  blobGeom.setAttribute('aRim', new THREE.BufferAttribute(rim, 1));
+  const blobMat = new THREE.MeshBasicMaterial({ color: 0x2a1408, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  // instance colour carries, per blob, how dark it is at the middle (red) and whether its edge is
+  // soft (green 0) or hard as before (green 1, the default for every other animal and tumbleweed)
+  blobMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRim;\nvarying float vRim;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRim = aRim;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vRim;')
+      .replace('#include <color_fragment>', `#if defined( USE_INSTANCING_COLOR ) || defined( USE_COLOR )
+        float soft = 1.0 - vColor.g;
+        float fall = 1.0 - smoothstep( 0.2, 1.0, vRim );
+        diffuseColor.a = min( 0.75, diffuseColor.a * vColor.r * mix( 1.0, fall, soft ) );
+      #endif`);
+  };
+  blobMat.customProgramCacheKey = () => 'blob-soft-1';
+  const blobs = new THREE.InstancedMesh(blobGeom, blobMat, ROO0 + ROO_N * ROO_RINGS.length);
+  for (let i = 0; i < blobs.count; i++) blobs.setColorAt(i, new THREE.Color(1, 1, 1));
   blobs.frustumCulled = false;
   blobs.renderOrder = 2;
   group.add(blobs);
@@ -694,31 +726,41 @@ export function buildWildlife(particles) {
   const UP = new THREE.Vector3(0, 1, 0);
 
   /*
-   * A kangaroo's contact shadow: two blobs, one inside the other, so it is darkest under the body
-   * (0.54 there, 0.32 at the edge, from the shared opacity) and fades towards the edge, sized to the
-   * body's footprint on the ground and shrinking as a hop lifts the kangaroo off it. The mesh's
-   * opacity already follows the daylight, so it fades out at night.
+   * A kangaroo's contact shadow: two soft blobs with no hard edge (darkest in the middle, fading to
+   * nothing at the rim), one under the body and one along the tail, each sized, placed and turned to
+   * that part's footprint on the ground as measured from the posed model, so a lying kangaroo's
+   * shadow runs along its body and curved tail, a sitting one's is short under the haunch with the
+   * tail behind, and a hopping one's is only under the feet, shrinking and fading as it leaves the
+   * ground. In the middle it is a little lighter than a real cast shadow in the same sun (see the
+   * commit), fading out over the outer 80% of its radius. The mesh's opacity follows the daylight, so they fade
+   * out at night. Same instanced mesh as the tumbleweeds' blobs: no extra draw call.
    */
+  const _rc = new THREE.Color();
   function rooShadow(r, row) {
     const y = r.py ?? terrainHeight(r.x, r.z);
-    const up = Math.min(1, (r.flight || 0) / 0.5);
+    const up = Math.min(1, (r.flight || 0) / 0.6);
     const hop = r.mode === 'hop', low = r.mode === 'graze' || r.mode === 'crawl';
-    const lie = hop || low ? 0 : r.lie || 0;
-    // half length and half width of the body's footprint on the ground at scale 1, and how far back
-    // of the root its middle is (measured from the posed model: sitting, the feet and the tail make
-    // a long narrow print; lying it is wider; hopping only the feet are down)
-    const along = hop ? 0.35 : low ? 0.85 : 0.75 - 0.05 * lie;
-    const across = hop ? 0.22 : low ? 0.26 : 0.22 + 0.15 * lie;
-    const back = hop ? -0.15 : low ? 0.3 : 0.45 - 0.05 * lie;
-    const side = 0.06 * lie * (r.side || 1);
+    const lie = hop || low ? 0 : r.lie || 0, s1 = r.side || 1;
+    // footprints at scale 1, from the posed model (tools/footprint.mjs in the notes): body and tail
+    // as [forward, sideways (towards the down side), half length, half width, turn] each
+    const sit = { body: [0.07, 0, 0.3, 0.24, 0], tail: [-0.95, 0, 0.45, 0.11, 0] };
+    const lying = LIE_PRINTS[(r.lieVariant || 0) % LIE_PRINTS.length];
+    const fp = hop ? { body: [0.24, 0, 0.36, 0.2, 0], tail: null } : low ? { body: [0.15, 0, 0.5, 0.3, 0], tail: [-0.86, 0, 0.6, 0.13, 0] }
+      : { body: sit.body.map((v, k) => THREE.MathUtils.lerp(v, lying.body[k], lie)), tail: sit.tail.map((v, k) => THREE.MathUtils.lerp(v, lying.tail[k], lie)) };
     const sh = Math.sin(r.heading), ch = Math.cos(r.heading);
-    const cx = r.x + (-sh * back + ch * side) * r.scale, cz = r.z + (-ch * back - sh * side) * r.scale;
-    _q.setFromAxisAngle(UP, r.heading);
-    ROO_RINGS.forEach((k, j) => {
-      const s = r.hidden ? 0 : r.scale * (1 - 0.45 * up);
-      blobs.setMatrixAt(row + j, _m.compose(_p.set(cx, y + 0.05 + 0.004 * j, cz), _q, _s.set((across + 0.08) * k * s, 1, (along + 0.08) * k * s)));
+    const k = (r.hidden ? 0 : r.scale) * (1 - 0.35 * up);
+    [fp.body, fp.tail].forEach((f, j) => {
+      if (!f || !k) { blobs.setMatrixAt(row + j, _m.makeScale(0, 0, 0)); return; }
+      const [fwd, side, len, wid, turn] = f;
+      const lat = -side * s1;                       // to the animal's left is +x at heading 0
+      const cx = r.x + (sh * fwd + ch * lat) * r.scale, cz = r.z + (ch * fwd - sh * lat) * r.scale;
+      _q.setFromAxisAngle(UP, r.heading - turn * s1);
+      // the soft blob fades to nothing at its rim, so it is drawn a little larger than the print
+      blobs.setMatrixAt(row + j, _m.compose(_p.set(cx, y + 0.05 + 0.004 * j, cz), _q, _s.set((wid + 0.1) * 1.25 * k, 1, (len + 0.1) * 1.25 * k)));
+      blobs.setColorAt(row + j, _rc.setRGB(ROO_SHADOW * (j ? 0.85 : 1) * (1 - 0.6 * up), 0, 1));
     });
   }
+
 
   // tumbleweeds roll downwind on lines that pass either side of the pad
   const perp = new THREE.Vector3(-WIND.z, 0, WIND.x);
@@ -802,6 +844,7 @@ export function buildWildlife(particles) {
     });
     natives.mob.forEach((r, i) => rooShadow(r, ROO0 + i * ROO_RINGS.length));
     blobs.instanceMatrix.needsUpdate = true;
+    blobs.instanceColor.needsUpdate = true;
 
     flocks.update(dt, t);
     insects.update(dt, t);
