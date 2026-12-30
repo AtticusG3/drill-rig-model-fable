@@ -5,6 +5,7 @@ import { box, cyl, cylX, cylZ, beamBetween, updateBeam, Hose, BeamBatch, v3 } fr
 import { elevatorPoint, YAW_WELL } from '../sim/rigState.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../sim/elevatorShape.js';
 import { mergeStatic } from '../merge.js';
+import { ROPE_SEAT, ropeArc } from './mast.js';
 import { buildGroupMeshes, placeGroupMeshes, groupParts, RodChain } from './primMeshes.js';
 import { hydraulicsShape } from '../sim/hydraulicsShape.js';
 import { hoseInletFittings, topDriveInletMount, handlerEarParts } from '../structure.js';
@@ -118,6 +119,7 @@ export function buildHoistingAssembly(mast) {
   block.add(box(0.5, 0.25, 0.5, MATERIALS.topDriveDark, 0, blockBottom + 0.02, 0));     // becket pin housing
   block.add(cylZ(0.11, 1.9, MATERIALS.galvanised, 12, 0, sheaveY, 0));
   const blockSheaveR = 0.62;
+  const blockRopeR = blockSheaveR + ROPE_SEAT;
   const sheaveGeom = new THREE.CylinderGeometry(blockSheaveR, blockSheaveR, 0.16, 28);
   const grooveGeom = new THREE.TorusGeometry(blockSheaveR, 0.05, 8, 28);
   const blockSheaves = [];
@@ -131,6 +133,7 @@ export function buildHoistingAssembly(mast) {
     const g = new THREE.Mesh(grooveGeom, MATERIALS.topDriveDark);
     g.position.set(0, sheaveY, z);
     block.add(g);
+    block.add(ropeArc(v3(0, sheaveY, z), blockRopeR, -Math.PI, 0));      // the line, under the sheave
     // spoke marks so sheave rotation is visible
     const spoke = box(blockSheaveR * 1.8, 0.08, 0.17, MATERIALS.topDriveDark, 0, 0, 0);
     spoke.castShadow = false;
@@ -208,10 +211,10 @@ export function buildHoistingAssembly(mast) {
   lines.name = 'DrillingLine';
   const runs = [];
   for (const z of sheaveZs) for (const sx of [-1, 1]) {
-    const m = beamBetween(v3(sx * 0.62, 20, z), v3(sx * 0.62, 30, z), 0.02, MATERIALS.wireRope);
+    const m = beamBetween(v3(sx * blockRopeR, 20, z), v3(sx * blockRopeR, 30, z), 0.02, MATERIALS.wireRope);
     m.castShadow = false;
     lines.add(m);
-    runs.push({ mesh: m, x: sx * 0.62, z });
+    runs.push({ mesh: m, side: sx, z });
   }
   const crownRopeY = mast.crownSheaveY;
 
@@ -261,9 +264,13 @@ export function buildHoistingAssembly(mast) {
         lastQ = q;
         group.position.set(0, q, 0);
         group.updateMatrixWorld(true);
+        // the crown sheaves are larger than the block's, so each run leans out a little and touches both
+        // grooves where they run the same way it does
+        const lean = Math.asin((blockRopeR - mast.crownRopeR) / (crownRopeY - (q + sheaveY)));
+        const c = Math.cos(lean), s = Math.sin(lean);
         for (const r of runs) {
-          _a.set(r.x, q + sheaveY, r.z);
-          _b.set(r.x, crownRopeY, r.z);
+          _a.set(r.side * c * blockRopeR, q + sheaveY + s * blockRopeR, r.z);
+          _b.set(r.side * c * mast.crownRopeR, crownRopeY + s * mast.crownRopeR, r.z);
           updateBeam(r.mesh, _a, _b, 0.02);
         }
         for (const s of blockSheaves) s.rotation.y += dq / blockSheaveR;

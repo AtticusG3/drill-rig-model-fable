@@ -3,6 +3,7 @@ import { MATERIALS, registerMaterial } from '../materials.js';
 import { LAYOUT as L } from '../layout.js';
 import { box, sphere } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
+import { CROWN_LIGHT } from '../rig/mast.js';
 
 const C = (hex) => new THREE.Color(hex);
 const KEY = {
@@ -74,7 +75,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     }
   }
   const beaconMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x7a1010, emissive: 0xff2010, emissiveIntensity: 0, roughness: 0.4 }));
-  group.add(sphere(0.2, beaconMat, 0, L.mastTopY + 2.75, 0));
+  group.add(sphere(CROWN_LIGHT.r, beaconMat, CROWN_LIGHT.x, CROWN_LIGHT.y, CROWN_LIGHT.z));
   mergeStatic(group);
   scene.add(group);
   MATERIALS.glassDark.emissive = new THREE.Color(0xffc878);

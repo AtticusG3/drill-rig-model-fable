@@ -223,7 +223,7 @@ export function buildSubstructure() {
     deck,
     rotary,
     cabin,
-    deadlineAnchor: v3(6.5, y + 0.95, 0.95),
+    deadlineAnchor: v3(...L.deadlineAnchor),
     floorTopY: L.floorY,
   };
 }
