@@ -313,14 +313,14 @@ const ROO_RINGS = ['body', 'tail'];              // contact shadow: one soft blo
 /** Middle darkness of a kangaroo's contact shadow, as a share of the blob mesh's opacity (0.32). */
 const ROO_SHADOW = 1.7;
 /*
- * Ground footprints of the three lying shapes (natives.js LIE_SHAPE), side 1, at scale 1: body and
- * tail as [forward of the root, towards the down side, half length, half width, turn towards the
- * down side], measured from the posed model.
+ * Ground footprints of the three resting shapes (natives.js LIE_SHAPE, the crouched rest), side 1,
+ * at scale 1: body and tail as [forward of the root, towards the down side, half length, half width,
+ * turn towards the down side], measured from the posed model.
  */
 const LIE_PRINTS = [
-  { body: [0.4, 0.03, 0.7, 0.41, 0.28], tail: [-0.81, -0.23, 0.57, 0.11, 0.45] },
-  { body: [0.37, 0.1, 0.69, 0.49, 0.38], tail: [-0.83, 0.02, 0.54, 0.16, -0.23] },
-  { body: [0.38, 0.09, 0.65, 0.48, 0.7], tail: [-0.79, -0.25, 0.57, 0.13, 0.54] },
+  { body: [0.12, -0.01, 0.41, 0.19, 0.02], tail: [-0.74, -0.24, 0.48, 0.1, 0.61] },
+  { body: [0.13, -0.01, 0.39, 0.2, 0.03], tail: [-0.77, 0.02, 0.46, 0.11, -0.21] },
+  { body: [0.11, -0.01, 0.41, 0.18, 0.02], tail: [-0.78, -0.2, 0.49, 0.09, 0.42] },
 ];
 const ROO_KEEP = 0.15;                              // metres a moving kangaroo keeps outside the gap
 const ROO_LANE = 3;                                  // metres between lanes, across the trip line
@@ -433,7 +433,7 @@ function buildNatives(roos, emus, rnd) {
     r.trip = null;
     r.blocked = 0;
   });
-  // in the heat of the day most of the mob lie down on one side; one or two sit up and keep watch
+  // in the heat of the day most of the mob settle into a low crouched rest; one or two sit up and keep watch
   const watch = new Set();
   while (watch.size < 2) watch.add(Math.floor(rr() * ROO_N));
   mob.forEach((r, i) => { r.lieUp = !watch.has(i); r.lie = r.lieWant = r.lieUp ? 1 : 0; r.doze = r.dozeWant = r.lieUp && rr() < 0.4 ? 1 : 0; });
@@ -543,7 +543,7 @@ function buildNatives(roos, emus, rnd) {
       if (r.trip) {
         // hop over to the feeding ground at dusk, or back to the shade in the morning
         if (r.trip.wait > 0 || r.lie > 0) {
-          // getting up off its side first, then off when its turn comes
+          // getting up out of its rest first, then off when its turn comes
           r.trip.wait -= dt;
           r.mode = 'rest';
           r.speed = Math.max(0, r.speed - dt * 3);
@@ -565,7 +565,7 @@ function buildNatives(roos, emus, rnd) {
           }
         }
       } else if (!night) {
-        // lying up in the shade: it turns round to settle, then most lie down on one side, now and
+        // lying up in the shade: it turns round to settle, then most crouch down low to rest, now and
         // then dozing with the head down; the watchers sit up and sometimes stand tall to look about
         const dh = Math.atan2(Math.sin(r.restHeading - r.heading), Math.cos(r.restHeading - r.heading));
         if (r.lie <= 0) r.heading += THREE.MathUtils.clamp(dh, -dt * 0.6, dt * 0.6);

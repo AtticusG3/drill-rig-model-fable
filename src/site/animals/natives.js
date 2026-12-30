@@ -238,7 +238,10 @@ function poseRoo(it, pose, root) {
   P.earR.ry = -0.5 * Math.sin((it.t || 0) * 0.6 + it.phase0 * 2);
   // dozing, both ears laid back along the neck
   const dz = lie * clamp(it.doze || 0, 0, 1);
-  P.earL.rx += 0.9 * dz; P.earR.rx += 0.75 * dz;
+  // laid back: in the crouched rest the head is pitched nose down, so the ears turn back the other
+  // way (round the head's own across axis) to lie flat along the neck rather than point forward
+  const ed = LIE_SHAPE.crouch ? -1.6 : 1;
+  P.earL.rx += 0.9 * dz * ed; P.earR.rx += 0.75 * dz * ed;
   P.pelvis.oy += it.flight;
   blendFrom(it, P, it.mode, lie);
   root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading));
@@ -343,11 +346,11 @@ function poseRooBody(it, pose) {
     // down onto the haunch and flank, the underneath hind foot and the fore paws onto the ground,
     // nothing below it, and last the tail laid back along the ground
     const s = it.side || 1, D = s > 0 ? 'L' : 'R', B = ROO_SKELETON.index;
-    P.pelvis.oy -= lerp(lowestVertex(P, NOT_TAIL), lowestVertex(P, [B.pelvis, B[`thigh${D}`]]), lie);
+    P.pelvis.oy -= LIE_SHAPE.crouch ? lowestVertex(P, NOT_TAIL) : lerp(lowestVertex(P, NOT_TAIL), lowestVertex(P, [B.pelvis, B[`thigh${D}`]]), lie);
     // each reach grows with the lie, so the pose leaves sitting smoothly
     // the underneath foot and both fore paws onto the ground: turns found once on the finished
     // lying shape and eased in, so getting down and up stays smooth
-    const reach = LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].aim ? [] : lieReach(s, it.doze || 0, it.lieVariant || 0), k = smooth01((lie - 0.5) / 0.5);
+    const reach = LIE_SHAPE.crouch || LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].aim ? [] : lieReach(s, it.doze || 0, it.lieVariant || 0), k = smooth01((lie - 0.5) / 0.5);
     for (const [bone, d, axis] of reach) P[bone][axis] += d * k;
     P.pelvis.oy -= Math.min(0, lowestVertex(P, NOT_TAIL));
     tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);      // a little more to the side as it rolls
@@ -437,40 +440,28 @@ const NOT_TAIL = ROO_SKELETON.bones.map((b, i) => i).filter((i) => !/^tail/.test
 const ROO_LEGS = ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
 
 /*
- * Lying on one side (side 1: the left side down), as red kangaroos lie up in the shade on a hot
- * day (notes on the reference photos are kept with the project's animal notes). Built in steps:
- * first the kangaroo lying on its front with every bone in the plane of its body, then the whole
- * body rolled over about its spine onto the haunch and flank, the forequarters twisted a little way
- * back so the chest stays propped on the underneath elbow and the head stays up. Then each hind leg
- * and arm is laid out bone by bone (layLegs): both hind legs out to the belly side with the thigh,
- * shin and long foot each showing, the upper leg's knee above and ahead of the lower one, the
- * underneath forearm planted along the ground. Last, any foot or paw that would prop the body up is
- * lifted a little (settleLie), so the haunch and flank rest on the ground and the back stays long
- * and low. Dozing, the head goes down.
+ * Resting by day: a low crouched rest on the haunches, as red kangaroos rest up in the shade when
+ * they are not lying out on their side. The body is let down forward until the belly is on the
+ * ground, both long feet flat under it, the forearms folded down with the paws on the ground in
+ * front of the chest, the tail along the ground behind and the head up. Dozing, the neck and head
+ * go down and the ears lie back. (A pose lying out on the side was tried and dropped for now: the
+ * rig could not show it so it read as a kangaroo on its side, see the project notes.) Three shapes,
+ * one per animal, differ in how far the legs fold, how far out they splay and how the tail curves.
  */
 export const LIE_SHAPE = {
-  pitch: 0.6,               // body along the ground (the bind pose spine already leans forward)
-  roll: 1.5,                // onto its side, about the spine
-  chestBack: 0.12,          // share of the roll the chest turns back (propped on the elbow)
-  neckBack: 0.95,           // and the neck, so the head is upright and both ears stand up
-  neck: 0.3, head: 0.15,    // head up off a low neck
-  dozeNeck: 0.9,            // dozing, the neck let down so the chin rests near the ground
-  /*
-   * Three shapes, one per animal. `aim` gives each bone's direction as [forward, out to the belly
-   * side, up] in the frame of the lying body, for the underneath ('down') and the upper ('up') side.
-   * The rest (thigh, shin, out, upper) is the folded front-lying pose the roll starts from, and
-   * tailCurve how the tail curves along the ground.
-   */
+  crouch: true,
+  pitch: 0.9,               // body let down forward from the sit onto the belly
+  roll: 0,                  // no roll onto the side (used only by the side lying build below)
+  chestBack: 0, neckBack: 0,
+  neck: -0.55, head: 0.35,  // head up, the neck rising from the low shoulders
+  dozeNeck: 0.55,           // dozing, the neck and head let down in front
+  dozeChest: 0.05,
+  arm: 0.05, fore: -1.35,   // forearms folded down, paws on the ground in front of the chest
+  dozeFore: -1.9,
   legs: [
-    { thigh: -1.7, shin: 0.55, out: 0.3, upper: 0.12, tailCurve: 0.35,
-      aim: { down: { thigh: [0.7, 0.15, 0.25], shin: [1, 0.25, -0.45], foot: [1, 0.1, 0], arm: [-0.35, 0.1, -0.9], fore: [1, 0.05, -0.05] },
-        up: { thigh: [1, 0.5, -0.1], shin: [0.45, 0.4, -0.6], foot: [1, 0.3, 0], arm: [0.3, 0.3, -0.9], fore: [0.9, 0.2, -0.3] } } },
-    { thigh: -1.55, shin: 0.4, out: 0.38, upper: 0.2, tailCurve: -0.8,
-      aim: { down: { thigh: [0.6, 0.2, 0.3], shin: [1, 0.35, -0.55], foot: [1, 0.2, 0], arm: [-0.25, 0.15, -0.9], fore: [1, 0.1, -0.05] },
-        up: { thigh: [0.9, 0.6, -0.12], shin: [0.1, 0.55, -0.7], foot: [1, 0.35, 0], arm: [0.4, 0.25, -0.85], fore: [0.95, 0.15, -0.25] } } },
-    { thigh: -1.85, shin: 0.7, out: 0.24, upper: 0.08, tailCurve: 0.5,
-      aim: { down: { thigh: [0.9, 0.3, 0.2], shin: [-0.2, 0.5, -0.4], foot: [1, 0.15, 0], arm: [-0.45, 0.1, -0.85], fore: [1, 0, -0.05] },
-        up: { thigh: [1, 0.45, -0.15], shin: [0.2, 0.55, -0.6], foot: [1, 0.3, 0], arm: [0.25, 0.35, -0.9], fore: [0.85, 0.3, -0.35] } } },
+    { thigh: -1.4, shin: 1.0, out: 0.05, upper: 0, tailCurve: 0.5 },
+    { thigh: -1.3, shin: 0.9, out: 0.09, upper: 0, tailCurve: -0.6 },
+    { thigh: -1.5, shin: 1.1, out: 0.03, upper: 0, tailCurve: 0.25 },
   ],
 };
 const _lieCache = new Map();
@@ -582,6 +573,13 @@ function buildLie(P, side, doze, rollK, variant = 0) {
   P[`arm${D}`].rx = 0.25; P[`fore${D}`].rx = -1.45;
   P[`arm${U}`].rx = -0.3; P[`fore${U}`].rx = -0.6;
   P.tail1.rx = -0.9;
+  if (L.crouch) {
+    // the crouched rest: both arms folded alike against the chest, paws down in front, and the
+    // dozing head let down on the neck's own bend (no roll, no side turns)
+    for (const leg of ['L', 'R']) { P[`arm${leg}`].rx = L.arm; P[`fore${leg}`].rx = lerp(L.fore, L.dozeFore ?? L.fore, doze); P[`thigh${leg}`].rz = s * V.out * (leg === 'L' ? 1 : -1); }
+    if (doze > 0) P.chest.rx = -0.2 + (L.dozeChest ?? 0.25) * doze;
+    return;
+  }
   // 2. roll it over about the line of the spine in the world, the whole of the hindquarters and
   //    less of the forequarters, so it props itself up on the elbow with the head upright
   const sk = ROO_SKELETON, n = sk.n;
