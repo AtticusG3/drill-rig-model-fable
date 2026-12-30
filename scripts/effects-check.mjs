@@ -16,6 +16,7 @@
 //             pumping, and every mud position is read from the layout
 //   plume     an exhaust puff is densest at the outlet and thins as it rises; the three sets differ;
 //             a steady load gives a thin haze and dark bursts only follow a step up in load
+//   drips     drops at the rotary at least 3 px across from the Drill Floor view, at most 12 a second
 //   budget    at most 6 extra draw calls at any tick, none in the shadow pass; particle counts stay
 //             within the pools; switching the effects off empties every pool at once
 // It does not render anything: look at the effects in a browser before you merge them.
@@ -104,7 +105,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
-const mudSeen = { chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
+const mudSeen = { joint: 0, dripMin: 1e9, dripMax: 0, dripWin: [], dripTotal: 0, dripPeak: 0, chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
 const exhaustSeen = { steady: 0, lastWant: -1, steadyPuff: 0, stepPuffs: 0, watch: 0, lastAct: '' };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
@@ -150,6 +151,12 @@ const on = session('on', (rig, fx, tick) => {
     if (shown && mudSeen.sinceFlow > 8) mudSeen.shownLongAfterStop++;
     const dripped = mp.counts.drips - mudSeen.drips;
     mudSeen.drips = mp.counts.drips;
+    // drip size and rate while wet pipe is pulled: drops big enough to see, few enough not to be a spray
+    mudSeen.dripMin = mp.counts.dropMin; mudSeen.dripMax = mp.counts.dropMax;
+    mudSeen.dripWin.push(dripped); if (mudSeen.dripWin.length > 30) mudSeen.dripTotal -= mudSeen.dripWin.shift();
+    mudSeen.dripTotal += dripped; mudSeen.dripPeak = Math.max(mudSeen.dripPeak, mudSeen.dripTotal);
+    const spilt = mp.counts.joint - mudSeen.joint;
+    mudSeen.joint = mp.counts.joint;
     // cuttings: count the chips and their sizes while returns flow
     if (flowing && mp.flow > 0.9 && tick % 30 === 0) {
       const mp2 = fx.pools.mud;
@@ -162,7 +169,8 @@ const on = session('on', (rig, fx, tick) => {
     if (s.label === 'Iron roughneck breaks out and spins out the connection' || s.label === 'Iron roughneck breaks out and spins out the lower connection') mudSeen.sinceBreak = 0;
     else mudSeen.sinceBreak += DT;
     const wetPull = s.stringInElevator && !s.connected && s.slips < 0.5 && fx.state.hoistSpeed > 0.05;
-    if (dripped > 0) { mudSeen.dripTicks++; if (!wetPull && mudSeen.sinceBreak > 3.05) mudSeen.dripOutOfTurn++; }
+    if (dripped > 0) { mudSeen.dripTicks++; if (!wetPull) mudSeen.dripOutOfTurn++; }
+    if (spilt > 0 && mudSeen.sinceBreak > 3.05) mudSeen.dripOutOfTurn++;
     if (rig.animator.mode === 'live') {
       mudSeen.liveTicks++;
       const fed = !!(rig.animator.live.snap && rig.animator.live.snap.pumpsOn);
@@ -293,6 +301,16 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   report.check('FX-17', 'cuttings are many small chips at full returns: at least 100 at every sample, none over 7 cm',
     m.chipSamples > 100 && m.chipsMin >= 100 && m.bigChips === 0, `${m.chipSamples} samples, fewest ${m.chipsMin} chips, ${m.bigChips} over 7 cm`);
   report.check('FX-18', 'no mud surface, sheet or strand draws more than 8 s after returns stop', m.meshLate === 0 && m.flowTicks > 0, `${m.meshLate} ticks drawn late`);
+  {
+    // drop size on screen at the Drill Floor camera preset (src/scene.js), 720 px high
+    // the scene's camera has a 45 degree vertical field of view (src/scene.js)
+    const { CAMERA_PRESETS } = await import('../src/scene.js');
+    const fl = CAMERA_PRESETS.find((c) => c.id === 'floor');
+    const d = Math.hypot(fl.position[0], fl.position[1] - L.rotaryTopY - 1, fl.position[2]);
+    const px = (m.dripMin * 720) / (2 * Math.tan((45 * Math.PI) / 360)) / d;
+    report.check('FX-23', 'drips at the rotary read from the Drill Floor view without being a spray: every drop at least 3 px across there, at most 12 a second',
+      m.dripMin < 1e9 && px >= 3 && m.dripPeak <= 12, `drops ${m.dripMin.toFixed(3)} to ${m.dripMax.toFixed(3)} m, smallest ${px.toFixed(1)} px at ${d.toFixed(1)} m; most in any second ${m.dripPeak}`);
+  }
   // positions come from the layout through rig.mud.effectPoints
   const P = on.rig.mud.effectPoints;
   const posOk = P.tankTops.length === L.mudTankZs.length + 1 && P.tankTops.slice(1).every((t, i) => t.z === L.mudTankZs[i] && t.x === L.mudTankX)

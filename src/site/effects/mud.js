@@ -254,11 +254,11 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
     for (let k = 0; k < n; k++) {
       const a = rnd() * Math.PI * 2, v = 0.6 + rnd() * 0.8;
       mud.emit(x, rotY + 0.01, z, Math.cos(a) * v, 0.8 + rnd() * 0.9, Math.sin(a) * v,
-        { life: 0.6, size: 0.022, grow: 0, alpha: 0.95, color: SPLASH, gravity: 9.8, floor: rotY - 0.001 });
+        { life: 0.6, size: 0.06, grow: 0, alpha: 0.95, color: SPLASH, gravity: 9.8, floor: rotY - 0.001 });
     }
   };
 
-  const counts = { drips: 0, spill: 0 };     // particles raised, for the checks
+  const counts = { drips: 0, joint: 0, spill: 0, dropMin: Infinity, dropMax: 0 };     // particles raised, for the checks
   function update(dt, s) {
     const shown = rig.mud.group.visible;
     // returns: the pumps are on (in Live only when the feed reports pumping) and the well returns to the active system
@@ -331,13 +331,19 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
     // wet pipe coming up through the rotary: string in the elevator, slips out, block rising
     const pulling = shown && s.stringInElevator && !s.connected && s.slips < 0.5 && state.hoistSpeed > 0.05;
     if (pulling) {
-      carryDrip += Math.min(3, state.hoistSpeed) * 22 * dt * rate;
+      // fewer, bigger drops: mud gathers on the pipe and lets go as heavy drops about 1.5 cm across,
+      // (drawn as 10 to 14 cm sprites so they read from the Drill Floor view, 17 m away, as 5 to 7 pixel
+      // drops). About 8 a second at a full pulling speed: a steady drip, not a spray
+      carryDrip += Math.min(1, state.hoistSpeed / 0.6) * 8 * dt * rate;
       while (carryDrip >= 1) {
         carryDrip -= 1;
         counts.drips++;
-        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.01;
-        mud.emit(Math.cos(a) * r, rotY + 0.4 + rnd() * 2.2, Math.sin(a) * r, Math.cos(a) * 0.05, -0.2, Math.sin(a) * 0.05,
-          { life: 2, size: 0.03 + rnd() * 0.02, grow: 0, alpha: 0.95, color: MUD, gravity: 9.8, floor: rotY });
+        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.008;
+        const dropSize = 0.1 + rnd() * 0.04;
+        counts.dropMin = Math.min(counts.dropMin, dropSize); counts.dropMax = Math.max(counts.dropMax, dropSize);
+        // the drop leaves the pipe somewhere in the first 1.5 m above the rotary, with the pipe's upward speed
+        mud.emit(Math.cos(a) * r, rotY + 0.3 + rnd() * 1.2, Math.sin(a) * r, Math.cos(a) * 0.04, Math.min(0.6, state.hoistSpeed) * 0.5, Math.sin(a) * 0.04,
+          { life: 2, size: dropSize, grow: 0, alpha: 0.98, color: MUD, gravity: 9.8, floor: rotY });
       }
     }
 
@@ -350,7 +356,7 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
       carryJoint += 40 * Math.max(0, jointSpill / 3) * dt * rate;
       while (carryJoint >= 1) {
         carryJoint -= 1;
-        counts.drips++;
+        counts.joint++;
         const a = rnd() * Math.PI * 2, v = 0.3 + rnd() * 0.5;
         mud.emit(Math.cos(a) * 0.09, STUMP_Y + 0.05, Math.sin(a) * 0.09, Math.cos(a) * v, 0.1 + rnd() * 0.3, Math.sin(a) * v,
           { life: 1.2, size: 0.035 + rnd() * 0.03, grow: 0, alpha: 0.95, color: MUD, gravity: 9.8, floor: rotY });
