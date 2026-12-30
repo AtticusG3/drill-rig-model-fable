@@ -457,7 +457,7 @@ export const LIE_SHAPE = {
   dozeNeck: 0.55,           // dozing, the neck and head let down in front
   dozeChest: 0.05,
   arm: 0.05, fore: -1.35,   // forearms folded down, paws on the ground in front of the chest
-  dozeFore: -1.9,
+  dozeFore: -1.5,
   legs: [
     { thigh: -1.4, shin: 1.0, out: 0.05, upper: 0, tailCurve: 0.5 },
     { thigh: -1.3, shin: 0.9, out: 0.09, upper: 0, tailCurve: -0.6 },
