@@ -161,12 +161,13 @@ function rooGeometry(far) {
     ], far ? 5 : 8), ft, () => paint(0.7));
   }
   // thick tapering tail, about as long as the body, resting on the ground behind. It grows out of
-  // the rump at nearly the rump's width and follows the pelvis and the three tail bones, blended
-  // across each joint, as one tube.
+  // the rump and follows the pelvis and the three tail bones, blended across each joint, as one
+  // tube. Its root starts low and a little narrower than the rump (it started 0.16 m round at the
+  // top of the rump and stood 20 mm above the back line as a separate hump when crouching).
   const tail = ring([
-    { c: [0, 0.6, -0.12], rx: 0.16, ry: 0.16 },
-    { c: [0, 0.54, -0.22], rx: 0.145, ry: 0.14 },
-    { c: [0, 0.47, -0.33], rx: 0.12, ry: 0.11 },
+    { c: [0, 0.56, -0.1], rx: 0.11, ry: 0.1 },
+    { c: [0, 0.5, -0.2], rx: 0.13, ry: 0.11 },
+    { c: [0, 0.45, -0.32], rx: 0.115, ry: 0.1 },
     { c: [0, 0.4, -0.46], rx: 0.092, ry: 0.085 },
     { c: K.tail[1], rx: 0.07, ry: 0.064 },
     { c: [0, 0.2, -0.8], rx: 0.055, ry: 0.05 },
