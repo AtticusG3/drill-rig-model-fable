@@ -394,11 +394,13 @@ function buildNatives(roos, emus, rnd) {
   const watch = new Set();
   while (watch.size < 2) watch.add(Math.floor(rr() * ROO_N));
   mob.forEach((r, i) => { r.lieUp = !watch.has(i); r.lie = r.lieWant = r.lieUp ? 1 : 0; r.doze = r.dozeWant = r.lieUp && rr() < 0.4 ? 1 : 0; });
+  // the emus draw on a stream of their own, so nothing the kangaroos do can move them
+  const er = mulberry32(5151);
   const birds = [];
   for (let i = 0; i < EMU_N; i++) {
     birds.push(emus.add({
-      kind: 'emu', x: EMU_LINE[0][0] + (rnd() - 0.5) * 6, z: EMU_LINE[0][1] + 40 + i * 6, heading: 0, speed: 0, cyc: rnd(), peck: 0, headYaw: 0,
-      scale: 0.92 + rnd() * 0.12, u: 0.2 + i * 0.03, dir: 1, timer: rnd() * 5, state: 'walk', run: 0,
+      kind: 'emu', x: EMU_LINE[0][0] + (er() - 0.5) * 6, z: EMU_LINE[0][1] + 40 + i * 6, heading: 0, speed: 0, cyc: er(), peck: 0, headYaw: 0,
+      scale: 0.92 + er() * 0.12, u: 0.2 + i * 0.03, dir: 1, timer: er() * 5, state: 'walk', run: 0,
       colours: emuCoat(EMU_COATS[i % EMU_COATS.length]),
     }));
   }
@@ -573,12 +575,12 @@ function buildNatives(roos, emus, rnd) {
     for (const e of birds) {
       e.timer -= dt;
       if (e.timer <= 0) {
-        const k = rnd();
+        const k = er();
         e.state = k < 0.55 ? 'walk' : k < 0.9 ? 'peck' : 'run';
-        e.timer = e.state === 'run' ? 3 + rnd() * 3 : 3 + rnd() * 8;
+        e.timer = e.state === 'run' ? 3 + er() * 3 : 3 + er() * 8;
       }
       // walk up and down the fence line, turning at each end
-      const top = e.state === 'run' ? 7 + rnd() * 0.5 : e.state === 'walk' ? 1.2 : 0;
+      const top = e.state === 'run' ? 7 + er() * 0.5 : e.state === 'walk' ? 1.2 : 0;
       e.u += (e.dir * e.speed * dt) / 180;
       if (e.u > 0.95) e.dir = -1;
       if (e.u < 0.05) e.dir = 1;
