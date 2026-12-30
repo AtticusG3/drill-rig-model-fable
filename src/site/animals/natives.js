@@ -241,6 +241,9 @@ function poseRoo(it, pose, root) {
 const _poseCache = new Map();
 
 /** The body pose of a kangaroo, standing, sitting, lying or hopping, put on flat ground. */
+/** Chest, neck and head turns while hopping (the bend up from the body to the head). */
+export const HOP_NECK = { chest: -0.15, neck: -0.65, head: -0.1 };
+
 function poseRooBody(it, pose) {
   resetPose(pose);
   const P = pose;
@@ -263,9 +266,11 @@ function poseRooBody(it, pose) {
     const air = ground ? 0 : Math.sin(Math.PI * s);
     const crouch = ground ? Math.sin(Math.PI * s) : 0;
     P.pelvis.rx = 0.95 + (ground ? 0.12 * (1 - s) - 0.1 * s : -0.1 * air);
-    P.chest.rx = 0.2;
-    P.neck.rx = -1.0;
-    P.head.rx = -0.1;
+    // the head held up off the forward-leaning body: the bend shared between the chest and the
+    // neck, so the neck curves up out of the shoulders rather than kinking at one joint
+    P.chest.rx = HOP_NECK.chest;
+    P.neck.rx = HOP_NECK.neck;
+    P.head.rx = HOP_NECK.head;
     // feet planted forward at landing, swept back by push-off, trailing behind in flight, then
     // swung forward just before landing
     // (sweep is how far ahead of the hip the foot is carried, in radians of thigh swing)
