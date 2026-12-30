@@ -94,12 +94,18 @@ export function loadFinishTextures(renderer, { phone = false, base = (import.met
   if (ready) return ready;
   const tier = phone ? 'phone' : 'desktop';
   FINISH_QUALITY.lite = phone;
-  const anisotropy = Math.min(phone ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
+  /* anisotropic filtering where it shows: the colour sets keep it (gravel and deck plate seen at a
+     low angle go to mush without it), the normal and roughness sets take less, and the wear pack,
+     which only places grime and rust masks, takes none. Timed in a software-rendered browser, the
+     wear pack's filtering alone was 14% of a close view's frame time (it is read up to four times
+     on every rig pixel), and all of it about 25% */
+  const maxA = renderer.capabilities.getMaxAnisotropy();
+  const anisoFor = (key) => Math.min(maxA, key === 'wear' ? 1 : /Nr$/.test(key) ? (phone ? 1 : 2) : (phone ? 2 : 4));
   ready = import('./ktx2.js').then(({ makeKtx2Loader }) => {
     const loader = makeKtx2Loader(renderer, phone ? 1 : 2);
     const jobs = FILES.map(([key, file]) => loader.loadAsync(`${base}textures/${tier}/${file}`).then((tex) => {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.anisotropy = anisotropy;
+      tex.anisotropy = anisoFor(key);
       tex.name = `finish:${tier}/${file}`;
       const old = FINISH_TEXTURES[key].value;
       FINISH_TEXTURES[key].value = tex;

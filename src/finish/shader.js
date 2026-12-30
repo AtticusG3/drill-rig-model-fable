@@ -7,7 +7,8 @@ import { FINISH_TEXTURES, FINISH_QUALITY, NOISE_SIZE } from './textures.js';
  * added to the standard material by one shader patch.
  *
  * Every finished material shares FINISH_HOOK, so every finished material compiles to the same
- * program family and nothing recompiles at run time. What a surface gets is set by four numbers:
+ * program family and nothing recompiles at run time. The pad and its edge bank (KIND.pad) compile
+ * with FINISH_PAD and hold only the pad's code; every other part leaves the pad's code out. What a surface gets is set by four numbers:
  *
  *   wear  0..1  chipped paint and bright worn edges
  *   rust  0..1  rust spots and streaks running down vertical faces
@@ -118,8 +119,12 @@ float finNoise2(vec2 p) {
 vec3 finGround(vec2 w);
 vec3 finEarth(vec2 w, vec2 dx, vec2 dy) {
   vec2 w2 = mat2(0.6, 0.8, -0.8, 0.6) * w + vec2(41.0, 17.0);
+  #ifdef FINISH_LITE
+  vec3 e = textureGrad(finEarthA, w / 3.0, dx / 3.0, dy / 3.0).rgb;
+  #else
   float pick = smoothstep(0.35, 0.65, finNoise2(w * 0.07 + 9.0));
   vec3 e = mix(textureGrad(finEarthA, w / 3.0, dx / 3.0, dy / 3.0).rgb, textureGrad(finEarthA, w2 / 4.3, dx / 4.3, dy / 4.3).rgb, pick);
+  #endif
   float detail = dot(e, vec3(0.2126, 0.7152, 0.0722)) / ${n(0.2126 * 0.2189 + 0.7152 * 0.1009 + 0.0722 * 0.0608)};
   return finGround(w) * mix(1.0, detail, 0.75) * (0.92 + 0.16 * finNoise2(w * 0.045 + 7.0));
 }
@@ -178,13 +183,17 @@ FinOut finishSurface(vec3 base) {
   vec2 mdx = dPx / finPadMaskRect.zw, mdy = dPy / finPadMaskRect.zw;
   if (kind > 14.5) return o;
 
-  /* ---------------- the pad: gravel, worn tracks, stains, a ragged blend into red earth ---------------- */
+  /* ---------------- the pad: gravel, worn tracks, stains, a ragged blend into red earth ----------------
+     The pad and its edge bank compile as their own program (FINISH_PAD), and everything else
+     without the pad's code: a software renderer runs both sides of a branch, so each part paid for
+     the other's code (timed at about 14% of a close view). */
   if (kind > 9.5 && kind < 10.5) {
     o.color = finEarth(P.xz, dPx, dPy);
     o.rough = 1.0; o.roughW = 1.0; o.metal = 0.0; o.metalW = 1.0;
     return o;
   }
-  if (kind > 5.5 && kind < 6.5) {
+  #ifdef FINISH_PAD
+  {
     vec2 w = P.xz;
     float mac = finNoise2(w * 0.045) * 0.6 + finNoise2(w * 0.17) * 0.4;
     // two samples at different scale and angle, blended by noise, so the tile repeat does not show
@@ -232,7 +241,11 @@ FinOut finishSurface(vec3 base) {
     float bank = smoothstep(0.03, 0.25, P.y) + smoothstep(0.985, 0.94, N.y);
     // each wear layer only where the mask has it: most of the pad has none of them
     float fine = 0.5;
+    #ifdef FINISH_LITE
+    if (mk.g + bank > 0.0) fine = finNoise2(w * 1.3);
+    #else
     if (mk.g + bank > 0.0) fine = finNoise2(w * 1.3) * 0.5 + finNoise2(w * 4.1) * 0.5;
+    #endif
     if (mk.r > 0.0) {
       float trk = mk.r * (0.75 + 0.5 * finNoise2(w * vec2(0.6, 2.4)));
       col = mix(col, col * vec3(0.66, 0.62, 0.6) + vec3(0.012, 0.006, 0.003), clamp(trk, 0.0, 1.0));
@@ -275,11 +288,14 @@ FinOut finishSurface(vec3 base) {
     o.color *= mix(1.0, mix(0.86, 1.14, smoothstep(0.15, 0.6, P.y)) * (0.9 + 0.2 * fine), clamp(bank, 0.0, 1.0));
     return o;
   }
+  #else
 
   /* ---------------- everything else ---------------- */
   vec4 wr = textureGrad(finWear, tuv, tdx, tdy);
   float grime = wr.r, rustM = wr.g, chips = wr.b, rustL = wr.a;
-  float chipsL = textureGrad(finWear, tuv * 0.31 + 0.61, tdx * 0.31, tdy * 0.31).b;
+  // the large-scale grime and the chips away from edges share one fetch (R and B of the same texel)
+  vec4 wrL = textureGrad(finWear, tuv * 0.27 + 0.49, tdx * 0.27, tdy * 0.27);
+  float chipsL = wrL.b;
   vec3 col = base;
   float rough = 0.5, roughW = 0.0, metal = 0.0, metalW = 0.0;
 
@@ -354,7 +370,7 @@ FinOut finishSurface(vec3 base) {
   // grime mottling breaks up every flat colour, at two scales so it reads as stains, not speckle.
   // Small kit on the drill floor is less than a tile of the large scale, which turned into a soft
   // blur over the whole box, so it keeps mostly the fine scale and gets crisp rust below instead.
-  float grimeL = textureGrad(finWear, tuv * 0.23 + 0.37, tdx * 0.23, tdy * 0.23).r;
+  float grimeL = wrL.r;
   float bigK = (onFloor && h < 1.4) ? 0.25 : 1.0;
   col *= 1.0 + ((grime - 0.5) * 0.25 + (grimeL - 0.5) * 0.6 * bigK) * dirtK;
 
@@ -425,7 +441,11 @@ FinOut finishSurface(vec3 base) {
     rough = mix(rough, 0.8, rustB); roughW = max(roughW, rustB);
     rough = mix(rough, 0.85, rustA); roughW = max(roughW, rustA);
     // faces at least 0.3 m across only: handrails, posts and gauges stay clean enough to read
+    #ifdef FINISH_LITE
+    if (false) {
+    #else
     if (onFloor && h < 1.4 && rustK > 0.25 && faceMin > 0.3 && curv < 0.35) {
+    #endif
       /* painted kit standing on the drill floor (tool boxes, skids, the roughneck base): rust with
          a crisp edge, where it really starts. It creeps up from the foot, where mud and wash water
          stand, grows out of chipped corners and edges, and runs down in narrow tears below them.
@@ -468,7 +488,11 @@ FinOut finishSurface(vec3 base) {
   float low = 1.0 - smoothstep(0.0, 1.7, h + (dbig - 0.5) * 0.9);
   low *= onFloor ? 0.45 : 1.0;
   float top = smoothstep(0.55, 0.95, N.y);
+  #ifdef FINISH_LITE
+  float dn = finNoise(Q * 1.9);
+  #else
   float dn = finNoise(Q * 1.9) * 0.6 + finNoise(Q * 6.3) * 0.4;
+  #endif
   float dust = clamp(low * 1.05 + top * (0.38 + 0.25 * dbig) + 0.1, 0.0, 1.0);
   dust = smoothstep(0.12, 0.8, dust * (0.55 + dn * 0.8)) * dirtK;
   if (kind > 7.5 && kind < 8.5) dust *= 0.3;      // deck plate: boots keep the walkways clear
@@ -610,6 +634,7 @@ FinOut finishSurface(vec3 base) {
   o.ao = mix(0.55, 1.0, smoothstep(0.0, 0.9, h));
   o.color = col; o.rough = rough; o.roughW = roughW; o.metal = metal; o.metalW = metalW;
   return o;
+  #endif
 }
 `;
 
@@ -685,8 +710,9 @@ function patch(shader, perVertex) {
 }
 
 /**
- * Phones get a lighter shader (FINISH_LITE): one gravel and earth sample instead of two, and no
- * worn-edge or bevel work. Set before the first frame (src/finish/textures.js does it).
+ * Phones get a lighter shader (FINISH_LITE): one gravel and earth sample instead of two, one
+ * noise octave for the pad's fine wear and the dust, no worn-edge or bevel work and no crisp rust
+ * on the floor kit (its edges and fine noise are too small to see on a phone screen). Set before the first frame (src/finish/textures.js does it).
  */
 export { FINISH_QUALITY };
 
@@ -694,7 +720,9 @@ export { FINISH_QUALITY };
 export function FINISH_HOOK(shader) {
   shader.uniforms.finishParams = this.userData.finishUniform;
   patch(shader, false);
+  if (isPad(this)) shader.defines = { ...(shader.defines || {}), FINISH_PAD: '' };
 }
+const isPad = (m) => !!(m.userData.finish && m.userData.finish[3] === KIND.pad);
 
 /** onBeforeCompile for src/merge.js's shared painted material: finish per vertex. */
 export function patchMergedFinish(shader) {
@@ -708,7 +736,11 @@ export function setFinish(material, f) {
   // parts without uv read the middle of the face, away from its edges
   material.defaultAttributeValues = { ...(material.defaultAttributeValues || {}), uv: [0.5, 0.5] };
   if (!material.userData.finishUniform) material.userData.finishUniform = { value: new THREE.Vector4() };
+  const wasPad = material.userData.finishPad;
+  material.userData.finishPad = isPad(material);
   encodeFinish(f, material.userData.finishUniform.value);
+  // moving to or from the pad's program is the one change that needs a recompile
+  if (wasPad !== undefined && wasPad !== material.userData.finishPad) material.needsUpdate = true;
   if (material.onBeforeCompile !== FINISH_HOOK) {
     material.onBeforeCompile = FINISH_HOOK;
     material.customProgramCacheKey = finishCacheKey;
@@ -717,7 +749,7 @@ export function setFinish(material, f) {
   return material;
 }
 function finishCacheKey() {
-  return FINISH_QUALITY.lite ? 'finish-u-lite' : 'finish-u';
+  return (FINISH_QUALITY.lite ? 'finish-u-lite' : 'finish-u') + (isPad(this) ? '-pad' : '');
 }
 
 /** True when the material carries the shared finish hook (and nothing else in onBeforeCompile). */
