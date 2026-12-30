@@ -34,7 +34,10 @@ import { LAMP_COUNT, STREAK_W } from './pool.js';
  */
 
 const MUD = new THREE.Color(0.16, 0.085, 0.035);       // wet drilling mud, linear
-const CUTTINGS = new THREE.Color(0.24, 0.17, 0.11);
+// cuttings on the screen: coated in mud. Where they join the screen, nearly the colour of the mud;
+// towards the lip a little drier and lighter, never the pale dry rock
+const CUTTINGS_WET = new THREE.Color(0.085, 0.055, 0.035);
+const CUTTINGS = new THREE.Color(0.12, 0.082, 0.052);
 const SPLASH = new THREE.Color(0.2, 0.11, 0.05);
 const FILM = new THREE.Color(0.11, 0.06, 0.025);       // a thin wet film on the pipe: darker, half see-through
 
@@ -109,11 +112,25 @@ function surfaceMaterial(light) {
           float h0 = swell(p), hx = swell(p + vec2(0.08, 0.0)), hz = swell(p + vec2(0.0, 0.08));
           float buzz = uBuzz * 0.04 * sin(uTime * 90.0 + along * 40.0);
           vec3 n = normalize(vec3(-(hx - h0) * 0.9, 1.0, -(hz - h0) * 0.9 + buzz));
-          float beach = 0.5 + 0.12 * (noise(vec2(across * 6.0, uTime * 0.2)) - 0.5);
-          float wet = 1.0 - smoothstep(beach - 0.06, beach + 0.06, along);
+          // the wet mud thins out down the screen: no straight edge between two materials. The front
+          // is ragged (two scales of noise across the screen, slowly moving), the wet sheen fades out
+          // over a long band, and beyond it the cuttings stay damp and mud coated, drying only a little
+          // towards the lip
+          float rag = 0.26 * (noise(vec2(across * 5.0, uTime * 0.12)) - 0.5)
+                    + 0.14 * (noise(vec2(across * 17.0, along * 3.0 - uTime * 0.4)) - 0.5);
+          // fingers of mud reaching down the screen between the cuttings, along the flow
+          float finger = smoothstep(0.55, 0.85, noise(vec2(across * 26.0, along * 1.5 - uTime * 0.35)));
+          float beach = 0.46 + rag + 0.22 * finger;
+          float wet = 1.0 - smoothstep(beach - 0.14, beach + 0.08, along);
+          // islands of mud left on the drier part, and fingers of dry coming into the wet part
+          float patchy = noise(vec2(across * 11.0, along * 8.0 - uTime * 0.7));
+          wet = clamp(wet + (patchy - 0.55) * 0.5 * wet * (1.0 - wet) * 4.0, 0.0, 1.0);
+          float damp = mix(1.0, 0.85, smoothstep(0.5, 1.0, along));       // still damp at the lip
           float grain = noise(vec2(across * 60.0, along * 50.0 - uTime * 5.5)) * 0.6 + noise(vec2(across * 140.0, along * 120.0 - uTime * 13.0)) * 0.4;
-          vec3 dry = dryCut * (0.55 + 0.8 * grain);
-          c = mix(dry * light, wetShade(wetMud, n, v, light, 1.0), wet);
+          // the drier bed: mud coated cuttings, a dull dark grey brown, a little lighter in the grain
+          vec3 dry = mix(dryCut, wetMud * 1.6, damp) * (0.6 + 0.6 * grain);
+          // damp cuttings still catch a little sky and sun
+          c = mix(wetShade(dry, n, v, light, 0.45 * damp), wetShade(wetMud, n, v, light, 1.0), wet);
           a = mix(0.8 + 0.18 * step(0.45, grain), 0.98, wet);
           a *= smoothstep(0.0, 0.04, across) * smoothstep(1.0, 0.96, across) * smoothstep(1.0, 0.95, along);
           // the mud front runs down the screen as the pumps come up
@@ -304,12 +321,13 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
         onBasket(sc, lx, sc.deck + 0.035, lz - start * sc.width, _p);
         const v = 0.2 + rnd() * 0.1;
         const run = (1 - start) * sc.width / v;
-        col.copy(CUTTINGS).multiplyScalar(0.65 + rnd() * 0.6);
+        // mud coated and damp: dark, a little lighter the further down the screen it starts (drier)
+        col.copy(CUTTINGS_WET).lerp(CUTTINGS, (start - 0.35) * 1.2).multiplyScalar(0.75 + rnd() * 0.45);
         // on the deck the chip follows the slope (no gravity), and ends at the lip
         mud.emit(_p.x, _p.y, _p.z, 0, v * Math.sin(sc.tilt), -v * Math.cos(sc.tilt),
           { life: run, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: col, floor: -1e3, shape: 1 });
-        // and one in two drops off the lip when it gets there: a second chip started at the lip
-        if (rnd() < 0.5) {
+        // and most drop off the lip when they get there: a second chip started at the lip
+        if (rnd() < 0.75) {
           onBasket(sc, lx, sc.deck + 0.03, -lz - 0.02, _q);
           const k = lipNext;
           lipNext = (lipNext + 1) % LIP;
@@ -329,6 +347,9 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
       _c.setRGB(lipC[k * 3], lipC[k * 3 + 1], lipC[k * 3 + 2]);
       mud.emit(lipP[k * 3], lipP[k * 3 + 1], lipP[k * 3 + 2], (rnd() - 0.5) * 0.08, 0.02, -0.18 - rnd() * 0.15,
         { life: 1.5, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: _c, gravity: 9.8, floor: P.tankTops[0].y, shape: 1 });
+      // now and then the mud coating comes off with it as a thin run
+      if (rnd() < 0.3) mud.emit(lipP[k * 3], lipP[k * 3 + 1] - 0.02, lipP[k * 3 + 2], 0, 0, -0.12,
+        { life: 0.8, size: 0.04 + rnd() * 0.05, grow: 0, alpha: 0.9, color: MUD, gravity: 9.8, floor: P.tankTops[0].y, shape: 2 });
     }
 
     // wet pipe coming up through the rotary: string in the elevator, slips out, block rising
@@ -351,14 +372,15 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
           { life: 2, size: len, grow: 0, alpha: 0.92, color: MUD, gravity: 9.8, floor: rotY, shape: 2 });
       }
       // a wet film on the pipe: slow runs on the pipe wall itself, sliding down a few centimetres a
-      // second relative to the pipe as it comes up, in the metre and a half above the rotary
+      // second relative to the pipe as it comes up, in the metre and a half above the rotary. They sit
+      // a few millimetres off the wall so the pipe does not hide the ones facing the camera
       filmGap -= dt * rate;
       while (filmGap <= 0) {
-        filmGap += 0.05 + rnd() * 0.08;
-        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.002;
+        filmGap += 0.025 + rnd() * 0.04;
+        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.006;
         const up = Math.min(0.6, state.hoistSpeed) - 0.04 - rnd() * 0.06;
         mud.emit(Math.cos(a) * r, rotY + 0.1 + rnd() * 1.4, Math.sin(a) * r, 0, up, 0,
-          { life: 0.5 + rnd() * 0.6, size: 0.03 + rnd() * 0.06, grow: 0, alpha: 0.55, color: FILM, gravity: 0, floor: rotY, shape: 2 });
+          { life: 0.6 + rnd() * 0.8, size: 0.04 + rnd() * 0.07, grow: 0, alpha: 0.6, color: FILM, gravity: 0, floor: rotY, shape: 2 });
       }
     }
 

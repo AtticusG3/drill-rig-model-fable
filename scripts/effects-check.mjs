@@ -107,7 +107,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
-const mudSeen = { joint: 0, dripMaxW: 0, dripMinStretch: Infinity, dripMaxLen: 0, dripSizes: new Set(), dripWin: [], dripTotal: 0, dripPeak: 0, chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
+const mudSeen = { joint: 0, chipLum: 0, chipLumN: 0, chipFallSamples: 0, dripMaxW: 0, dripMinStretch: Infinity, dripMaxLen: 0, dripSizes: new Set(), dripWin: [], dripTotal: 0, dripPeak: 0, chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
 const exhaustSeen = { steady: 0, lastWant: -1, steadyPuff: 0, stepPuffs: 0, watch: 0, lastAct: '' };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
@@ -181,9 +181,14 @@ const on = session('on', (rig, fx, tick) => {
     // cuttings: count the chips and their sizes while returns flow
     if (flowing && mp.flow > 0.9 && tick % 30 === 0) {
       const mp2 = fx.pools.mud;
-      let chips = 0, big = 0;
-      for (let i = 0; i < mp2.capacity; i++) if (mp2.life[i] > 0 && Math.abs(mp2.shape[i] - 1) < 0.01) { chips++; if (mp2.size[i] > 0.07) big++; }
+      let chips = 0, big = 0, lum = 0, falling = 0;
+      for (let i = 0; i < mp2.capacity; i++) if (mp2.life[i] > 0 && Math.abs(mp2.shape[i] - 1) < 0.01) {
+        chips++; if (mp2.size[i] > 0.07) big++;
+        lum += 0.2126 * mp2.col[i * 3] + 0.7152 * mp2.col[i * 3 + 1] + 0.0722 * mp2.col[i * 3 + 2];
+        if (mp2.gravity[i] > 0) falling++;          // on the deck chips have no gravity; off the lip they fall
+      }
       mudSeen.chipSamples++; mudSeen.chipsMin = Math.min(mudSeen.chipsMin, chips); mudSeen.bigChips += big;
+      mudSeen.chipLum += lum; mudSeen.chipLumN += chips; mudSeen.chipFallSamples += falling > 0 ? 1 : 0;
     }
     // with no returns for more than 8 s, no mud part may draw: surfaces, sheet and strands share one mesh
     if (mudSeen.sinceFlow > 8 && mp.surfaces.visible) mudSeen.meshLate++;
@@ -322,6 +327,14 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   report.check('FX-17', 'cuttings are many small chips at full returns: at least 100 at every sample, none over 7 cm',
     m.chipSamples > 100 && m.chipsMin >= 100 && m.bigChips === 0, `${m.chipSamples} samples, fewest ${m.chipsMin} chips, ${m.bigChips} over 7 cm`);
   report.check('FX-18', 'no mud surface, sheet or strand draws more than 8 s after returns stop', m.meshLate === 0 && m.flowTicks > 0, `${m.meshLate} ticks drawn late`);
+  {
+    // cuttings come off the screen coated in mud: dark, near the mud's own colour (wet mud is 0.10 in
+    // linear luminance, the old dry chips about 0.18), and they keep dropping off the discharge lip
+    const lum = m.chipLum / Math.max(1, m.chipLumN);
+    report.check('FX-24', 'cuttings on the screens are mud coated, mean linear luminance under 0.12, and some fall off the lip in at least 80% of samples at full returns',
+      m.chipLumN > 0 && lum < 0.12 && m.chipFallSamples >= 0.8 * m.chipSamples,
+      `mean chip luminance ${lum.toFixed(3)} over ${m.chipLumN} chip samples; chips falling off the lip in ${m.chipFallSamples} of ${m.chipSamples} samples`);
+  }
   {
     // true to life: a run of mud off the pipe is a thin streak, not a ball. The old FX-23 asked for
     // drops at least 3 px across from the Drill Floor preset; that requirement was dropped (it made

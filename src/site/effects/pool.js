@@ -124,12 +124,20 @@ const fragmentShader = `
       return;
     }
     if (vShape > 0.5) {
-      // a cutting: an irregular flat chip with a few facets, turned by its own seed
+      // a cutting: an irregular chip with a few facets, turned by its own seed, coated in mud: a
+      // darker wet rim where the coating is thickest, and a small wet highlight on the facet facing up
       float ang = atan(p.y, p.x) + vSeed * 6.2832;
       float r = length(p) * 2.0 * (1.0 + 0.28 * sin(ang * 3.0 + vSeed * 5.0) + 0.16 * sin(ang * 5.0 + vSeed * 11.0));
-      if (r > 0.92) discard;
+      if (r > 1.0) discard;
       float facet = fract(sin(floor((ang + 3.1416) * 0.95) * 12.9898 + vSeed * 78.233) * 43758.5453);
-      gl_FragColor = vec4(vColor * (0.62 + 0.5 * facet), vAlpha);
+      // the mud coating spreads past the rock as a soft dark skirt, so the chip sits in the mud
+      // rather than on top of it; the coating catches the light in broken streaks along the facets
+      // facing up, not one spot
+      float rim = smoothstep(0.45, 0.85, r);
+      float up = smoothstep(0.1, -0.3, p.y + 0.2 * p.x);
+      float wetHi = up * step(0.62, facet) * smoothstep(0.75, 0.35, r);
+      vec3 col = vColor * (0.85 + 0.25 * facet) * (1.0 - 0.35 * rim) + uSunCol * wetHi * 0.07;
+      gl_FragColor = vec4(col, vAlpha * smoothstep(1.0, 0.8, r));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       return;
