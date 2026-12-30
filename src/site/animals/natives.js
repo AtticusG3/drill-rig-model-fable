@@ -398,6 +398,7 @@ export const LIE_SHAPE = {
   neckBack: 0.3,            // and the neck
   thigh: -1.75, shin: 1.5,  // hind legs folded forward under the body
   neck: -0.45, head: 0.35,  // head up and level, the neck not stretched
+  dozeNeck: 0.9,            // dozing, the neck let down so the chin rests near the ground
 };
 const _lieCache = new Map();
 const _sp = new THREE.Vector3(), _sa = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _se = new THREE.Euler(), _wq = [], _rq = [];
@@ -447,9 +448,9 @@ function buildLie(P, side, doze, rollK) {
   const L = LIE_SHAPE, s = side, D = s > 0 ? 'L' : 'R', U = s > 0 ? 'R' : 'L';
   // 1. lying on its front, every bone turned only about its own x (in the plane of the body)
   P.pelvis.rx = L.pitch;
-  P.chest.rx = -0.2;
-  P.neck.rx = lerp(L.neck, 0.35, doze);
-  P.head.rx = lerp(L.head, 0.6, doze);
+  P.chest.rx = -0.2 + 0.25 * doze;
+  P.neck.rx = lerp(L.neck, L.dozeNeck, doze);
+  P.head.rx = lerp(L.head, 0.5, doze);
   for (const leg of ['L', 'R']) {
     P[`thigh${leg}`].rx = L.thigh;
     P[`shin${leg}`].rx = L.shin;
@@ -470,7 +471,8 @@ function buildLie(P, side, doze, rollK) {
   lowestPoint(sk, P, [], null);
   _sa.setFromMatrixPosition(_pm[sk.index.pelvis]);
   _sp.setFromMatrixPosition(_pm[sk.index.chest]).sub(_sa).setY(0).normalize();
-  const fore = 1 - L.chestBack, head = 1 - L.chestBack - L.neckBack * (1 - 0.6 * doze);
+  // dozing, the forequarters roll most of the way down with the rest and the head goes down
+  const fore = 1 - L.chestBack * (1 - 0.7 * doze), head = fore - L.neckBack * (1 - 0.8 * doze);
   const share = (name) => (/^(chest|arm|fore)/.test(name) ? fore : /^(neck|head|ear)/.test(name) ? head : 1);
   const roll = -s * L.roll * rollK;
   for (let i = 0; i < n; i++) {
@@ -529,12 +531,16 @@ function tailAlongGround(P, side, lie, from) {
 const BLEND_S = 0.5;
 function blendFrom(it, P, key, lie) {
   const t = it.t || 0;
-  if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; }
+  if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; it.shownAt = -1e9; }
   if (it.poseKey !== key) {
+    // blend only from a pose that was on screen a moment ago; one posed long ago (the kangaroo was
+    // out of view, and nothing poses it then) was never seen, so it takes the new pose at once
+    const fresh = t >= it.shownAt && t - it.shownAt <= 0.5;
     for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) it.from[i][k] = it.shown[i][k];
     it.poseKey = key;
-    it.blendAt = t;
+    it.blendAt = fresh ? t : -1e9;
   }
+  it.shownAt = t;
   const w = smooth01((t - it.blendAt) / BLEND_S);
   if (w < 1) {
     for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) P[i][k] = lerp(it.from[i][k], P[i][k], w);
