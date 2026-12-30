@@ -310,6 +310,7 @@ export const ROO_LENGTH = 1.75;
 /** Closest two kangaroos may stand, centre to centre: a body length suited to the two of them. */
 export const rooGap = (a, b) => 0.5 * ROO_LENGTH * (a.scale + b.scale);
 const ROO_RINGS = [1, 0.62];                     // contact shadow: nested blobs, outer to inner
+const ROO_KEEP = 0.15;                              // metres a moving kangaroo keeps outside the gap
 const ROO_LANE = 3;                                  // metres between lanes, across the trip line
 const ROO_ROAM = 8;                                  // how far from its spot a kangaroo feeds
 
@@ -477,7 +478,8 @@ function buildNatives(roos, emus, rnd) {
     r.speed += THREE.MathUtils.clamp(want - r.speed, -dt * 4, dt * 2);
     const s = Math.sin(r.heading), c = Math.cos(r.heading);
     const nx = r.x + s * r.speed * dt, nz = r.z + c * r.speed * dt;
-    const held = r.speed > 0 && (!okWild(nx, nz) || pathHits(r, r.x, r.z, nx, nz, 0));
+    // the last check keeps a margin outside the gap too, so a pair never closes right up to it
+    const held = r.speed > 0 && (!okWild(nx, nz) || pathHits(r, r.x, r.z, nx, nz, ROO_KEEP));
     if (held) { r.speed = 0; stats.held++; } else { r.x = nx; r.z = nz; }
     r.blocked = want === 0 && d > 0.8 ? r.blocked + dt : 0;
     return d;
