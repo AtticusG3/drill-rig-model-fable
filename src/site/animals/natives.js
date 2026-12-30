@@ -113,10 +113,34 @@ function rooGeometry(far) {
     const o = [sx * K.ear[0], K.ear[1], K.ear[2]];
     S.add(blade([[-0.04, 0], [-0.042, 0.06], [0, 0.13], [0.042, 0.06], [0.04, 0]], 0.014, (u, v, n) => [o[0] + sx * (u + v * 0.25), o[1] + v, o[2] + n + 0.02]), bone, (x, y) => paint(band(y, 1.47, 1.53)));
   }
-  // short arms with dark paws
-  for (const [sx, a, f] of [[1, B.armL, B.foreL], [-1, B.armR, B.foreR]]) {
-    S.add(loft([{ c: [sx * K.arm[0], K.arm[1], K.arm[2]], rx: 0.04, ry: 0.045 }, { c: [sx * K.forearm[0], K.forearm[1], K.forearm[2]], rx: 0.032, ry: 0.035 }], far ? 5 : 7, { up: [0, 0, 1] }), a, belly);
-    S.add(loft([{ c: [sx * K.forearm[0], K.forearm[1], K.forearm[2]], rx: 0.03, ry: 0.032 }, { c: [sx * 0.11, 0.66, 0.36], rx: 0.024, ry: 0.024 }, { c: [sx * 0.11, 0.6, 0.38], rx: 0.026, ry: 0.02, cap: 0.6 }], far ? 5 : 7, { up: [0, 0, 1] }), f, (x, y) => paint(1 - band(y, 0.64, 0.7)));
+  // short arms: one tube from inside the chest to a small flat paw, so the shoulder grows out of the
+  // chest instead of standing on it as a capped end, the elbow bends as a blend of the upper arm and
+  // forearm instead of a crease between two capped pieces, and the forearm narrows to a wrist. Pale
+  // only on the inner and front faces (the belly colour had covered the whole arm); dark paws.
+  const ARM = [
+    { c: [0.04, 1.0, 0.2], rx: 0.045, ry: 0.05, bone: 'chest' },       // buried in the chest
+    { c: [0.085, 0.985, 0.25], rx: 0.042, ry: 0.046, bone: 'arm', mix: ['chest', 0.5] },
+    { c: [0.105, 0.9, 0.29], rx: 0.036, ry: 0.04, bone: 'arm' },
+    { c: [0.11, 0.81, 0.318], rx: 0.036, ry: 0.039, bone: 'arm', mix: ['fore', 0.5] },   // elbow
+    { c: [0.11, 0.74, 0.338], rx: 0.029, ry: 0.031, bone: 'fore' },
+    { c: [0.11, 0.67, 0.356], rx: 0.02, ry: 0.02, bone: 'fore' },      // wrist
+    { c: [0.11, 0.635, 0.37], rx: 0.032, ry: 0.016, bone: 'fore' },    // small flat paw
+    { c: [0.11, 0.605, 0.382], rx: 0.03, ry: 0.012, bone: 'fore', cap: 0.35 },
+  ];
+  const armSeg = far ? 5 : 7;
+  for (const [sx, L] of [[1, 'L'], [-1, 'R']]) {
+    const bone = (n) => B[`${n}${L}`] ?? B[n];
+    const ringOf = (i) => Math.min(ARM.length - 1, Math.floor(i / armSeg));
+    const armPaint = (x, y, z) => {
+      const dark = 1 - band(y, 0.64, 0.7);
+      const zc = 0.26 + (0.98 - y) * 0.33;
+      const pale = 0.75 * Math.max(1 - band(Math.abs(x), 0.085, 0.11), band(z - zc, 0.005, 0.03));
+      return paint(dark, pale * (1 - dark));
+    };
+    S.add(loft(ARM.map((r) => ({ ...r, c: [sx * r.c[0], r.c[1], r.c[2]] })), armSeg, { up: [0, 0, 1], capStart: false }), bone('arm'), armPaint, (i) => {
+      const r = ARM[ringOf(i)];
+      return r.mix ? [bone(r.mix[0]), r.mix[1], bone(r.bone)] : [bone(r.bone), 0, bone(r.bone)];
+    });
   }
   // hind legs: big thigh, long shin, very long foot flat on the ground. The thigh's outer side runs
   // flush with the haunch (it stood 4 cm proud of it and showed as a hump above the back when the
