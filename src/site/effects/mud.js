@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { STUMP_Y } from '../../sim/rigState.js';
 import { STEP_LABELS } from '../../sim/stepLabels.js';
-import { LAMP_COUNT } from './pool.js';
+import { LAMP_COUNT, STREAK_W } from './pool.js';
 
 /*
  * Flowing mud, shown only when the rig state says mud is moving or pipe is wet.
@@ -36,6 +36,7 @@ import { LAMP_COUNT } from './pool.js';
 const MUD = new THREE.Color(0.16, 0.085, 0.035);       // wet drilling mud, linear
 const CUTTINGS = new THREE.Color(0.24, 0.17, 0.11);
 const SPLASH = new THREE.Color(0.2, 0.11, 0.05);
+const FILM = new THREE.Color(0.11, 0.06, 0.025);       // a thin wet film on the pipe: darker, half see-through
 
 function surfaceMaterial(light) {
   return new THREE.ShaderMaterial({
@@ -232,7 +233,9 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
   const u = surfaces.material.uniforms;
   const rate = phone ? 0.6 : 1;
   let flow = 0;              // smoothed flow fraction shown
-  let carrySpill = 0, carryCut = 0, carryDrip = 0, carryJoint = 0;
+  let carrySpill = 0, carryCut = 0, carryJoint = 0;
+  let dripGap = 0;           // s of pulling until the next streak lets go
+  let filmGap = 0;           // s until the next run in the wet film on the pipe
   let jointSpill = 0;        // s of spill left after a break out on a trip
   let lastConnLabel = '';
   const rotY = L.rotaryTopY;
@@ -247,18 +250,18 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
   const lipT = new Float32Array(LIP), lipP = new Float32Array(LIP * 3), lipC = new Float32Array(LIP * 3);
   let lipNext = 0, lipLive = 0;
 
-  // a drip landing on the rotary splashes a little
+  // a streak landing on the rotary leaves a small splash: one or two specks, true size
   mud.onLand = (x, y, z) => {
     if (y !== rotFloor || x * x + z * z > 2.5) return;
-    const n = rnd() < 0.5 ? 1 : 2;
+    const n = rnd() < 0.6 ? 1 : 2;
     for (let k = 0; k < n; k++) {
-      const a = rnd() * Math.PI * 2, v = 0.6 + rnd() * 0.8;
-      mud.emit(x, rotY + 0.01, z, Math.cos(a) * v, 0.8 + rnd() * 0.9, Math.sin(a) * v,
-        { life: 0.6, size: 0.06, grow: 0, alpha: 0.95, color: SPLASH, gravity: 9.8, floor: rotY - 0.001 });
+      const a = rnd() * Math.PI * 2, v = 0.3 + rnd() * 0.5;
+      mud.emit(x, rotY + 0.01, z, Math.cos(a) * v, 0.4 + rnd() * 0.5, Math.sin(a) * v,
+        { life: 0.4, size: 0.008 + rnd() * 0.008, grow: 0, alpha: 0.95, color: SPLASH, gravity: 9.8, floor: rotY - 0.001 });
     }
   };
 
-  const counts = { drips: 0, joint: 0, spill: 0, dropMin: Infinity, dropMax: 0 };     // particles raised, for the checks
+  const counts = { drips: 0, joint: 0, spill: 0, dropMin: Infinity, dropMax: 0, streakLen: 0 };     // particles raised, for the checks
   function update(dt, s) {
     const shown = rig.mud.group.visible;
     // returns: the pumps are on (in Live only when the feed reports pumping) and the well returns to the active system
@@ -331,19 +334,31 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
     // wet pipe coming up through the rotary: string in the elevator, slips out, block rising
     const pulling = shown && s.stringInElevator && !s.connected && s.slips < 0.5 && state.hoistSpeed > 0.05;
     if (pulling) {
-      // fewer, bigger drops: mud gathers on the pipe and lets go as heavy drops about 1.5 cm across,
-      // (drawn as 10 to 14 cm sprites so they read from the Drill Floor view, 17 m away, as 5 to 7 pixel
-      // drops). About 8 a second at a full pulling speed: a steady drip, not a spray
-      carryDrip += Math.min(1, state.hoistSpeed / 0.6) * 8 * dt * rate;
-      while (carryDrip >= 1) {
-        carryDrip -= 1;
+      // mud left on the pipe runs down it and lets go in thin streaks close to the pipe wall: true
+      // size, not scaled up to be seen from a distance. Each streak is 4 to 11 cm long and STREAK_W
+      // of that wide (0.6 to 1.8 cm), drawn upright, so stretched along its fall. They come
+      // irregularly, in short bunches, up to about 5 a second at full pulling speed
+      dripGap -= dt * Math.min(1, state.hoistSpeed / 0.6) * rate;
+      while (dripGap <= 0) {
+        dripGap += 0.14 + rnd() * rnd() * 0.6;          // mostly short gaps, now and then a long one (never more than 7 a second)
         counts.drips++;
-        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.008;
-        const dropSize = 0.1 + rnd() * 0.04;
-        counts.dropMin = Math.min(counts.dropMin, dropSize); counts.dropMax = Math.max(counts.dropMax, dropSize);
-        // the drop leaves the pipe somewhere in the first 1.5 m above the rotary, with the pipe's upward speed
-        mud.emit(Math.cos(a) * r, rotY + 0.3 + rnd() * 1.2, Math.sin(a) * r, Math.cos(a) * 0.04, Math.min(0.6, state.hoistSpeed) * 0.5, Math.sin(a) * 0.04,
-          { life: 2, size: dropSize, grow: 0, alpha: 0.98, color: MUD, gravity: 9.8, floor: rotY });
+        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.004 + rnd() * 0.006;
+        const len = 0.04 + rnd() * rnd() * 0.07;
+        counts.dropMin = Math.min(counts.dropMin, len * STREAK_W); counts.dropMax = Math.max(counts.dropMax, len * STREAK_W);
+        counts.streakLen = Math.max(counts.streakLen, len);
+        // it leaves the pipe in the first metre above the rotary, still moving up a little with the pipe
+        mud.emit(Math.cos(a) * r, rotY + 0.15 + rnd() * 0.9, Math.sin(a) * r, 0, Math.min(0.6, state.hoistSpeed) * 0.3, 0,
+          { life: 2, size: len, grow: 0, alpha: 0.92, color: MUD, gravity: 9.8, floor: rotY, shape: 2 });
+      }
+      // a wet film on the pipe: slow runs on the pipe wall itself, sliding down a few centimetres a
+      // second relative to the pipe as it comes up, in the metre and a half above the rotary
+      filmGap -= dt * rate;
+      while (filmGap <= 0) {
+        filmGap += 0.05 + rnd() * 0.08;
+        const a = rnd() * Math.PI * 2, r = L.pipeOD / 2 + 0.002;
+        const up = Math.min(0.6, state.hoistSpeed) - 0.04 - rnd() * 0.06;
+        mud.emit(Math.cos(a) * r, rotY + 0.1 + rnd() * 1.4, Math.sin(a) * r, 0, up, 0,
+          { life: 0.5 + rnd() * 0.6, size: 0.03 + rnd() * 0.06, grow: 0, alpha: 0.55, color: FILM, gravity: 0, floor: rotY, shape: 2 });
       }
     }
 
@@ -357,15 +372,18 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
       while (carryJoint >= 1) {
         carryJoint -= 1;
         counts.joint++;
+        // the mud left in the stand pours out of the joint as thin runs, not balls
         const a = rnd() * Math.PI * 2, v = 0.3 + rnd() * 0.5;
         mud.emit(Math.cos(a) * 0.09, STUMP_Y + 0.05, Math.sin(a) * 0.09, Math.cos(a) * v, 0.1 + rnd() * 0.3, Math.sin(a) * v,
-          { life: 1.2, size: 0.035 + rnd() * 0.03, grow: 0, alpha: 0.95, color: MUD, gravity: 9.8, floor: rotY });
+          { life: 1.2, size: 0.04 + rnd() * 0.06, grow: 0, alpha: 0.95, color: MUD, gravity: 9.8, floor: rotY, shape: 2 });
       }
     }
   }
 
   function clear() {
-    carrySpill = carryCut = carryDrip = carryJoint = 0;
+    carrySpill = carryCut = carryJoint = 0;
+    dripGap = 0;
+    filmGap = 0;
     lipT.fill(0);
     lipLive = 0;
     jointSpill = 0;

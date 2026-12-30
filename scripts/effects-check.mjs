@@ -28,7 +28,9 @@ import { Report } from './lib/stage7-harness.mjs';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { createRigEffects } from '../src/site/effects/index.js';
 import { generatorLoad, steadyAlpha } from '../src/site/effects/exhaust.js';
-import { EffectPool, createEffectLight } from '../src/site/effects/pool.js';
+import * as POOL from '../src/site/effects/pool.js';
+const { EffectPool, createEffectLight } = POOL;
+const STREAK_W = POOL.STREAK_W ?? 1;   // a tree without streaks: every mud particle is as wide as it is long
 import { windSpeed } from '../src/site/effects/index.js';
 import { ParticleSystem } from '../src/site/particles.js';
 import { insidePad, terrainHeight } from '../src/site/terrain.js';
@@ -105,7 +107,7 @@ const firstDiff = (a, b) => {
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
-const mudSeen = { joint: 0, dripMin: 1e9, dripMax: 0, dripWin: [], dripTotal: 0, dripPeak: 0, chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
+const mudSeen = { joint: 0, dripMaxW: 0, dripMinStretch: Infinity, dripMaxLen: 0, dripSizes: new Set(), dripWin: [], dripTotal: 0, dripPeak: 0, chipSamples: 0, chipsMin: 1e9, bigChips: 0, meshLate: 0, flowTicks: 0, shownWhileFlowing: 0, shownLongAfterStop: 0, dripTicks: 0, dripOutOfTurn: 0, liveTicks: 0, liveFlowTicks: 0, liveWrong: 0, sinceFlow: 1e9, sinceBreak: 1e9, drips: 0 };
 const exhaustSeen = { steady: 0, lastWant: -1, steadyPuff: 0, stepPuffs: 0, watch: 0, lastAct: '' };
 const dustSeen = { wind: 0, truck: 0, inGust: 0, calm: 0, onPad: 0, below: 0 };
 let maxCalls = 0, shadowCasters = 0, maxLive = 0, overCap = 0, finite = true;
@@ -149,10 +151,29 @@ const on = session('on', (rig, fx, tick) => {
     mudSeen.sinceFlow = flowing ? 0 : mudSeen.sinceFlow + DT;
     if (flowing) { mudSeen.flowTicks++; if (shown) mudSeen.shownWhileFlowing++; }
     if (shown && mudSeen.sinceFlow > 8) mudSeen.shownLongAfterStop++;
-    const dripped = mp.counts.drips - mudSeen.drips;
-    mudSeen.drips = mp.counts.drips;
-    // drip size and rate while wet pipe is pulled: drops big enough to see, few enough not to be a spray
-    mudSeen.dripMin = mp.counts.dropMin; mudSeen.dripMax = mp.counts.dropMax;
+    // drips at the rotary, read from the mud pool itself, not from the effect's own counters: a drip
+    // is a falling particle (gravity on) born this tick within 0.2 m of the well axis, above the rotary,
+    // with almost no sideways speed (splashes and the joint spill fly outwards; the wet film on the
+    // pipe wall has no gravity: it slides with the pipe and does not fall). Real width: a round drop is
+    // as wide as its size; a streak (shape 2) is STREAK_W of its size. Stretch: length over width
+    let dripped = 0;
+    {
+      const pool = fx.pools.mud;
+      for (let i = 0; i < pool.capacity; i++) {
+        if (pool.life[i] <= 0 || pool.span[i] - pool.life[i] > DT + 1e-6) continue;
+        const x = pool.pos[i * 3], y = pool.pos[i * 3 + 1], z = pool.pos[i * 3 + 2];
+        const side = Math.hypot(pool.vel[i * 3], pool.vel[i * 3 + 2]);
+        if (Math.hypot(x, z) > 0.2 || y <= L.rotaryTopY + 0.05 || side > 0.1 || pool.gravity[i] <= 0 || Math.abs(pool.shape[i] - 1) < 0.01) continue;
+        dripped++;
+        const streak = Math.abs(pool.shape[i] - 2) < 0.01;
+        const grown = pool.size[i] * (1 + pool.grow[i]);         // the size it grows to over its life
+        const w = streak ? grown * STREAK_W : grown;
+        mudSeen.dripMaxW = Math.max(mudSeen.dripMaxW, w);
+        mudSeen.dripMinStretch = Math.min(mudSeen.dripMinStretch, streak ? 1 / STREAK_W : 1);
+        mudSeen.dripMaxLen = Math.max(mudSeen.dripMaxLen, grown);
+        mudSeen.dripSizes.add(Math.round(pool.size[i] * 1000));
+      }
+    }
     mudSeen.dripWin.push(dripped); if (mudSeen.dripWin.length > 30) mudSeen.dripTotal -= mudSeen.dripWin.shift();
     mudSeen.dripTotal += dripped; mudSeen.dripPeak = Math.max(mudSeen.dripPeak, mudSeen.dripTotal);
     const spilt = mp.counts.joint - mudSeen.joint;
@@ -161,7 +182,7 @@ const on = session('on', (rig, fx, tick) => {
     if (flowing && mp.flow > 0.9 && tick % 30 === 0) {
       const mp2 = fx.pools.mud;
       let chips = 0, big = 0;
-      for (let i = 0; i < mp2.capacity; i++) if (mp2.life[i] > 0 && mp2.shape[i] > 0.5) { chips++; if (mp2.size[i] > 0.07) big++; }
+      for (let i = 0; i < mp2.capacity; i++) if (mp2.life[i] > 0 && Math.abs(mp2.shape[i] - 1) < 0.01) { chips++; if (mp2.size[i] > 0.07) big++; }
       mudSeen.chipSamples++; mudSeen.chipsMin = Math.min(mudSeen.chipsMin, chips); mudSeen.bigChips += big;
     }
     // with no returns for more than 8 s, no mud part may draw: surfaces, sheet and strands share one mesh
@@ -302,14 +323,13 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
     m.chipSamples > 100 && m.chipsMin >= 100 && m.bigChips === 0, `${m.chipSamples} samples, fewest ${m.chipsMin} chips, ${m.bigChips} over 7 cm`);
   report.check('FX-18', 'no mud surface, sheet or strand draws more than 8 s after returns stop', m.meshLate === 0 && m.flowTicks > 0, `${m.meshLate} ticks drawn late`);
   {
-    // drop size on screen at the Drill Floor camera preset (src/scene.js), 720 px high
-    // the scene's camera has a 45 degree vertical field of view (src/scene.js)
-    const { CAMERA_PRESETS } = await import('../src/scene.js');
-    const fl = CAMERA_PRESETS.find((c) => c.id === 'floor');
-    const d = Math.hypot(fl.position[0], fl.position[1] - L.rotaryTopY - 1, fl.position[2]);
-    const px = (m.dripMin * 720) / (2 * Math.tan((45 * Math.PI) / 360)) / d;
-    report.check('FX-23', 'drips at the rotary read from the Drill Floor view without being a spray: every drop at least 3 px across there, at most 12 a second',
-      m.dripMin < 1e9 && px >= 3 && m.dripPeak <= 12, `drops ${m.dripMin.toFixed(3)} to ${m.dripMax.toFixed(3)} m, smallest ${px.toFixed(1)} px at ${d.toFixed(1)} m; most in any second ${m.dripPeak}`);
+    // true to life: a run of mud off the pipe is a thin streak, not a ball. The old FX-23 asked for
+    // drops at least 3 px across from the Drill Floor preset; that requirement was dropped (it made
+    // the drops as wide as the pipe), so this check now bounds real width, shape and rate instead
+    const sizes = mudSeen.dripSizes.size;
+    report.check('FX-23', 'drips at the rotary are true to life: no wider than 2 cm, stretched along the fall (length at least 3 times width), varied in size, at most 8 a second',
+      m.dripTicks > 0 && m.dripMaxW <= 0.02 && m.dripMinStretch >= 3 && sizes >= 5 && m.dripPeak <= 8,
+      `widest ${(m.dripMaxW * 100).toFixed(1)} cm, least stretched ${m.dripMinStretch.toFixed(1)}:1, longest ${(m.dripMaxLen * 100).toFixed(1)} cm, ${sizes} sizes, most in any second ${m.dripPeak}`);
   }
   // positions come from the layout through rig.mud.effectPoints
   const P = on.rig.mud.effectPoints;

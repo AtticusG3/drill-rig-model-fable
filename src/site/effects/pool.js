@@ -24,6 +24,8 @@ const SHADER_DEFS = {
 };
 
 export const LAMP_COUNT = 4;
+/** Width of a falling mud streak (shape 2 in the mud pool) as a share of its length: the sprite's size is the length. */
+export const STREAK_W = 0.16;
 
 /** Light shared by every pool, set once per frame by the effects controller. */
 export function createEffectLight() {
@@ -106,6 +108,21 @@ const fragmentShader = `
     gl_FragColor = vec4(vColor, a);
 #else
     if (above < 0.0) discard;
+    if (vShape > 1.5) {
+      // a falling streak of mud: a thin rounded run, its length along the fall (the sprite's height)
+      // and its width STREAK_W of that; wet, so a bright line down the side the light comes from
+      float hw = STREAK_W * 0.5;
+      float y = abs(p.y) - (0.5 - hw);
+      float d = y > 0.0 ? length(vec2(p.x, y)) : abs(p.x);
+      if (d > hw) discard;
+      float sx = p.x / hw;
+      float lit = 0.6 + 0.4 * sqrt(max(0.0, 1.0 - sx * sx));
+      float gl = pow(max(0.0, 1.0 - abs(sx + 0.35) * 2.5), 3.0);
+      gl_FragColor = vec4(vColor * lit + uSunCol * gl * 0.25, vAlpha * smoothstep(hw, hw * 0.6, d));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      return;
+    }
     if (vShape > 0.5) {
       // a cutting: an irregular flat chip with a few facets, turned by its own seed
       float ang = atan(p.y, p.x) + vSeed * 6.2832;
@@ -144,7 +161,7 @@ export class EffectPool {
     this.size = new Float32Array(capacity);
     this.alpha = new Float32Array(capacity);
     this.floor = new Float32Array(capacity);
-    this.shape = new Float32Array(capacity);     // mud pool: 0 a round drop, 1 a cutting chip
+    this.shape = new Float32Array(capacity);     // mud pool: 0 a round drop, 1 a cutting chip, 2 a falling streak
     this.life = new Float32Array(capacity);
     this.span = new Float32Array(capacity);
     this.size0 = new Float32Array(capacity);
@@ -171,7 +188,7 @@ export class EffectPool {
     this.material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      defines: { MUD_KIND: def.mud, SMOKE_KIND: def.smoke },
+      defines: { MUD_KIND: def.mud, SMOKE_KIND: def.smoke, STREAK_W: STREAK_W.toFixed(3) },
       uniforms: { uScale, ...light },
       vertexShader: vertexShader.replace('G_VALUE', def.g.toFixed(3)),
       fragmentShader,
