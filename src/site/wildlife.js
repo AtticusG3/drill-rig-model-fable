@@ -348,7 +348,7 @@ function buildNatives(roos, emus, rnd) {
     rnd(); rnd();
     mob.push(roos.add({
       kind: 'kangaroo', male, x, z, heading,
-      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, lie: 0, lieWant: 0, side: 1, doze: 0, dozeWant: 0, look: 0, headYaw: 0, phase0, t: 0,
+      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, lie: 0, lieWant: 0, side: 1, lieVariant: 0, doze: 0, dozeWant: 0, look: 0, headYaw: 0, phase0, t: 0,
       scale, timer, tx: 0, tz: 0,
       colours: rooCoat(coats[Math.floor(rnd() * coats.length)]),
     }));
@@ -387,6 +387,7 @@ function buildNatives(roos, emus, rnd) {
     r.z = r.tz = r.shadeSpot.y;
     r.heading = r.restHeading;
     r.side = rr() < 0.5 ? 1 : -1;
+    r.lieVariant = i % 3;           // each lies a little differently (legs and tail, natives.js LIE_SHAPE)
     r.trip = null;
     r.blocked = 0;
   });

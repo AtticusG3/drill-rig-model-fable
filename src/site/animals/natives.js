@@ -211,7 +211,7 @@ function poseRoo(it, pose, root) {
   let key = null;
   if (!hop) {
     const q = (v, n) => Math.round((v || 0) * n);
-    key = `${it.mode},${q(lie, 100)},${it.side || 1},${q(it.doze, 50)},${q(it.alert, 50)},${q(it.look, 20)},${it.mode === 'crawl' ? q(it.cyc - Math.floor(it.cyc), 48) % 48 : 0}`;
+    key = `${it.mode},${q(lie, 100)},${it.side || 1},${it.lieVariant || 0},${q(it.doze, 50)},${q(it.alert, 50)},${q(it.look, 20)},${it.mode === 'crawl' ? q(it.cyc - Math.floor(it.cyc), 48) % 48 : 0}`;
   }
   const hit = key && _poseCache.get(key);
   if (hit) {
@@ -334,10 +334,19 @@ function poseRooBody(it, pose) {
     // each reach grows with the lie, so the pose leaves sitting smoothly
     // the underneath foot and both fore paws onto the ground: turns found once on the finished
     // lying shape and eased in, so getting down and up stays smooth
-    const reach = lieReach(s, it.doze || 0), k = smooth01((lie - 0.5) / 0.5);
+    const reach = lieReach(s, it.doze || 0, it.lieVariant || 0), k = smooth01((lie - 0.5) / 0.5);
     for (const [bone, d, axis] of reach) P[bone][axis] += d * k;
     P.pelvis.oy -= Math.min(0, lowestVertex(P, NOT_TAIL));
-    tailAlongGround(P, s, lie, sitTail);      // a little more to the side as it rolls
+    tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);      // a little more to the side as it rolls
+    // the drawn body down onto the ground (its haunch, flank or feet), and the tail laid again on
+    // the ground at that height, so neither props the other up
+    {
+      const bodyLow = lowestVertex(P, NOT_TAIL, true);
+      if (lie > 0.5 && bodyLow > 0.002) {
+        P.pelvis.oy -= bodyLow;
+        tailAlongGround(P, s, lie, sitTail, s * LIE_SHAPE.legs[(it.lieVariant || 0) % LIE_SHAPE.legs.length].tailCurve);
+      }
+    }
   } else {
     // stand the pose on its feet, then let the fore paws and tail down onto the same ground
     P.pelvis.oy -= lowestVertex(P, FEET);
@@ -379,6 +388,7 @@ const LIE = ROO_SKELETON.pose();
 const FEET = ['footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
 const BELLY = ['pelvis', 'chest', 'thighL', 'thighR', 'shinL', 'shinR'].map((n) => ROO_SKELETON.index[n]);
 const TAIL = ['tail1', 'tail2', 'tail3'].map((n) => ROO_SKELETON.index[n]);
+const NOT_FOOT = ROO_SKELETON.bones.map((b, i) => i).filter((i) => !/^(foot|shin|tail)/.test(ROO_SKELETON.bones[i].name));
 const NOT_TAIL = ROO_SKELETON.bones.map((b, i) => i).filter((i) => !/^tail/.test(ROO_SKELETON.bones[i].name));
 const ROO_LEGS = ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
 
@@ -394,24 +404,31 @@ const ROO_LEGS = ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR'].map((n
 export const LIE_SHAPE = {
   pitch: 0.85,              // body along the ground (the bind pose spine already leans forward)
   roll: 1.45,               // onto its side, about the spine
-  chestBack: 0.35,          // share of the roll the chest turns back
-  neckBack: 0.3,            // and the neck
-  thigh: -1.75, shin: 1.5,  // hind legs folded forward under the body
+  chestBack: 0.22,          // share of the roll the chest turns back
+  neckBack: 0.42,           // and the neck
   neck: -0.45, head: 0.35,  // head up and level, the neck not stretched
   dozeNeck: 0.9,            // dozing, the neck let down so the chin rests near the ground
+  // hind legs stretched out in front of the belly, not folded under it: thigh forward, knee half
+  // open, foot pointing on forward; out to the belly side by `out`. Three variants, one per animal.
+  legs: [
+    { thigh: -1.7, shin: 0.55, out: 0.3, upper: 0.12, tailCurve: 0.35 },
+    { thigh: -1.55, shin: 0.4, out: 0.38, upper: 0.2, tailCurve: -0.8 },
+    { thigh: -1.85, shin: 0.7, out: 0.24, upper: 0.08, tailCurve: 0.5 },
+  ],
 };
 const _lieCache = new Map();
+const _dozeRest = new Map();
 const _sp = new THREE.Vector3(), _sa = new THREE.Vector3(), _sq = new THREE.Quaternion(), _sq2 = new THREE.Quaternion(), _se = new THREE.Euler(), _wq = [], _rq = [];
 function liePose(P, side, it, rollK = 1) {
   // the lying shape with the head up and with it down, cached, mixed by how sleepy it is
   const doze = clamp(it.doze || 0, 0, 1);
   const get = (d) => {
-    const key = `${side},${d},${rollK}`;
+    const key = `${side},${d},${rollK},${it.lieVariant || 0}`;
     let c = _lieCache.get(key);
     if (!c) {
-      if (_lieCache.size > 800) _lieCache.clear();
+      if (_lieCache.size > 2400) _lieCache.clear();
       c = ROO_SKELETON.pose();
-      buildLie(c, side, d, rollK);
+      buildLie(c, side, d, rollK, it.lieVariant || 0);
       _lieCache.set(key, c);
     }
     return c;
@@ -421,19 +438,33 @@ function liePose(P, side, it, rollK = 1) {
 }
 /** Turns of the underneath shin and both arms that bring the foot and paws onto the ground when lying. */
 const _reachCache = new Map();
-function lieReach(side, doze) {
+function lieReach(side, doze, variant = 0) {
   const get = (d) => {
-    const key = `${side},${d}`;
+    const key = `${side},${d},${variant}`;
     let r = _reachCache.get(key);
     if (r) return r;
     const P = ROO_SKELETON.pose();
-    buildLie(P, side, d, 1);
+    buildLie(P, side, d, 1, variant);
     const D = side > 0 ? 'L' : 'R', U = side > 0 ? 'R' : 'L', B = ROO_SKELETON.index;
     P.pelvis.oy -= lowestVertex(P, [B.pelvis, B[`thigh${D}`]]);
     r = [];
-    for (const [bone, part, span, axis] of [[`shin${D}`, `foot${D}`, 0.6, 'rx'], [`foot${D}`, `foot${D}`, 0.6, 'rz'], [`thigh${D}`, `foot${D}`, 0.4, 'rz'], [`shin${D}`, `foot${D}`, 0.4, 'rz'], [`arm${D}`, `fore${D}`, 0.8, 'rx'], [`arm${U}`, `fore${U}`, 0.8, 'rx']]) {
+    // the underneath leg is lifted at the hip (about the body's own long axis) until its foot rests
+    // on the ground with the flank, rather than propping the body up; then the paws reach down
+    for (const [bone, part, span, axis] of [[`thigh${D}`, `foot${D}`, 0.8, 'rz'], [`arm${D}`, `fore${D}`, 0.8, 'rx'], [`arm${U}`, `fore${U}`, 0.8, 'rx']]) {
       const a0 = P[bone][axis];
-      reachGround(P, bone, [part], a0 - span, a0 + span, axis);
+      if (bone.startsWith('thigh')) {
+        // the foot only needs to come up level with the flank: lift until it is no lower than that
+        const ids = [B[part]], body = [B.pelvis, B[`thigh${D}`]];
+        const at = (a) => { P[bone][axis] = a; const f = lowestVertex(P, ids), b = lowestVertex(P, NOT_FOOT); return f - b; };
+        const way = at(a0 + 0.1) > at(a0 - 0.1) ? 1 : -1;
+        if (at(a0) < 0) {
+          let lo = 0, hi = span;
+          if (at(a0 + way * hi) < 0) lo = hi;
+          else for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (at(a0 + way * m) < 0) lo = m; else hi = m; }
+          at(a0 + way * hi);
+        } else at(a0);
+        void body;
+      } else reachGround(P, bone, [part], a0 - span, a0 + span, axis);
       r.push([bone, P[bone][axis] - a0, axis]);
     }
     _reachCache.set(key, r);
@@ -443,18 +474,51 @@ function lieReach(side, doze) {
   return a.map(([bone, d, axis], i) => [bone, lerp(d, b[i][1], t), axis]);
 }
 
-function buildLie(P, side, doze, rollK) {
+/** The upper thigh's turn about the spine for a lying shape (see buildLie step 3), worked out once. */
+const _legTurn = new Map();
+function legTurns(side, doze, variant) {
+  const key = `${side},${doze},${variant}`;
+  if (_legTurn.has(key)) return _legTurn.get(key);
+  _legTurn.set(key, 0);                            // while it is worked out, build without the turn
+  const P = ROO_SKELETON.pose();
+  buildLie(P, side, doze, 1, variant);
+  const sk = ROO_SKELETON, U = side > 0 ? 'R' : 'L', D = side > 0 ? 'L' : 'R';
+  lowestPoint(sk, P, [], null);
+  const q0 = [P[`thigh${U}`].rx, P[`thigh${U}`].ry, P[`thigh${U}`].rz];
+  const axis = _sp.clone();
+  const ground = lowestVertex(P, [sk.index.pelvis, sk.index[`thigh${D}`]]);
+  const feet = [sk.index[`foot${U}`], sk.index[`shin${U}`]];
+  const bump = (a) => { turnWorld(P, `thigh${U}`, q0, axis, a); return highestVertex(P, [sk.index[`thigh${U}`]]) - highestVertex(P, [sk.index.pelvis, sk.index.chest]); };
+  const drop = (a) => { turnWorld(P, `thigh${U}`, q0, axis, a); return lowestVertex(P, feet) - ground; };
+  // the way that lowers the foot
+  const way = drop(0.1) < drop(-0.1) ? 1 : -1;
+  const solve = (f, target) => { if (f(0) <= target) return 0; let lo = 0, hi = 0.9; if (f(way * hi) > target) return hi; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (f(way * m) > target) lo = m; else hi = m; } return hi; };
+  // letting the foot down lifts the haunch a little (they turn about the same hip): take the
+  // foot's turn, but stop short if the haunch would rise more than 15 mm above the back
+  const tf = solve(drop, 0.06);
+  let t = tf;
+  if (bump(way * tf) > 0.015) { let lo = 0, hi = tf; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (bump(way * m) > 0.015) hi = m; else lo = m; } t = lo; }
+  t *= way;
+  _legTurn.set(key, t);
+  return t;
+}
+
+function buildLie(P, side, doze, rollK, variant = 0) {
   resetPose(P);
   const L = LIE_SHAPE, s = side, D = s > 0 ? 'L' : 'R', U = s > 0 ? 'R' : 'L';
   // 1. lying on its front, every bone turned only about its own x (in the plane of the body)
   P.pelvis.rx = L.pitch;
   P.chest.rx = -0.2 + 0.25 * doze;
   P.neck.rx = lerp(L.neck, L.dozeNeck, doze);
-  P.head.rx = lerp(L.head, 0.5, doze);
+  P.head.rx = lerp(L.head, 0.25, doze);
+  const V = L.legs[variant % L.legs.length];
   for (const leg of ['L', 'R']) {
-    P[`thigh${leg}`].rx = L.thigh;
-    P[`shin${leg}`].rx = L.shin;
-    P[`foot${leg}`].rx = -(L.pitch + L.thigh + L.shin);      // along the belly, sole down
+    const up = leg === U ? 1 : 0;
+    P[`thigh${leg}`].rx = V.thigh - 0.12 * up;                   // the upper leg a little ahead
+    P[`shin${leg}`].rx = V.shin;
+    P[`foot${leg}`].rx = -(L.pitch + V.thigh - 0.12 * up + V.shin) - 0.1;      // foot on forward, sole down
+    // out towards the belly side (the down side after the roll)
+    P[`thigh${leg}`].rz = s * (V.out + V.upper * up);
   }
   // the underneath elbow down under the chest with the forearm forward; the upper arm hangs loose
   P[`arm${D}`].rx = 0.25; P[`fore${D}`].rx = -1.45;
@@ -472,7 +536,7 @@ function buildLie(P, side, doze, rollK) {
   _sa.setFromMatrixPosition(_pm[sk.index.pelvis]);
   _sp.setFromMatrixPosition(_pm[sk.index.chest]).sub(_sa).setY(0).normalize();
   // dozing, the forequarters roll most of the way down with the rest and the head goes down
-  const fore = 1 - L.chestBack * (1 - 0.7 * doze), head = fore - L.neckBack * (1 - 0.8 * doze);
+  const fore = 1 - L.chestBack * (1 - 0.9 * doze), head = fore - L.neckBack * (1 - doze);
   const share = (name) => (/^(chest|arm|fore)/.test(name) ? fore : /^(neck|head|ear)/.test(name) ? head : 1);
   const roll = -s * L.roll * rollK;
   for (let i = 0; i < n; i++) {
@@ -483,16 +547,59 @@ function buildLie(P, side, doze, rollK) {
     _se.setFromQuaternion(_sq, 'XYZ');
     P[i].rx = _se.x; P[i].ry = _se.y; P[i].rz = _se.z;
   }
-  // 3. the upper hind leg let down towards the lower one, until it rests on it
-  const Bi = sk.index;
-  const restOn = () => lowestVertex(P, [Bi[`shin${U}`], Bi[`foot${U}`]]) - lowestVertex(P, [Bi[`shin${D}`], Bi[`foot${D}`]]);
-  const q = P[`thigh${U}`], rz0 = q.rz;
-  let lo = 0, hi = 0.8 * s;
-  q.rz = rz0 + hi;
-  if (restOn() < 0.07) {
-    for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; q.rz = rz0 + m; if (restOn() < 0.07) hi = m; else lo = m; }
-  } else lo = hi;
-  q.rz = rz0 + lo * smooth01(rollK / 0.6);      // let down gradually as it rolls
+  // 3a. the upper leg let down about the spine onto the lower one (its foot 6 cm off the ground),
+  //     keeping its haunch within 15 mm of the line of the back (more stands out as a bump). Found
+  //     once on the fully rolled body and eased in with the roll, so lying down and getting up stay
+  //     smooth.
+  const spine = _sp.clone();
+  const turns = legTurns(side, doze, variant);
+  const qU = [P[`thigh${U}`].rx, P[`thigh${U}`].ry, P[`thigh${U}`].rz];
+  turnWorld(P, `thigh${U}`, qU, spine, turns * smooth01(rollK));
+  _sp.copy(spine);
+  // 3b. both long feet laid level along the ground, keeping the way each points
+  for (const leg of ['L', 'R']) {
+    const name = `foot${leg}`, i = sk.index[name], x = leg === 'L' ? 0.12 : -0.12;
+    const heel = sk.bones[i].pivot, toe = [x, 0.025, 0.28];
+    lowestPoint(sk, P, [], null);
+    const h = _ab.set(heel[0], heel[1], heel[2]).applyMatrix4(_pm[i]).clone();
+    const t = _ab.set(toe[0], toe[1], toe[2]).applyMatrix4(_pm[i]);
+    t.sub(h);
+    const flat = _ts.copy(t).setY(0);
+    if (flat.lengthSq() > 1e-6) aimBone(P, name, t.lerp(flat, smooth01(rollK)), toe);      // eased in with the roll
+  }
+  // 4. dozing, the neck and head are let down forward until the chin nearly rests on the ground
+  //    (aimed in the world, after the roll; it lies 0.06 m up to leave room for the skin)
+  if (doze > 0) {
+    const ground = lowestVertex(P, [sk.index.pelvis, sk.index[`thigh${D}`]]);
+    lowestPoint(sk, P, [], null);
+    _ab.setFromMatrixPosition(_pm[sk.index.neck]);
+    const fwd = _sp;                                  // the line of the spine, flat
+    const h = (a) => { aimBone(P, 'neck', _td.set(fwd.x * Math.cos(a), -Math.sin(a), fwd.z * Math.cos(a))); return lowestVertex(P, [sk.index.head]) - ground; };
+    // the neck's own line before the aim, as an angle below level, and the angle that rests the chin:
+    // eased from one to the other with the roll, so the head goes down smoothly as it lies down
+    const q0 = [P.neck.rx, P.neck.ry, P.neck.rz];
+    // the resting angle is found once, on the fully rolled body, and kept
+    const rkey = `${side},${variant}`;
+    let rest = _dozeRest.get(rkey);
+    if (rest === undefined) {
+      if (rollK < 1) {
+        buildLie(ROO_SKELETON.pose(), side, 1, 1, variant);
+        rest = _dozeRest.get(rkey);
+      } else {
+        let up = -0.4, dn = 1.2;
+        if (h(up) > 0.06) {
+          for (let i = 0; i < 12; i++) { const m = (up + dn) / 2; if (h(m) > 0.06) up = m; else dn = m; }
+        }
+        rest = up;
+        _dozeRest.set(rkey, rest);
+      }
+    }
+    P.neck.rx = q0[0]; P.neck.ry = q0[1]; P.neck.rz = q0[2];
+    lowestPoint(sk, P, [], null);
+    const c = _ab.setFromMatrixPosition(_pm[sk.index.neck]).clone(), hd = _ts.setFromMatrixPosition(_pm[sk.index.head]);
+    const start = Math.atan2(c.y - hd.y, Math.hypot(hd.x - c.x, hd.z - c.z));
+    h(lerp(start, rest, smooth01(rollK)));
+  }
 }
 
 /**
@@ -500,7 +607,7 @@ function buildLie(P, side, doze, rollK) {
  * and a little out to the side, sloping down just enough for the tip to meet the ground.
  */
 const _td = new THREE.Vector3(), _ts = new THREE.Vector3(), _tq2 = new THREE.Quaternion(), _tb = new THREE.Vector3(0, -0.38, -0.76).normalize(), _tq = new THREE.Quaternion(), _tm = new THREE.Matrix4(), _te = new THREE.Euler();
-function tailAlongGround(P, side, lie, from) {
+function tailAlongGround(P, side, lie, from, curve = 0) {
   const q = P.tail1;
   // the sitting tail's line in the world, so the aim starts where the sitting tail lies
   q.rx = from[0]; q.ry = from[1]; q.rz = from[2];
@@ -522,6 +629,89 @@ function tailAlongGround(P, side, lie, from) {
   if (set(hi) > 0) return;
   for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (set(m) > 0) lo = m; else hi = m; }
   set(hi);
+  // lying, the tail lies down along the ground for most of its length instead of running on as a
+  // straight ramp from the rump: the root slopes down to the ground, the middle and tip lie along it
+  // and curve a little to one side (a different curve for each animal). Each part is aimed along a
+  // direction in the world, so the roll of the body does not twist the bend.
+  if (lie <= 0.01) return;
+  const k = smooth01((lie - 0.3) / 0.7);
+  if (k <= 0) return;
+  const yaw0b = lerp(yaw0, side * 0.245, smooth01(lie));
+  const dir = (yaw, down) => _td.set(Math.sin(yaw) * Math.cos(down), -Math.sin(down), -Math.cos(yaw) * Math.cos(down));
+  // each part in turn, root to tip: sloped so its far end (the next joint, or the tip) rests on the
+  // ground, its centre the tail's own radius there above it
+  const sk = ROO_SKELETON;
+  const before = ['tail1', 'tail2', 'tail3'].map((n) => [P[n].rx, P[n].ry, P[n].rz]);
+  // each part in turn, root to tip, aimed so its far end's centre sits its own radius above the
+  // ground: the root comes down off the rump, the rest lies along the ground (level, never climbing),
+  // curving a little to one side. Then, if the drawn skin of that part still dips into the ground
+  // (its rings are wider than the far model's), the part is raised just enough.
+  const ends = { tail1: [K.tail[1], 0.075], tail2: [K.tail[2], 0.045], tail3: [[0, 0.04, -1.32], 0.016] };
+  for (const [name, turn] of [['tail1', 0], ['tail2', 0.55], ['tail3', 1.2]]) {
+    const i = sk.index[name], a = sk.bones[i].pivot, [b, r] = ends[name];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    lowestPoint(sk, P, [], null);
+    const y0 = _pv.setFromMatrixPosition(_pm[i]).y;
+    const down = Math.asin(clamp((y0 - r) / L, -0.05, 0.99)), yaw = yaw0b + turn * curve * k;
+    const own = [i];
+    const h = (x) => { aimBone(P, name, dir(yaw, x)); return lowestVertex(P, own, true); };
+    if (h(down) < 0) {
+      let up = down - 0.4, dn = down;
+      if (h(up) < 0) { h(up); continue; }
+      for (let n = 0; n < 12; n++) { const m = (up + dn) / 2; if (h(m) < 0) dn = m; else up = m; }
+      h(up);
+    }
+  }
+  // eased in from the tail as it was (sitting, or the straight lying tail) as the kangaroo lies down
+  if (k < 1) {
+    ['tail1', 'tail2', 'tail3'].forEach((n, j) => {
+      _sq.setFromEuler(_se.set(before[j][0], before[j][1], before[j][2], 'XYZ'));
+      _sq2.setFromEuler(_se.set(P[n].rx, P[n].ry, P[n].rz, 'XYZ'));
+      _se.setFromQuaternion(_sq.slerp(_sq2, k), 'XYZ');
+      P[n].rx = _se.x; P[n].ry = _se.y; P[n].rz = _se.z;
+    });
+    // and kept out of the ground while it eases in
+    if (lowestVertex(P, TAIL) < 0) {
+      // lift the root about the line across the body until the tail is clear, whichever way that is
+      const q0 = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
+      lowestPoint(sk, P, [], null);
+      const across = _ts.set(_sp.z, 0, -_sp.x);
+      const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL); };
+      const way = h(0.1) > h(-0.1) ? 1 : -1;
+      let lo = 0, hi = 0.8;
+      for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (h(way * m) < 0) lo = m; else hi = m; }
+      h(way * hi);
+    }
+  }
+}
+
+/** Set bone `name` to its Euler q0, then turned by `angle` about world axis `axis`. */
+const _tw = new THREE.Quaternion(), _tw2 = new THREE.Quaternion(), _tw3 = new THREE.Quaternion();
+function turnWorld(P, name, q0, axis, angle) {
+  const sk = ROO_SKELETON, i = sk.index[name], par = sk.parent[i];
+  P[name].rx = q0[0]; P[name].ry = q0[1]; P[name].rz = q0[2];
+  lowestPoint(sk, P, [], null);
+  _tw.setFromRotationMatrix(_am.extractRotation(_pm[par]));          // parent's world turn
+  _tw2.setFromEuler(_ae.set(q0[0], q0[1], q0[2], 'XYZ'));
+  _tw3.setFromAxisAngle(axis, angle).multiply(_tw).multiply(_tw2);    // new world turn of the bone
+  _tw3.premultiply(_tw.invert());
+  _ae.setFromQuaternion(_tw3, 'XYZ');
+  P[name].rx = _ae.x; P[name].ry = _ae.y; P[name].rz = _ae.z;
+}
+
+/** Turn one bone so its length (pivot to its child's pivot in the bind pose) runs along world direction d. */
+const _ab = new THREE.Vector3(), _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _ae = new THREE.Euler(), _am = new THREE.Matrix4();
+function aimBone(P, name, d, end = null) {
+  const sk = ROO_SKELETON, i = sk.index[name], par = sk.parent[i];
+  const child = sk.parent.indexOf(i);
+  const a = sk.bones[i].pivot, b = end || (child >= 0 ? sk.bones[child].pivot : [0, 0.04, -1.32]);
+  _ab.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+  lowestPoint(sk, P, [], null);
+  _aq.setFromRotationMatrix(_am.extractRotation(_pm[par]));
+  _aq2.setFromUnitVectors(_ab, _td.copy(d).normalize());
+  _aq.invert().multiply(_aq2);
+  _ae.setFromQuaternion(_aq, 'XYZ');
+  P[name].rx = _ae.x; P[name].ry = _ae.y; P[name].rz = _ae.z;
 }
 
 /*
@@ -713,7 +903,11 @@ function rooVerts(g) {
   return by.map((a) => Float32Array.from(a));
 }
 const ALL_BONES = ROO_SKELETON.bones.map((b, i) => i);
-function lowestVertex(P, bones = null, exact = false) {
+/** The highest point of some bones' skin (far model), as lowestVertex. */
+function highestVertex(P, bones) {
+  return -lowestVertex(P, bones, false, true);
+}
+function lowestVertex(P, bones = null, exact = false, flip = false) {
   if (!ROO_VERTS) { const g = geometries().roo; ROO_VERTS = [rooVerts(g[1]), rooVerts(g[0])]; }
   lowestPoint(ROO_SKELETON, P, [], null);          // fills the bone matrices
   const sk = ROO_SKELETON, by = ROO_VERTS[exact ? 1 : 0];
@@ -729,7 +923,8 @@ function lowestVertex(P, bones = null, exact = false) {
         _bw.set(V[o + 3] - pw[0], V[o + 4] - pw[1], V[o + 5] - pw[2]).applyMatrix4(_pm[b1]);
         _bv.lerp(_bw, w);
       }
-      if (_bv.y < lo) lo = _bv.y;
+      const yy = flip ? -_bv.y : _bv.y;
+      if (yy < lo) lo = yy;
     }
   }
   return lo;
