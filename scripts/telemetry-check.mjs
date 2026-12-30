@@ -3,7 +3,7 @@
 // Exit code 1 on any failure.
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
-import { createState, deriveState } from '../src/sim/rigState.js';
+import { createState, deriveState, tickHandler } from '../src/sim/rigState.js';
 import { tickRotation } from '../src/sim/sequencer.js';
 import { LAYOUT as L } from '../src/layout.js';
 import { RigFeed, toImperial } from './lib/rig-feed.mjs';
@@ -188,6 +188,7 @@ function mirror({ program, seconds, hz = 5, imperial = false, faults = null, unt
     }
     const snap = d.update(s, dt, now);
     tickRotation(s, dt);
+    tickHandler(s, dt);          // as the controller does on every Live tick
     deriveState(s);
     for (const f of snap.flags) out.flags.add(f.code);
     for (const f of d.activeFlags(now)) out.flags.add(f.code);

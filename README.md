@@ -33,6 +33,11 @@ npm run check      # headless procedure checks + telemetry checks (no browser)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
 npm run check:switches # seeded mode switches through the panel route: 30 pairs x 50 seeds, then three-mode sequences (about 2 min)
+npm run check:clearance # clearance check, then the elevator, slips, roughneck and hydraulics checks below (about an hour)
+npm run check:elevator  # stage 7 part B1 elevator against handled pipe (about 9 min)
+npm run check:slips     # power slips: set, pulled, taper, cylinders and hose (about 1 min)
+npm run check:roughneck # iron roughneck: grip, travel clearance, cylinders and hoses (about 1 min)
+npm run check:hydraulics # elevator door and link tilt cylinders and hoses (about 2 min)
 npm run check:eggs   # headless calendar easter egg checks; add -- <id> for one day (see docs/easter-eggs.md)
 npm run check:sky    # night sky positions against the almanac, and the mirror test (see section 8)
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
@@ -53,6 +58,7 @@ The code is split into a **pure simulation** (no meshes, runs in Node) and a **v
 | Sequencer | `src/sim/sequencer.js` | Runs a program step by step; stops only at safe points; headless `simulate()` |
 | Procedure checks | `src/sim/checks.js` | Per-tick mechanical rules and full dry runs of every procedure |
 | Animator | `src/animations.js` | Owns state + sequencer, mode changes, manual control, pushes state into the scene each frame |
+| Floor tool shapes | `src/sim/elevatorShape.js`, `slipsShape.js`, `roughneckShape.js`, `hydraulicsShape.js` | Pure shapes (boxes, rods, rings) of the elevator, power slips, iron roughneck and the elevator door and link tilt hydraulics for a rig state. The view draws them and the checks measure them, so both use the same geometry |
 | Rig views | `src/rig/*.js` | `mast`, `substructure`, `topDrive` (block, top drive, links, elevator, drilling line), `drillString`, `floorEquipment` (slips, iron roughneck, setback stands), `drawworks`, `pipeHandling` (racks, catwalk, transfer joint), `mudSystem`, `wellControl`, `auxiliary`, `thirdParty` (DD office, MWD/LWD unit, mud engineer lab, utes, windsock, signage) |
 | Night sky | `src/sky/*.js` | `astro` (sidereal time, precession, sun and moon), `starCodec` and `starData` (packed catalogue stars), `nightSky` (star points, moon, calendar day), `skyChunk` (Milky Way and moon in the sky dome shader) |
 | Site | `src/site/*.js` | `terrain` (ground height, road centreline, wind), `vehicles` (truck models, routes, traffic controller, dust, spray, wet ground), `wildlife` (cattle, horses, kites, tumbleweeds), `dayNight` (sun / moon, sky colours, rig lighting), `particles`, `signs` |
@@ -196,10 +202,42 @@ rates and at sim speed 4; `npm run check` also measures every step on the wall c
 | Rotary hose 26 m long with at least 2 m of sag (sag rule in `src/hoseSag.js`) | Layout | Assumption; sag rule is a model value |
 | Pump discharge riser 1 m below the floor at z 0.6 m | Layout | Model value |
 | Live: links start tilting to the fingerboard 4 m below the latch height, and swing a stand top at 3 rad/s | Live | Model values (the feed has no link tilt) |
+| Live: a stand taken from the setback stays standing on it until the elevator is shut on it at its box shoulder. The doors close only with the elevator round its pipe body: seat within 0.04 m of the stand's axis and no more than 0.04 m above its seat. A stand is taken once for each visit of the block to the racking board, and only with the links out at the board; one not yet held goes back to its slot if the seat leaves its pipe body (0.25 m below its seat with the doors open). If the feed lifts the block off the seat first, with the bore within 10 degrees of the stand, the rig has the stand: the doors are shown shut and it is carried | Live | Assumptions (the feed has no elevator signal; the RigFeed block noise moves the seat up to 0.0343 m, measured) |
 | Each tick at most 1/30 s of simulated time | Time factor | Model value |
 | Setback, fingerboard and walkway sizes | Layout | Model values from the stage 7 layout study |
 | Fingerboard steelwork: finger box section 0.08 m by 0.12 m, backbone, girders, knee braces, latches and walkway grating bar sizes | Layout | Assumption, chosen to read like a typical board (`src/layout.js`, fingerboard steelwork block) |
 | Rotary hose end fittings: gooseneck elbow rise 0.1 m and radius 0.11 m, couplings 0.32 m by 0.135 m, hammer union nuts 0.1 m by 0.18 m with three lugs, safety clamps, 0.012 m safety cables and their anchors | Layout | Assumption, chosen to read like a typical 3 in rotary hose (`src/layout.js`, rotary hose end fittings block) |
+
+### Floor tools and hydraulics
+
+The floor tools are drawn from the pure shapes in `src/sim/`. Every size, position and speed they use
+is in `src/layout.js`, down to bolt heads, pins and hose handle lengths, and each has a source or is
+marked as an assumption there. Values that follow from another size (the door top from the elevator
+section, the link bar radius, the slips die radius from the pipe body) are worked out from it, not
+copied. Only plain maths factors (halves, angle conversions) stay in the shape files. The same holds
+for what B1 added outside them: the pipe handler link ears (`handlerEarParts` in `src/structure.js`)
+and the top drive hose inlet gooseneck (`topDriveInletMount`) take every size from `src/layout.js`,
+and the view and the checks read those same functions.
+
+- **Power slips.** Three tapered yellow segments with dies, each with one steel lifting handle, in a
+  pale galvanised bowl in the rotary. Each segment spans 88 degrees, so the bowl wall shows in a
+  32 degree gap between segments when set. Three lift cylinders, one behind each segment, raise and
+  lower them on arms, and a hose runs to the first cylinder's crosshead.
+- **Iron roughneck.** It runs on a floor track and has a slewing post with a bolted slew bearing, a
+  telescoping boom with its cylinder pinned in clevises, and a fabricated head frame. The frame
+  carries a lower backup wrench and an upper torque wrench, each with die-lined jaws closed by
+  cylinders, and a spinner whose arms ride guide rails. Hoses run from a valve block on the post. The
+  state value `roughneckGrip` closes the jaws inside the existing roughneck steps.
+- **Elevator door cylinders.** One each side on top of the elevator: the barrel is pinned on a block
+  over the body, and the rod on a pedestal on the door. The rod draws in as the door opens. A hose
+  runs from the body to each barrel.
+- **Link tilt cylinders.** One each side: the barrel hangs from a bracket under the pipe handler's
+  link ear, and the rod is pinned to a clamp on the link. The rod extends as the links tilt out. A
+  hose runs to each barrel.
+
+Barrels and rods keep their length and stay on pins read from the parts they join. The checks
+`check:slips`, `check:roughneck` and `check:hydraulics` measure this on every tick of the stage 7.1
+contract runs.
 
 ## 5. Controls
 
