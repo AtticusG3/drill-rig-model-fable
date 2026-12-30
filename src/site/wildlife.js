@@ -345,8 +345,15 @@ function segSeg(ax, az, bx, bz, cx, cz, dx, dz) {
   return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
 }
 
-/** Plan footprint of a kangaroo lying or sitting at (x, z) facing h: nose to tail tip, and its half width. */
-const footprint = (x, z, h, s) => [x + Math.sin(h) * 0.7 * s, z + Math.cos(h) * 0.7 * s, x - Math.sin(h) * 1.4 * s, z - Math.cos(h) * 1.4 * s, 0.45 * s];
+/** Plan footprint of a kangaroo lying or sitting at (x, z) facing h: toes to tail tip, and its half width. */
+const footprint = (x, z, h, s) => [x + Math.sin(h) * 1.1 * s, z + Math.cos(h) * 1.1 * s, x - Math.sin(h) * 1.4 * s, z - Math.cos(h) * 1.4 * s, 0.5 * s];
+/*
+ * Where they lie up: in the midday shade of three trees south of the resting ground, by the dry
+ * creek north-west of the pad (the trees are placed by country/plants.js from its own seeded stream;
+ * each point is the middle of the tree's shade at noon, 3.5 m south of the trunk). They are 14 to
+ * 17 m from the creek centreline, so a kangaroo up to 3.5 m from one is still clear of the banks.
+ */
+const ROO_TREE_SHADE = [[-173.3, -123.0], [-160.4, -122.6], [-152.8, -119.2]];
 
 function buildNatives(roos, emus, rnd) {
   const mob = [];
@@ -380,22 +387,44 @@ function buildNatives(roos, emus, rnd) {
     r.feedSpot = new THREE.Vector2(ROO_FEED.x + V.x * lane + U.x * b, ROO_FEED.y + V.y * lane + U.y * b);
     r.delay = rr() * 6;                    // they do not all leave on the same second
   });
-  // the way each one settles at the resting ground: turned from the way it came in, but never so
-  // its body reaches a neighbour's, at any point of the turn
-  const sweepClear = (r, h, i) => {
-    for (let j = 0; j < i; j++) {
-      const o = mob[j];
+  // each lies up in the shade of one of the trees, three, two and two to a tree, in the same order
+  // across the trip line as their lanes so their ways in and out do not cross. A spot and the way it
+  // lies are chosen together: at least a body length (and a little) from every body already placed,
+  // at every point of its turn from the way it came in, and not lying parallel to a near neighbour
+  // (side by side, parallel bodies merge into one striped shape from a distance)
+  const angle = (p, q) => { const d = Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q))); return Math.min(d, Math.PI - d); };
+  const byLane = mob.map((r, i) => i).sort((p, q) => lanes[p] - lanes[q]);
+  const trees = ROO_TREE_SHADE.map(([x, z]) => ({ x, z, v: V.x * x + V.y * z })).sort((p, q) => p.v - q.v);
+  const share = [3, 2, 2];
+  const placed = [];
+  const sweepClear = (r, x, z, h) => {
+    for (const o of placed) {
       for (let k = 0; k <= 4; k++) for (let m = 0; m <= 4; m++) {
         const ha = toShade + (h - toShade) * k / 4, hb = toShade + (o.restHeading - toShade) * m / 4;
-        const A = footprint(r.shadeSpot.x, r.shadeSpot.y, ha, r.scale), B = footprint(o.shadeSpot.x, o.shadeSpot.y, hb, o.scale);
+        const A = footprint(x, z, ha, r.scale), B = footprint(o.shadeSpot.x, o.shadeSpot.y, hb, o.scale);
         if (segSeg(A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3]) < A[4] + B[4] + 0.3) return false;
       }
+      if (Math.hypot(x - o.shadeSpot.x, z - o.shadeSpot.y) < 6 && angle(h, o.restHeading) < 0.6) return false;
     }
     return true;
   };
+  let t = 0, n = 0;
+  for (const i of byLane) {
+    const r = mob[i], tr = trees[t];
+    let best = null;
+    for (let k = 0; k < 400 && !best; k++) {
+      const rad = 1 + 2.6 * Math.sqrt(rr()), a = rr() * Math.PI * 2, h = rr() * Math.PI * 2;
+      const x = tr.x + Math.cos(a) * rad, z = tr.z + Math.sin(a) * rad;
+      if (okWild(x, z) && sweepClear(r, x, z, h)) best = [x, z, h];
+    }
+    // (never needed with these trees and seeds; kept so a spot is always set)
+    if (!best) best = [tr.x + 4 * n, tr.z, toShade];
+    r.shadeSpot.set(best[0], best[1]);
+    r.restHeading = best[2];
+    placed.push(r);
+    if (++n >= share[t]) { t++; n = 0; }
+  }
   mob.forEach((r, i) => {
-    r.restHeading = toShade;
-    for (let k = 0; k < 30; k++) { const h = toShade + (rr() - 0.5) * 1.8; if (sweepClear(r, h, i)) { r.restHeading = h; break; } }
     r.x = r.tx = r.shadeSpot.x;
     r.z = r.tz = r.shadeSpot.y;
     r.heading = r.restHeading;
