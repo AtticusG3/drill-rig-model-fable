@@ -1,5 +1,5 @@
 import { LAYOUT as L, realDuration } from '../layout.js';
-import { deriveState } from './rigState.js';
+import { deriveState, tickHandler, settleHandler } from './rigState.js';
 
 /**
  * Runs a generator "program" of steps against a rig state.
@@ -161,9 +161,11 @@ export function simulate(state, gen, { dt = 1 / 30, maxTime = 600, until = null,
   seq.start(gen, (r) => { reason = r; });
   let t = 0;
   deriveState(state);
+  settleHandler(state);
   while (seq.active && t < maxTime) {
     seq.update(dt);
     tickRotation(state, dt);
+    tickHandler(state, dt);
     deriveState(state);
     t += dt;
     if (onTick) onTick(state, seq, t);
