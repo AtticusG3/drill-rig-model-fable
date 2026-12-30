@@ -69,12 +69,14 @@ function rooGeometry(far) {
   const belly = (x, y, z) => paint(0, 0.85 * band(z, 0.04, 0.16) * (1 - band(Math.abs(x), 0.05, 0.14)));
   // pear-shaped body: deep haunches, narrow shoulders, leaning forward of the hips, running on up
   // into the neck as one tube. Its rings follow the pelvis, chest and neck bones and blend between
-  // them across each joint, so the outline stays smooth however the body bends.
+  // them across each joint, so the outline stays smooth however the body bends. The haunch is
+  // narrower across than it is deep, as a red kangaroo's is (it was nearly round, 0.40 m across by
+  // 0.47 m deep, so a kangaroo rolled onto its side stood nearly as tall as one on its belly).
   const body = ring([
-    { c: [0, 0.4, -0.2], rx: 0.1, ry: 0.08, cap: 0.6 },
-    { c: [0, 0.48, -0.12], rx: 0.18, ry: 0.17 },
-    { c: [0, 0.62, -0.05], rx: 0.2, ry: 0.19 },
-    { c: [0, 0.75, 0.035], rx: 0.172, ry: 0.153 },
+    { c: [0, 0.4, -0.2], rx: 0.08, ry: 0.08, cap: 0.6 },
+    { c: [0, 0.48, -0.12], rx: 0.145, ry: 0.17 },
+    { c: [0, 0.62, -0.05], rx: 0.16, ry: 0.19 },
+    { c: [0, 0.75, 0.035], rx: 0.15, ry: 0.153 },
     { c: [0, 0.88, 0.11], rx: 0.14, ry: 0.13 },
     { c: [0, 1.0, 0.16], rx: 0.118, ry: 0.113 },
     { c: [0, 1.1, 0.19], rx: 0.1, ry: 0.1 },
@@ -116,9 +118,12 @@ function rooGeometry(far) {
     S.add(loft([{ c: [sx * K.arm[0], K.arm[1], K.arm[2]], rx: 0.04, ry: 0.045 }, { c: [sx * K.forearm[0], K.forearm[1], K.forearm[2]], rx: 0.032, ry: 0.035 }], far ? 5 : 7, { up: [0, 0, 1] }), a, belly);
     S.add(loft([{ c: [sx * K.forearm[0], K.forearm[1], K.forearm[2]], rx: 0.03, ry: 0.032 }, { c: [sx * 0.11, 0.66, 0.36], rx: 0.024, ry: 0.024 }, { c: [sx * 0.11, 0.6, 0.38], rx: 0.026, ry: 0.02, cap: 0.6 }], far ? 5 : 7, { up: [0, 0, 1] }), f, (x, y) => paint(1 - band(y, 0.64, 0.7)));
   }
-  // hind legs: big thigh, long shin, very long foot flat on the ground
+  // hind legs: big thigh, long shin, very long foot flat on the ground. The thigh's outer side runs
+  // flush with the haunch (it stood 4 cm proud of it and showed as a hump above the back when the
+  // kangaroo lies on its side), and its top, where it meets the body, follows the pelvis part of
+  // the way, so the join stretches instead of opening a notch and a flap when the thigh swings.
   for (const [sx, th, sh, ft] of [[1, B.thighL, B.shinL, B.footL], [-1, B.thighR, B.shinR, B.footR]]) {
-    S.add(blob([sx * 0.13, 0.5, 0.03], [0.1, 0.2, 0.15], far ? 7 : 10, far ? 5 : 8), th, belly);
+    S.add(blob([sx * 0.065, 0.5, 0.03], [0.09, 0.2, 0.15], far ? 7 : 10, far ? 5 : 8), th, belly, (i, x, y) => [B.pelvis, 0.6 * smooth01((y - 0.52) / 0.18)]);
     S.add(loft([
       { c: [sx * K.shin[0], K.shin[1] + 0.04, K.shin[2] - 0.02], rx: 0.055, ry: 0.06 },
       { c: [sx * 0.125, 0.22, 0.05], rx: 0.04, ry: 0.04 },
