@@ -71,6 +71,10 @@ function pose(it) {
     }
     v[i * 3] = a0; v[i * 3 + 1] = a1; v[i * 3 + 2] = a2;
   }
+}
+// the lowest point of each part of the posed animal above the ground under it. Kept apart from pose()
+// because the ground height under every vertex is slow, and only the resting samples need it.
+function lowest() {
   const lo = { feet: Infinity, tail: Infinity, body: Infinity, other: Infinity };
   for (let i = 0; i < P.count; i++) lo[part[i]] = Math.min(lo[part[i]], v[i * 3 + 1] - terrainHeight(v[i * 3], v[i * 3 + 2]));
   return lo;
@@ -113,7 +117,6 @@ for (let i = 0; i < DAY / DT; i++) {
     const lie = r.lie || 0, moving = lie > 0.001 && lie < 0.999;
     if (moving) sawLie = true;
     if (r.mode !== 'rest' || (!quarter && !moving)) { prev.delete(k); return; }
-    const lo = pose(r);
     const at = `${hour.toFixed(2)} h, kangaroo ${k}, lie ${lie.toFixed(2)}`;
     if (moving) {
       const p = prev.get(k);
@@ -121,6 +124,7 @@ for (let i = 0; i < DAY / DT; i++) {
       prev.set(k, v.slice());
     } else prev.delete(k);
     if (!quarter || since[k] < 1) return;
+    const lo = lowest(); // r was posed at the top of this tick
     restN++;
     worse('sunk', -Math.min(lo.feet, lo.tail, lo.body, lo.other), at);
     worse('weight', Math.min(lo.feet, lo.body), at);
