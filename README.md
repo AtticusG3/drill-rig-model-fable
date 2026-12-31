@@ -6,8 +6,8 @@ from Three.js geometry; there are no external model assets. The rig's operations
 connections, tripping, picking up pipe) are driven by a step-by-step simulation of standard
 top-drive rig procedures, and those procedures are dry-run and checked against mechanical rules
 at start-up. Around the rig the site is alive: third-party service cabins (directional driller,
-MWD/LWD, mud engineer), water and fuel trucks on the access road, cattle, horses, kites and
-tumbleweeds.
+MWD/LWD, mud engineer), water and fuel trucks on the access road, cattle, horses, kangaroos, emus, flocks of
+native birds and tumbleweeds.
 
 ![Overview](docs/overview.png)
 
@@ -61,7 +61,7 @@ The code is split into a **pure simulation** (no meshes, runs in Node) and a **v
 | Floor tool shapes | `src/sim/elevatorShape.js`, `slipsShape.js`, `roughneckShape.js`, `hydraulicsShape.js` | Pure shapes (boxes, rods, rings) of the elevator, power slips, iron roughneck and the elevator door and link tilt hydraulics for a rig state. The view draws them and the checks measure them, so both use the same geometry |
 | Rig views | `src/rig/*.js` | `mast`, `substructure`, `topDrive` (block, top drive, links, elevator, drilling line), `drillString`, `floorEquipment` (slips, iron roughneck, setback stands), `drawworks`, `pipeHandling` (racks, catwalk, transfer joint), `mudSystem`, `wellControl`, `auxiliary`, `thirdParty` (DD office, MWD/LWD unit, mud engineer lab, utes, windsock, signage) |
 | Night sky | `src/sky/*.js` | `astro` (sidereal time, precession, sun and moon), `starCodec` and `starData` (packed catalogue stars), `nightSky` (star points, moon, calendar day), `skyChunk` (Milky Way and moon in the sky dome shader) |
-| Site | `src/site/*.js` | `terrain` (ground height, road centreline, wind), `vehicles` (truck models, routes, traffic controller, dust, spray, wet ground), `wildlife` (cattle, horses, kites, tumbleweeds), `dayNight` (sun / moon, sky colours, rig lighting), `particles`, `signs` |
+| Site | `src/site/*.js` | `terrain` (ground height, road centreline, wind), `vehicles` (truck models, routes, traffic controller, dust, spray, wet ground), `wildlife` (cattle, horses, kangaroos, emus, birds, tumbleweeds; the animal models and the bird flocks are in `src/site/animals/`), `dayNight` (sun / moon, sky colours, rig lighting), `particles`, `signs` |
 | Calendar easter eggs | `src/site/seasonal/` | `holidays` (date rules), `catalogue`, `controller` (picks the day, stops and removes it), `kit` (shared helpers), `days/` (one module per day, holding its own sizes). Reads the rig state, never writes to it |
 | Live telemetry | `src/telemetry/*.js` | `validator` (units, plausibility, spike filter, cross-checks, link state), `liveDriver` (maps the validated feed onto the rig state and infers pipe handling), `client` (WebSocket with reconnect) |
 | Rendering | `src/scene.js`, `src/materials.js`, `src/environment.js`, `src/geometry.js` | Renderer, lights, procedural sky with drifting clouds (also baked into the image-based lighting), terrain, road, vegetation, stock bore, PBR materials and procedural textures, geometry helpers |
@@ -315,9 +315,23 @@ both truck routes are swept against every mesh on the pad and must keep more tha
   for 16 s, turns in the yard and leaves the way it came.
 - **Timing.** The first water truck arrives a few seconds after loading; after that a truck arrives
   every 45–120 s, alternating fuel and water. Vehicles keep left and slow for corners and the gate.
-- **Livestock.** Eleven cattle around the stock bore (windmill, tank, trough) and four horses in the
-  east paddock graze, look around, wander, and occasionally move off as a mob (the horses canter).
-  Paddocks are fenced off in logic: animals never enter the pad or the road corridor.
+- **Livestock.** A mob of 21 cattle around the stock bore (windmill, tank, trough): Droughtmaster,
+  Brahman, Santa Gertrudis and Brangus, with two bulls and some calves. Each breed has its own hump,
+  dewlap, ears, colour and size. They graze with their heads down, step on a pace at a time, look
+  about, lie down to chew the cud (more at night), walk with a four-beat gait and swish at flies.
+  Four Australian Stock Horses in the east paddock graze with one fore leg forward, doze with a
+  hind leg cocked, wander and sometimes canter off together; a small mob of brumbies is only ever
+  seen far out to the south-east. Paddocks are fenced off in logic: animals never enter the pad or
+  the road corridor. A mob of red kangaroos lies up in the trees to the north-west by day and comes
+  out at dusk to graze until dawn, crawling on all fours with the tail as a fifth leg, sitting up to
+  look about and hopping off; three emus walk and peck their way along the west side, now and then
+  breaking into a run. The animals are smooth bodies, one instanced mesh per kind with near and far
+  versions, in `src/site/animals/`.
+- **Birds.** Black kites soar on the thermals from mid morning; galahs, sulphur-crested and
+  red-tailed black cockatoos and cockatiels fly over in flocks in the morning and late afternoon;
+  a flock of budgerigars wheels in to drink at the bore; Bourke's parrots come down to the water in
+  the half light; a pair of brolgas feeds below the bore all day. No bird flies low over the pad.
+  At night moths and beetles swarm round the floodlights.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.
 - **Calendar easter eggs.** On certain days something small changes on site. The visitor's local date
@@ -334,7 +348,7 @@ map is refitted to the camera every frame, so a low sun's long mast shadow is dr
 the view looks along it, and the pad and rig keep their shadows when zoomed all the way out. Sun shadows come from the pad and the ground within 60 m of its edge. Sky,
 horizon haze, fog, clouds and the image-based lighting follow the sun, with a warm glow at dawn and
 dusk and stars at night. At dusk the four floodlight towers, the mast and racking-board lights, the
-cabin windows and the red crown beacon switch on; kites roost and dust dims with the light.
+cabin windows and the red crown beacon switch on; the kites and parrots roost and dust dims with the light.
 
 **Night sky.** The site is set near Alpha, Queensland (23.65° S, 146.64° E, Australian Eastern
 Standard Time). In the model **north is −Z and east is +X**, so the access road runs south from the

@@ -67,20 +67,23 @@ function golden(f0, lo, hi, it = 40) {
 function arcPoint(pr, a, out = V()) {
   return out.copy(pr.centre).addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
 }
+/** Points on a swept profile as x, y, z in one flat array: a vector object for each was most of the check's time. */
 function ringPoints(pr) {
   if (pr._pts) return pr._pts;
-  const pts = [];
   const NA = 32;
-  const prof = pr.profile;
+  const prof = pr.profile, { centre: c, u, v, n } = pr;
+  const pts = new Float64Array((NA + 1) * prof.length * 4 * 3);
+  let o = 0;
   for (let i = 0; i <= NA; i++) {
-    const a = pr.a0 + (pr.a1 - pr.a0) * (i / NA);
-    const dir = V().addScaledVector(pr.u, Math.cos(a)).addScaledVector(pr.v, Math.sin(a));
+    const a = pr.a0 + (pr.a1 - pr.a0) * (i / NA), ca = Math.cos(a), sa = Math.sin(a);
+    const dx = u.x * ca + v.x * sa, dy = u.y * ca + v.y * sa, dz = u.z * ca + v.z * sa;
     for (let e = 0; e < prof.length; e++) {
-      const [r0, h0] = prof[e];
-      const [r1, h1] = prof[(e + 1) % prof.length];
+      const p0 = prof[e], p1 = prof[(e + 1) % prof.length];
       for (let k = 0; k < 4; k++) {
-        const f = k / 4;
-        pts.push(pr.centre.clone().addScaledVector(dir, r0 + (r1 - r0) * f).addScaledVector(pr.n, h0 + (h1 - h0) * f));
+        const f = k / 4, r = p0[0] + (p1[0] - p0[0]) * f, h = p0[1] + (p1[1] - p0[1]) * f;
+        pts[o++] = c.x + dx * r + n.x * h;
+        pts[o++] = c.y + dy * r + n.y * h;
+        pts[o++] = c.z + dz * r + n.z * h;
       }
     }
   }
@@ -129,8 +132,23 @@ function primGap(pr, pc) {
     best = Math.min(best, golden((a) => cylGap(arcPoint(pr, a), pc), lo, hi, 30));
     return best - pr.tube;
   }
+  return ringGap(ringPoints(pr), pc);
+}
+/** Smallest cylGap over the flat array of points: the same sums in the same order, on plain numbers. */
+function ringGap(pts, pc) {
+  _ab.subVectors(pc.b, pc.a);
+  const len = _ab.length();
+  _ab.divideScalar(len || 1);
+  const { x: ux, y: uy, z: uz } = _ab, { x: ax, y: ay, z: az } = pc.a, pr = pc.r;
   let best = Infinity;
-  for (const p of ringPoints(pr)) best = Math.min(best, cylGap(p, pc));
+  for (let i = 0; i < pts.length; i += 3) {
+    const x = pts[i] - ax, y = pts[i + 1] - ay, z = pts[i + 2] - az;
+    const t = x * ux + y * uy + z * uz;
+    const dr = Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) - pr;
+    const dt = t < 0 ? -t : t > len ? t - len : 0;
+    const g = dt === 0 ? (dr > 0 ? dr : Math.max(dr, -t, t - len)) : dr > 0 ? Math.hypot(dr, dt) : dt;
+    best = Math.min(best, g);   // Math.min keeps a NaN, so a bad point still fails the part
+  }
   return best;
 }
 /** Lower bound on the gap from a rod (round bar a..b, radius r) to a flat-ended pipe piece: points on
