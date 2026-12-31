@@ -368,7 +368,7 @@ function buildNatives(roos, emus, rnd) {
     rnd(); rnd();
     mob.push(roos.add({
       kind: 'kangaroo', male, x, z, heading,
-      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, lie: 0, lieWant: 0, side: 1, lieVariant: 0, doze: 0, dozeWant: 0, look: 0, headYaw: 0, phase0, t: 0,
+      speed: 0, cyc, mode: 'rest', alert: 0, alertWant: 0, lie: 0, lieWant: 0, side: 1, lieVariant: 0, doze: 0, dozeWant: 0, look: 0, headYaw: 0, yawWant: 0, phase0, t: 0,
       scale, timer, tx: 0, tz: 0,
       colours: rooCoat(coats[Math.floor(rnd() * coats.length)]),
     }));
@@ -574,7 +574,7 @@ function buildNatives(roos, emus, rnd) {
         if (r.lie <= 0) r.heading += THREE.MathUtils.clamp(dh, -dt * 0.6, dt * 0.6);
         if (r.timer <= 0) {
           r.timer = 6 + rr() * 14;
-          r.headYaw = (rr() - 0.5) * (r.lieUp ? 0.6 : 1.2);
+          r.yawWant = (rr() - 0.5) * (r.lieUp ? 0.6 : 1.2);
           if (r.lieUp) { r.alertWant = 0; r.dozeWant = rr() < 0.5 ? 1 : 0; } else r.alertWant = rr() < 0.25 ? 1 : 0;
         }
         r.lieWant = r.lieUp && Math.abs(dh) < 0.05 ? 1 : 0;
@@ -586,7 +586,7 @@ function buildNatives(roos, emus, rnd) {
         const moving = r.mode === 'crawl' || r.mode === 'hop';
         if (r.timer <= 0 && !moving) {
           const k = rr();
-          if (k < 0.5) { r.mode = 'graze'; r.timer = 4 + rr() * 8; r.look = 0; }
+          if (k < 0.5) { r.mode = 'graze'; r.timer = 4 + rr() * 8; }
           else if (k < 0.75 || k >= 0.92) {
             const hop = k >= 0.92;
             let ok = false;
@@ -599,7 +599,7 @@ function buildNatives(roos, emus, rnd) {
             }
             if (ok) { r.mode = hop ? 'hop' : 'crawl'; r.timer = 0; }
             else { r.mode = 'graze'; r.timer = 2 + rr() * 3; }
-          } else { r.mode = 'rest'; r.alertWant = rr() < 0.5 ? 1 : 0; r.timer = 3 + rr() * 5; r.headYaw = (rr() - 0.5) * 1.2; }
+          } else { r.mode = 'rest'; r.alertWant = rr() < 0.5 ? 1 : 0; r.timer = 3 + rr() * 5; r.yawWant = (rr() - 0.5) * 1.2; }
         }
         if (r.mode === 'crawl' || r.mode === 'hop') {
           const hop = r.mode === 'hop';
@@ -615,6 +615,8 @@ function buildNatives(roos, emus, rnd) {
       // sitting up tall and back down takes a moment; lying down or getting up a few seconds
       if (night && !r.trip) r.lieWant = 0;
       r.alert += THREE.MathUtils.clamp((r.lie > 0 ? 0 : r.alertWant) - r.alert, -dt * 1.5, dt * 1.5);
+      // the head turns to where it wants to look over a moment, as it sits up, rather than at once
+      r.headYaw += THREE.MathUtils.clamp(r.yawWant - r.headYaw, -dt * 1.5, dt * 1.5);
       if (r.alert <= 0.001) r.lie += THREE.MathUtils.clamp(r.lieWant - r.lie, -dt / 2.5, dt / 3.5);
       r.doze += THREE.MathUtils.clamp((r.lie >= 1 ? r.dozeWant : 0) - r.doze, -dt / 1.5, dt / 2.5);
       placeItem(r);

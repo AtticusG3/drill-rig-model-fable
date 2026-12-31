@@ -902,19 +902,25 @@ function aimBone(P, name, d, end = null) {
  * second from wherever it was, kept on the ground, rather than jumping.
  */
 const BLEND_S = 0.5;
+// sitting up and crouching forward onto the fore paws (or back) is the biggest change of shape
+// between modes, the hind legs folding right under: over half a second the legs would move about
+// 0.17 m a frame at the middle of it, so that change takes a full second
+const BLEND_FEED_S = 1.0;
+const feedRest = (a, b) => (a === 'rest' && (b === 'graze' || b === 'crawl')) || (b === 'rest' && (a === 'graze' || a === 'crawl'));
 function blendFrom(it, P, key, lie) {
   const t = it.t || 0;
-  if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; it.shownAt = -1e9; }
+  if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; it.shownAt = -1e9; it.blendS = BLEND_S; }
   if (it.poseKey !== key) {
     // blend only from a pose that was on screen a moment ago; one posed long ago (the kangaroo was
     // out of view, and nothing poses it then) was never seen, so it takes the new pose at once
     const fresh = t >= it.shownAt && t - it.shownAt <= 0.5;
     for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) it.from[i][k] = it.shown[i][k];
+    it.blendS = feedRest(it.poseKey, key) ? BLEND_FEED_S : BLEND_S;
     it.poseKey = key;
     it.blendAt = fresh ? t : -1e9;
   }
   it.shownAt = t;
-  const w = smooth01((t - it.blendAt) / BLEND_S);
+  const w = smooth01((t - it.blendAt) / (it.blendS || BLEND_S));
   if (w < 1) {
     for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) P[i][k] = lerp(it.from[i][k], P[i][k], w);
     // a grounded pose stays down on the ground while it changes
