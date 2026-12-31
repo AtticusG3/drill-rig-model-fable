@@ -78,6 +78,10 @@ The positions are passed to the effects through `rig.mud.effectPoints.chutes`, `
 | FX-22 | Dark bursts only follow a step up in load: none after 20 s at a steady load, and one within 4 s of the pumps coming up |
 | FX-23 | Drips at the rotary are true to life: no wider than 2 cm, stretched along the fall (length at least 3 times the width), varied in size, and at most 8 a second. Measured from the mud pool itself. (It used to ask for drops at least 3 px across from the Drill Floor preset; that requirement was dropped because it made the drops as wide as the pipe) |
 | FX-24 | Cuttings on the screens are mud coated: mean linear luminance under 0.12 (wet mud is about 0.10), and some are falling off the discharge lip in at least 80% of samples at full returns |
+| FX-25 | Every chip on a screen deck at full returns moves down the slope toward the discharge lip (toward -Z and down) |
+| FX-26 | Cuttings leave the mud system: no chip is ever inside a tank footprint below 15 cm over the rim or ends there, every chip at rest lies in a cuttings bin, and from 12 s into full returns chips lie in the bins at 95% of samples |
+| FX-27 | Liquid falls through the screens into the shaker tank: every strand ends on the tank's mud under its screen, and every gout off the weir lands on a screen |
+| FX-28 | At full returns, desktop and phone rates, 1/30 s and 0.1 s steps: no pool writes a particle over a live one, refusals are at most 0.1% of emits, and the cuttings route refuses none |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 

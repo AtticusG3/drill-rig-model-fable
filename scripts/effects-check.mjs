@@ -352,4 +352,148 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
   report.check('FX-16', 'mud surfaces and spill points are read from the layout', posOk, `${P.screens.length} screens at z ${P.screens.map((s) => s.z).join(', ')}, ${P.tankTops.length} tank tops`);
 }
 
+/* ---------------- direction, where things end up, pools, false bursts ---------------- */
+/**
+ * A short run of the site with the effects on. `phone` and `reduced` as the browser sets them, `dt` the
+ * frame step (0.1 s is the browser's clamp), `simSpeed` the panel setting. `each(rig, fx, tick)` after
+ * every tick. Every pool's emit is watched: an emit that takes a slot still holding a live particle is
+ * counted as overwritten (the slot it takes is read the way the pool itself chooses it).
+ */
+function fxRun({ phone = false, dt = DT, seconds = 60, mode = 'drilling', reduced = false, simSpeed = 1, hours = 13, before, each } = {}) {
+  const rig = buildRigScene();
+  rig.dayNight.setTime(hours);
+  rig.dayNight.state.auto = false;
+  rig.animator.simSpeed = simSpeed;
+  const fx = createRigEffects(rig, { particles: rig.particles, phone, reducedMotion: () => reduced });
+  rig.scene.add(fx.group);
+  const watch = {};
+  for (const [name, p] of Object.entries(fx.pools)) {
+    const w = watch[name] = { emits: 0, overwritten: 0, refused: 0, counting: false };
+    const orig = p.emit.bind(p);
+    p.emit = (...a) => {
+      const next = p.free ? (p.nFree > 0 ? p.free[p.nFree - 1] : -1) : p.cursor;
+      const wasLive = next >= 0 && p.life[next] > 0;
+      const r0 = p.refused || 0;
+      const i = orig(...a);
+      if (w.counting) {
+        w.emits++;
+        if ((p.refused || 0) > r0) w.refused++;
+        else if (i === next && wasLive) w.overwritten++;
+      }
+      return i;
+    };
+  }
+  if (before) before(rig, fx);
+  if (mode) rig.animator.setMode(mode);
+  const n = Math.round(seconds / dt);
+  for (let tick = 0; tick < n; tick++) {
+    rig.step(dt);
+    fx.update(dt);
+    if (each) each(rig, fx, tick, watch);
+  }
+  return { rig, fx, watch };
+}
+
+const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
+{
+  // FX-25 to FX-27: about 90 s at full returns, every chip and every mud drop followed tick by tick
+  const seen = { deck: 0, uphill: 0, inTank: 0, lying: 0, lyingOut: 0, binSamples: 0, binSamplesWith: 0, gouts: 0, goutsOff: 0, ended: 0, endedInTank: 0 };
+  let P = null, tanks = null, binsOk = false, fullFor = 0;
+  const prevLife = [];
+  fxRun({
+    seconds: 150,
+    each(rig, fx, tick) {
+      const mp = fx.pools.mud;
+      if (!P) {
+        P = rig.mud.effectPoints;
+        // tank footprints and rims (the static mud surface is 6 cm over the rim)
+        tanks = P.tankTops.map((t) => ({ x0: t.x - t.length / 2 - 0.1, x1: t.x + t.length / 2 + 0.1, z0: t.z - t.width / 2 - 0.1, z1: t.z + t.width / 2 + 0.1, top: t.y - 0.06 }));
+        binsOk = Array.isArray(P.bins) && P.bins.length === P.screens.length;
+        for (let i = 0; i < mp.capacity; i++) prevLife.push(0);
+      }
+      if (fx.parts[2].flow < 0.95) { fullFor = 0; for (let i = 0; i < mp.capacity; i++) prevLife[i] = mp.life[i]; return; }
+      fullFor += DT;
+      const inTank = (x, y, z, above) => tanks.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1 && y < t.top + above);
+      const inBin = (x, y, z) => binsOk && P.bins.some((b) => Math.abs(x - b.x) < b.width / 2 - b.wall && Math.abs(z - b.z) < b.depth / 2 - b.wall && y > 0 && y < b.height);
+      let lyingInBins = 0;
+      for (let i = 0; i < mp.capacity; i++) {
+        const j = i * 3;
+        const x = mp.pos[j], y = mp.pos[j + 1], z = mp.pos[j + 2];
+        if (isChip(mp, i)) {
+          // on a screen deck: no gravity, above the basket, inside its footprint
+          const sc = P.screens.find((s) => Math.abs(x - s.x) < s.length / 2 + 0.05 && Math.abs(z - s.z) < s.width / 2 + 0.35 && y > s.y + 0.15);
+          if (sc && mp.gravity[i] === 0) {
+            seen.deck++;
+            // down the slope toward the discharge end at -Z: moving -Z and down
+            if (!(mp.vel[j + 2] < 0 && mp.vel[j + 1] < 0)) seen.uphill++;
+          }
+          if (inTank(x, y, z, 0.15)) seen.inTank++;
+          // at rest (no gravity, not moving): every one must be lying in a bin
+          if (mp.gravity[i] === 0 && mp.vel[j] === 0 && mp.vel[j + 1] === 0 && mp.vel[j + 2] === 0) {
+            seen.lying++;
+            if (inBin(x, y, z)) lyingInBins++; else seen.lyingOut++;
+          }
+        }
+        // a particle that ended this tick: the pool leaves a landed drop where it crossed its floor
+        if (prevLife[i] > 0 && mp.life[i] <= 0) {
+          if (Math.abs(mp.shape[i] - 1) < 0.01) {
+            seen.ended++;
+            if (inTank(x, y, z, 0.15)) seen.endedInTank++;
+          } else if (Math.abs(mp.shape[i]) < 0.01 && z < P.possumBelly.z && z > P.possumBelly.z - 2.5 && y > 2) {
+            // a gout off the header weir: it must come down on a screen deck (liquid goes on to the tank through it)
+            seen.gouts++;
+            if (!P.screens.some((s) => Math.abs(x - s.x) < s.length / 2 + 0.05 && Math.abs(z - s.z) < s.width / 2 + 0.1)) seen.goutsOff++;
+          }
+        }
+        prevLife[i] = mp.life[i];
+      }
+      // sampled once the first chips have had time to reach the bins (the route is under 12 s)
+      if (tick % 15 === 0 && fullFor > 12) { seen.binSamples++; if (lyingInBins >= 10) seen.binSamplesWith++; }
+    },
+  });
+  report.check('FX-25', 'cuttings on the screens move down the slope to the discharge lip (toward -Z and down), every chip on a deck at full returns',
+    seen.deck > 10000 && seen.uphill === 0, `${seen.deck} deck chip samples, ${seen.uphill} not moving down the slope`);
+  report.check('FX-26', 'cuttings leave the mud system: none ever inside a tank footprint below 15 cm over the rim, none ends there, every chip at rest lies in a cuttings bin, and from 12 s into full returns chips lie in the bins at 95% of samples',
+    binsOk && seen.inTank === 0 && seen.endedInTank === 0 && seen.lying > 0 && seen.lyingOut === 0 && seen.binSamples > 50 && seen.binSamplesWith >= 0.95 * seen.binSamples,
+    `${binsOk ? P.bins.length : 0} bins; ${seen.inTank} chip samples and ${seen.endedInTank} of ${seen.ended} chip ends inside a tank; ${seen.lying} at rest, ${seen.lyingOut} of them outside a bin; at least 10 lying in the bins at ${seen.binSamplesWith} of ${seen.binSamples} samples`);
+  // the liquid: strands fall from under each screen to the shaker tank's mud, and the gouts land on the screens
+  const surf = on.fx.parts[2].surfaces.geometry;
+  const pos = surf.getAttribute('position'), flow = surf.getAttribute('aFlow');
+  const P0 = on.rig.mud.effectPoints, t0 = P0.tankTops[0];
+  let strands = 0, strandsOff = 0;
+  for (let v = 0; v < pos.count; v++) {
+    if (Math.abs(flow.getX(v) - 3) > 0.01 || flow.getY(v) < 0.99) continue;     // the bottom ends of the strands
+    strands++;
+    const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
+    const intoTank = Math.abs(x - t0.x) < t0.length / 2 && Math.abs(z - t0.z) < t0.width / 2 && Math.abs(y - (t0.y + 0.01)) < 0.02;
+    const underScreen = P0.screens.some((s) => Math.abs(x - s.x) < s.length / 2 && Math.abs(z - s.z) < s.width / 2);
+    if (!intoTank || !underScreen) strandsOff++;
+  }
+  report.check('FX-27', 'liquid falls through the screens into the shaker tank: every strand ends on the tank\'s mud under its screen, and every gout off the weir lands on a screen',
+    strands > 0 && strandsOff === 0 && seen.gouts > 50 && seen.goutsOff === 0, `${strands} strand ends, ${strandsOff} elsewhere; ${seen.gouts} gouts, ${seen.goutsOff} off the screens`);
+}
+{
+  // FX-28: at full returns no emit ever takes a slot holding a live particle, and refusals are at or near zero
+  const rows = [];
+  let ok = true;
+  for (const phone of [false, true]) for (const dt of [DT, 0.1]) {
+    let fullTicks = 0;
+    const r = fxRun({ phone, dt, seconds: 110, each(rig, fx, tick, watch) {
+      const full = fx.parts[2].flow > 0.95;
+      if (full) fullTicks++;
+      for (const w of Object.values(watch)) w.counting = full;
+    } });
+    const route = r.fx.parts[2].routeStats;
+    const parts = Object.entries(r.watch).map(([n, w]) => {
+      const bad = w.overwritten > 0 || w.refused > Math.max(1, 0.001 * w.emits);
+      if (bad) ok = false;
+      return `${n} ${w.emits} emits ${w.overwritten} over live ${w.refused} refused`;
+    });
+    if (!route || route.refused > 0) ok = false;
+    if (fullTicks * dt < 30) ok = false;
+    rows.push(`${phone ? 'phone' : 'desktop'} dt ${dt.toFixed(3)} (${(fullTicks * dt).toFixed(0)} s full): ${parts.join(', ')}; route ${route ? `${route.peak} of ${route.cap}, ${route.refused} refused` : 'none'}`);
+  }
+  report.check('FX-28', 'at full returns, desktop and phone, 1/30 s and 0.1 s steps: no particle written over a live one in any pool, refusals at most 0.1% of emits, none in the cuttings route',
+    ok, rows.join('\n      '));
+}
 process.exit(report.print() ? 1 : 0);
