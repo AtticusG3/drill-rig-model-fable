@@ -3,6 +3,7 @@ import { MATERIALS, registerMaterial } from '../materials.js';
 import { LAYOUT as L } from '../layout.js';
 import { box, sphere } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
+import { CROWN_LIGHT } from '../rig/mast.js';
 
 const C = (hex) => new THREE.Color(hex);
 const KEY = {
@@ -40,7 +41,7 @@ export function formatTime(hours) {
  * changes, and switches the rig's floodlights, mast lights, cabin windows and
  * crown beacon on at dusk.
  */
-export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, envSky, bakeEnvironment, particles, wildlife }) {
+export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, envSky, bakeEnvironment, particles, wildlife, sky = null }) {
   const state = { time: 10, auto: true, dayLength: 600, daylight: 1, lights: 0, elevation: 0 };
   const group = new THREE.Group();
   group.name = 'RigLights';
@@ -74,7 +75,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     }
   }
   const beaconMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x7a1010, emissive: 0xff2010, emissiveIntensity: 0, roughness: 0.4 }));
-  group.add(sphere(0.2, beaconMat, 0, L.mastTopY + 2.75, 0));
+  group.add(sphere(CROWN_LIGHT.r, beaconMat, CROWN_LIGHT.x, CROWN_LIGHT.y, CROWN_LIGHT.z));
   mergeStatic(group);
   scene.add(group);
   MATERIALS.glassDark.emissive = new THREE.Color(0xffc878);
@@ -82,6 +83,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
 
   const dir = new THREE.Vector3();
   const moonDir = new THREE.Vector3();
+  const _down = new THREE.Vector3();
   const fogColor = scene.fog.color;
   let bakedAt = { e: 999, t: -1e9 };
   let wall = 0;
@@ -94,7 +96,9 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     const night = 1 - smooth(e, -12, -2);
     state.daylight = day;
     state.elevation = e;
-    moonDir.copy(dir).negate();
+    // the real moon and stars (src/sky/nightSky.js) when the sky is there, otherwise opposite the sun
+    const real = sky ? sky.update(state.time, { night, elevation: e, lights: 1 - smooth(day, 0.25, 0.6) }) : null;
+    if (real) moonDir.copy(real.moonDir); else moonDir.copy(dir).negate();
 
     /* ---- sky (the visible dome and the copy used to bake reflections) ---- */
     for (const m of [skyMat, envSky.material]) {
@@ -108,7 +112,8 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
       u.moonDir.value.copy(moonDir);
       u.night.value = night;
       u.glow.value = dusk * 0.85;
-      u.cloudTint.value.setRGB(1, 1, 1).lerp(KEY.cloudDusk, dusk * 0.7).multiplyScalar(THREE.MathUtils.lerp(0.07, 1, day));
+      // clouds at night: lit by the moon when there is one, nearly black when there is not
+      u.cloudTint.value.setRGB(1, 1, 1).lerp(KEY.cloudDusk, dusk * 0.7).multiplyScalar(THREE.MathUtils.lerp(real ? 0.008 + 0.06 * real.moonWash : 0.07, 1, day));
     }
     skyMat.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.groundDay, day);
     envSky.material.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.envGroundDay, day);
@@ -116,18 +121,25 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     if (scene.background && scene.background.isColor) scene.background.copy(fogColor);
 
     /* ---- sun by day, moon by night (one shadow-casting light) ---- */
+    // moonlight: as before for a full moon high in the sky, less for a part moon, none once it sets
+    const moonShare = real ? Math.pow(real.moonIllum, 1.5) * smooth(real.moonAlt, -2, 15) : 1;
     if (e > -3) {
       sun.position.copy(dir).multiplyScalar(160);
       sun.color.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 0, 22));
       sun.intensity = 3.1 * smooth(e, -3, 14);
     } else {
-      sun.position.copy(moonDir).multiplyScalar(160);
+      // a set moon casts nothing: keep the light above the ground, where the shadow fit expects it
+      sun.position.copy(real && real.moonAlt < 3 ? _down.copy(dir).negate() : moonDir).multiplyScalar(160);
       sun.color.copy(KEY.moon);
-      sun.intensity = 0.34 * smooth(-e, 4, 14);
+      sun.intensity = 0.34 * smooth(-e, 4, 14) * moonShare;
     }
     hemi.intensity = THREE.MathUtils.lerp(0.05, 0.25, day);
     hemi.color.copy(KEY.hemiNight).lerp(KEY.hemiDay, day);
-    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day);
+    // starlight and the glow of the rig's lamps: a shadowless fill that makes up only what the moon
+    // does not already put on flat ground, so the country off the pad stays readable on a moonless
+    // night and does not get brighter as the moon sets (0.45 is the brightness of the moon's colour)
+    const moonOnGround = 0.45 * sun.intensity * Math.max(0, sun.position.y / 160);
+    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day) + (real ? Math.max(0, 0.08 * smooth(-e, 4, 14) - moonOnGround) : 0);
     renderer.toneMappingExposure = THREE.MathUtils.lerp(1.2, 1.05, day);
 
     /* ---- artificial lighting comes on at dusk ---- */
@@ -152,7 +164,11 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
 
   function update(dt) {
     wall += dt;
-    if (state.auto) state.time = (state.time + (dt * 24) / state.dayLength) % 24;
+    if (state.auto) {
+      const t = state.time + (dt * 24) / state.dayLength;
+      if (t >= 24 && sky) sky.nextDay();
+      state.time = t % 24;
+    }
     apply();
   }
 

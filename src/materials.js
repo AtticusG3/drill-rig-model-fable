@@ -188,7 +188,7 @@ export const MATERIALS = {
   // Pipe
   drillPipe: mat(0xffffff, 0.38, 0.7, { map: makePipeTexture() }),
   toolJoint: mat(0xffffff, 0.3, 0.85, { map: makeToolJointTexture() }),
-  drillCollar: mat(0xb4bbc1, 0.3, 0.9),
+  drillCollar: mat(0xb4bbc1, 0.3, 0.9),        // also the slips rods, dies and arm hose fitting: bright machined steel
   pipeDarkGreen: mat(0x3a4d42, 0.6, 0.2),
   hoseBlack: mat(0x141414, 0.8, 0.1),
   rotaryHose: mat(0x57534e, 0.85, 0.0),        // plain matt charcoal rubber, neutral to slightly warm (no texture: stage 7 adds none); clearly lighter than the black service loop and darker than the steel standpipe in sun and shade

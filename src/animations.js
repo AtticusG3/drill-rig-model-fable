@@ -4,7 +4,6 @@ import { ModeController, MODES } from './sim/controller.js';
 
 export { MODES };
 
-const DOWN = new THREE.Vector3(0, -1, 0);
 
 /**
  * Drives the scene objects from the rig simulation every frame. The rig state, the step sequencer
@@ -92,12 +91,8 @@ export class RigAnimator extends ModeController {
   applyView(dt) {
     const r = this.rig;
     const s = this.state;
-    let bore = null;
-    if (s.stand && (s.stand.latched || (s.elevator > 0.5 && s.stand.attach === 'none' && s.stand.axis.y < -0.999))) bore = s.stand.axis;
-    else if (s.single && (s.single.latched || (s.elevator > 0.5 && s.single.attach === 'none' && s.single.axis.y < -0.999))) bore = s.single.axis;
-    else if (s.build && s.build.latched) bore = s.build.axis;
-    else if (s.stringInElevator || (s.elevator > 0.5 && s.connected)) bore = DOWN;
-    r.hoist.update(s.q, s.quillAngle, s.linkTilt, s.elevator, bore);
+    // the elevator is drawn from the shared shape (src/sim/elevatorShape.js), posed by the rig state
+    r.hoist.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s);
     const dq = s.q - this.lastQ;
     if (dq !== 0) {
       r.mud.updateHose();

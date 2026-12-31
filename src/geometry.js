@@ -252,11 +252,14 @@ export function makeTubular(length, { jointSpacing = 9.5, od = 0.127, tjOD = 0.1
 const _NEG_Y = new THREE.Vector3(0, -1, 0);
 const _qAlign = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
-/** Place a tubular built by makeTubular from a top point, unit axis (top -> pin) and spin angle. */
+/**
+ * Place a tubular built by makeTubular from a top point, unit axis (top -> pin) and spin angle.
+ * Positive spin is to the right: clockwise seen from the top (box) end, the way connections make up.
+ */
 export function poseTubular(obj, top, axis, spin = 0) {
   obj.position.copy(top);
   _qAlign.setFromUnitVectors(_NEG_Y, axis);
-  _qSpin.setFromAxisAngle(Y_AXIS, spin);
+  _qSpin.setFromAxisAngle(Y_AXIS, -spin);
   obj.quaternion.copy(_qAlign).multiply(_qSpin);
 }
 

@@ -16,6 +16,7 @@ import { ParticleSystem } from './site/particles.js';
 import { buildTraffic } from './site/vehicles.js';
 import { buildWildlife } from './site/wildlife.js';
 import { createDayNight } from './site/dayNight.js';
+import { createNightSky } from './sky/nightSky.js';
 import { buildSeasonal } from './site/seasonal/index.js';
 import { buildRigEffects } from './site/effects/browser.js';
 import { TelemetryValidator } from './telemetry/validator.js';
@@ -28,6 +29,8 @@ import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
 import { createSunShadowFit } from './sunShadow.js';
+import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
+import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
@@ -67,7 +70,8 @@ const traffic = buildTraffic(particles);
 const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
-const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife });
+const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
+const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
 /* ---------------- Sun shadow fit ----------------
  * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
@@ -82,7 +86,7 @@ const live = { validator, driver: new LiveDriver(validator), client: new Telemet
 
 const labels = createLabels(scene, hoist);
 const rig = {
-  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, live,
+  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, sky, live,
   obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group],
 };
 const animator = new RigAnimator(rig);
@@ -91,10 +95,15 @@ animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
 rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
 rig.effects = buildRigEffects(rig, particles);    // exhaust, dust, mud and vapour: read the rig, never write to it
-const ui = createUI({ animator, rig, cameraRig, labels, renderer });
+const fly = new FlyCamera(camera, controls, terrainHeight);
+const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly });
+fly.onChange = (on) => { if (on) cameraRig.stop(); ui.setFlying(on); };
+cameraRig.onStart = () => fly.cancel();
+fly.listen(renderer.domElement);
 
 // keyboard camera presets
 window.addEventListener('keydown', (e) => {
+  if (isTyping(e.target, e.code)) return;
   const idx = parseInt(e.key, 10) - 1;
   if (idx >= 0 && idx < CAMERA_PRESETS.length && !e.ctrlKey && !e.metaKey) {
     cameraRig.flyTo(CAMERA_PRESETS[idx]);
@@ -152,7 +161,7 @@ function frame() {
   particles.setViewport(renderer.domElement.height / renderer.getPixelRatio(), camera.fov);
 
   cameraRig.update(dt);
-  controls.update();
+  cameraFrame(fly, dt);
   renderer.render(scene, camera);
   // hidden labels cost nothing: the main render has already updated the matrices
   if (labels.visible) labelRenderer.render(scene, camera);
@@ -171,4 +180,4 @@ frame();
 
 // expose for console inspection / scripted testing
 window.rig = rig;
-window.rigApp = { cameraRig, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };

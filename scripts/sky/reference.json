@@ -1,0 +1,449 @@
+{
+ "about": "Independent reference positions for scripts/sky-check.mjs. Stars: US Naval Observatory celestial navigation data service (https://aa.usno.navy.mil/api/celnav), computed altitude Hc and azimuth Zn, no refraction, read 2026-12-28. Moon and sun: NASA JPL Horizons (https://ssd.jpl.nasa.gov/api/horizons.api), topocentric, airless, read 2026-12-28. Site 23.65 S, 146.64 E, 270 m. Times are UTC. US government works, public domain.",
+ "site": {
+  "lat": -23.65,
+  "lon": 146.64
+ },
+ "epochs": [
+  {
+   "utc": "2026-12-28T12:00:00Z",
+   "stars": [
+    {
+     "name": "Achernar",
+     "alt": 46.3737,
+     "az": 209.6454
+    },
+    {
+     "name": "Aldebaran",
+     "alt": 49.394,
+     "az": 8.5014
+    },
+    {
+     "name": "Rigel",
+     "alt": 68.6499,
+     "az": 46.0401
+    },
+    {
+     "name": "Betelgeuse",
+     "alt": 50.1541,
+     "az": 41.8796
+    },
+    {
+     "name": "Canopus",
+     "alt": 51.9086,
+     "az": 148.1199
+    },
+    {
+     "name": "Sirius",
+     "alt": 53.8071,
+     "az": 86.2387
+    },
+    {
+     "name": "Miaplacidus",
+     "alt": 27.3582,
+     "az": 157.9954
+    },
+    {
+     "name": "Acrux",
+     "alt": 7.5339,
+     "az": 157.7256
+    },
+    {
+     "name": "Fomalhaut",
+     "alt": 20.6034,
+     "az": 245.8372
+    }
+   ],
+   "moon": {
+    "alt": -8.939478,
+    "az": 85.655576,
+    "illuminatedPercent": 73.52486
+   },
+   "sun": {
+    "alt": -32.776727,
+    "az": 217.363538
+   }
+  },
+  {
+   "utc": "2026-06-15T11:00:00Z",
+   "stars": [
+    {
+     "name": "Acrux",
+     "alt": 46.1376,
+     "az": 197.9726
+    },
+    {
+     "name": "Spica",
+     "alt": 72.0228,
+     "az": 311.0315
+    },
+    {
+     "name": "Hadar",
+     "alt": 53.0427,
+     "az": 183.2349
+    },
+    {
+     "name": "Arcturus",
+     "alt": 47.2898,
+     "az": 358.3791
+    },
+    {
+     "name": "Rigil Kentaurus",
+     "alt": 52.5431,
+     "az": 176.0275
+    },
+    {
+     "name": "Antares",
+     "alt": 60.6099,
+     "az": 102.4019
+    },
+    {
+     "name": "Shaula",
+     "alt": 46.5776,
+     "az": 119.7217
+    },
+    {
+     "name": "Kaus Australis",
+     "alt": 36.2858,
+     "az": 116.2992
+    },
+    {
+     "name": "Peacock",
+     "alt": 18.7472,
+     "az": 144.5212
+    }
+   ],
+   "moon": {
+    "alt": -42.568909,
+    "az": 287.11229,
+    "illuminatedPercent": 0.28963
+   },
+   "sun": {
+    "alt": -45.756361,
+    "az": 279.771636
+   }
+  },
+  {
+   "utc": "2026-04-10T13:00:00Z",
+   "stars": [
+    {
+     "name": "Canopus",
+     "alt": 21.9895,
+     "az": 220.5471
+    },
+    {
+     "name": "Sirius",
+     "alt": 16.5846,
+     "az": 258.5827
+    },
+    {
+     "name": "Regulus",
+     "alt": 45.1977,
+     "az": 319.3545
+    },
+    {
+     "name": "Acrux",
+     "alt": 50.1565,
+     "az": 175.3591
+    },
+    {
+     "name": "Gacrux",
+     "alt": 55.9211,
+     "az": 172.52
+    },
+    {
+     "name": "Spica",
+     "alt": 66.3292,
+     "az": 62.2154
+    },
+    {
+     "name": "Hadar",
+     "alt": 47.3664,
+     "az": 157.9972
+    },
+    {
+     "name": "Antares",
+     "alt": 29.6506,
+     "az": 108.1213
+    }
+   ],
+   "moon": {
+    "alt": -12.725123,
+    "az": 123.958346,
+    "illuminatedPercent": 46.12661
+   },
+   "sun": {
+    "alt": -66.278687,
+    "az": 232.0029
+   }
+  },
+  {
+   "utc": "2026-09-20T10:00:00Z",
+   "stars": [
+    {
+     "name": "Ankaa",
+     "alt": 29.3924,
+     "az": 126.4609
+    },
+    {
+     "name": "Diphda",
+     "alt": 20.1412,
+     "az": 101.2768
+    },
+    {
+     "name": "Achernar",
+     "alt": 20.3512,
+     "az": 144.6024
+    },
+    {
+     "name": "Acrux",
+     "alt": 12.9661,
+     "az": 205.9063
+    },
+    {
+     "name": "Hadar",
+     "alt": 23.0887,
+     "az": 212.1948
+    },
+    {
+     "name": "Menkent",
+     "alt": 18.4803,
+     "az": 237.4294
+    },
+    {
+     "name": "Rigil Kentaurus",
+     "alt": 27.4704,
+     "az": 212.0134
+    },
+    {
+     "name": "Zubenelgenubi",
+     "alt": 21.7665,
+     "az": 261.2483
+    },
+    {
+     "name": "Antares",
+     "alt": 46.5091,
+     "az": 255.7635
+    },
+    {
+     "name": "Atria",
+     "alt": 37.8524,
+     "az": 197.9902
+    },
+    {
+     "name": "Sabik",
+     "alt": 53.5029,
+     "az": 275.3622
+    },
+    {
+     "name": "Shaula",
+     "alt": 59.4125,
+     "az": 236.36
+    },
+    {
+     "name": "Rasalhague",
+     "alt": 42.2155,
+     "az": 315.8429
+    },
+    {
+     "name": "Kaus Australis",
+     "alt": 69.9401,
+     "az": 233.3027
+    },
+    {
+     "name": "Vega",
+     "alt": 25.656,
+     "az": 345.7967
+    },
+    {
+     "name": "Nunki",
+     "alt": 79.0635,
+     "az": 253.7492
+    },
+    {
+     "name": "Altair",
+     "alt": 57.345,
+     "az": 3.7966
+    },
+    {
+     "name": "Peacock",
+     "alt": 56.0398,
+     "az": 169.1827
+    },
+    {
+     "name": "Deneb",
+     "alt": 19.6939,
+     "az": 10.8667
+    },
+    {
+     "name": "Enif",
+     "alt": 45.0874,
+     "az": 44.9444
+    },
+    {
+     "name": "Alnair",
+     "alt": 52.7614,
+     "az": 137.6978
+    },
+    {
+     "name": "Fomalhaut",
+     "alt": 46.243,
+     "az": 108.6275
+    },
+    {
+     "name": "Markab",
+     "alt": 27.0484,
+     "az": 56.7614
+    }
+   ],
+   "moon": {
+    "alt": 80.496544,
+    "az": 251.148864,
+    "illuminatedPercent": 64.51952
+   },
+   "sun": {
+    "alt": -26.162049,
+    "az": 258.827565
+   }
+  },
+  {
+   "utc": "2027-03-01T18:00:00Z",
+   "stars": [
+    {
+     "name": "Avior",
+     "alt": 20.1526,
+     "az": 212.6175
+    },
+    {
+     "name": "Suhail",
+     "alt": 23.9823,
+     "az": 231.0717
+    },
+    {
+     "name": "Miaplacidus",
+     "alt": 26.3917,
+     "az": 202.0789
+    },
+    {
+     "name": "Alphard",
+     "alt": 18.362,
+     "az": 268.2686
+    },
+    {
+     "name": "Regulus",
+     "alt": 18.534,
+     "az": 292.5127
+    },
+    {
+     "name": "Denebola",
+     "alt": 36.5834,
+     "az": 311.5685
+    },
+    {
+     "name": "Gienah",
+     "alt": 59.8626,
+     "az": 275.3606
+    },
+    {
+     "name": "Acrux",
+     "alt": 45.9818,
+     "az": 198.2516
+    },
+    {
+     "name": "Gacrux",
+     "alt": 50.8682,
+     "az": 203.5343
+    },
+    {
+     "name": "Spica",
+     "alt": 71.6357,
+     "az": 309.7852
+    },
+    {
+     "name": "Alkaid",
+     "alt": 16.7562,
+     "az": 354.0071
+    },
+    {
+     "name": "Hadar",
+     "alt": 53.0148,
+     "az": 183.6887
+    },
+    {
+     "name": "Menkent",
+     "alt": 76.719,
+     "az": 193.691
+    },
+    {
+     "name": "Arcturus",
+     "alt": 47.2805,
+     "az": 357.5949
+    },
+    {
+     "name": "Rigil Kentaurus",
+     "alt": 52.5799,
+     "az": 176.4705
+    },
+    {
+     "name": "Zubenelgenubi",
+     "alt": 79.9409,
+     "az": 43.1502
+    },
+    {
+     "name": "Alphecca",
+     "alt": 36.8044,
+     "az": 20.1916
+    },
+    {
+     "name": "Antares",
+     "alt": 61.1153,
+     "az": 102.375
+    },
+    {
+     "name": "Atria",
+     "alt": 39.5101,
+     "az": 163.8454
+    },
+    {
+     "name": "Sabik",
+     "alt": 49.7995,
+     "az": 86.6257
+    },
+    {
+     "name": "Shaula",
+     "alt": 47.0283,
+     "az": 119.7669
+    },
+    {
+     "name": "Rasalhague",
+     "alt": 30.6748,
+     "az": 57.6368
+    },
+    {
+     "name": "Kaus Australis",
+     "alt": 36.752,
+     "az": 116.2408
+    },
+    {
+     "name": "Nunki",
+     "alt": 28.7835,
+     "az": 108.0927
+    },
+    {
+     "name": "Peacock",
+     "alt": 19.0511,
+     "az": 144.437
+    }
+   ],
+   "moon": {
+    "alt": 43.075363,
+    "az": 106.338299,
+    "illuminatedPercent": 35.15313
+   },
+   "sun": {
+    "alt": -29.161869,
+    "az": 114.010442
+   }
+  }
+ ]
+}
