@@ -434,15 +434,13 @@ function poseRooBody(it, pose) {
         else for (let i = 0; i < 10; i++) { const m = (lo + hi) / 2; if (clear(m) < 0.01) lo = m; else hi = m; }
         clear(lo === 0.5 ? lo : hi);
       }
-      // the fore paws then reach the ground again from the eased body, straightening the elbow if
-      // the shoulder alone cannot get them there
-      for (const side of ['L', 'R']) {
-        reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
-        if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) > 0.005) reachGround(P, `fore${side}`, [`fore${side}`], -1.3, 1.3);
-        if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) > 0.005) reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
-      }
+      // the fore paws then reach the ground again from the eased body. The shoulder swings the arm
+      // through an arc, so the paw is lowest part way through it, not at an end of the range: the
+      // arm turns from that lowest point, always the same way, until the paw meets the ground, and
+      // stays at the lowest point when the ground is out of reach. The turn then follows the crawl
+      // smoothly from one cached step to the next, with no swing out to the end of the range.
+      for (const side of ['L', 'R']) reachArc(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
     }
-    if (graze) for (const side of ['L', 'R']) reachGround(P, `arm${side}`, [`fore${side}`], -1.6, 0.6);
     if (tail) reachGround(P, 'tail1', ['tail3', 'tail2'], -1.2, 1.2);
     // hopping, the fore paws swing up out of the ground rather than through it
     if (hop) for (const side of ['L', 'R']) if (lowestVertex(P, [ROO_SKELETON.index[`fore${side}`]]) + it.flight < 0.01) {
@@ -939,6 +937,38 @@ function reachGround(P, bone, contacts, lo, hi, axis = 'rx') {
   if (at(upA) < 0) { q[axis] = upA; return; }
   for (let i = 0; i < 12; i++) { const m = (down + upA) / 2; if (at(m) > 0) upA = m; else down = m; }
   q[axis] = down;
+}
+
+/**
+ * The grazing and crawling arms. A limb swings through an arc, so its lowest point is usually
+ * inside the range, not at an end. Find that lowest turn; if the paw cannot reach the ground even
+ * there, leave it there (as low as it goes). Otherwise turn from it towards `hi` (always the same
+ * side) until the paw just meets the ground. The result depends only on the pose and changes
+ * smoothly with it: as the ground comes into reach, the meeting turn starts from the lowest turn.
+ * Returns the paw's height above the ground afterwards (0 when it touches).
+ */
+function reachArc(P, bone, contacts, lo, hi, axis = 'rx') {
+  const q = P[bone];
+  const ids = contacts.map((n) => ROO_SKELETON.index[n]);
+  const at = (a) => { q[axis] = a; return lowestVertex(P, ids); };
+  // coarse scan, then golden section around the lowest sample
+  const n = 22, step = (hi - lo) / n;
+  let bi = 0, bh = Infinity;
+  for (let i = 0; i <= n; i++) { const h = at(lo + step * i); if (h < bh) { bh = h; bi = i; } }
+  let a = lo + step * Math.max(0, bi - 1), b = lo + step * Math.min(n, bi + 1);
+  const gr = 0.381966;
+  let c = a + gr * (b - a), d = b - gr * (b - a), hc = at(c), hd = at(d);
+  for (let i = 0; i < 18; i++) {
+    if (hc < hd) { b = d; d = c; hd = hc; c = a + gr * (b - a); hc = at(c); }
+    else { a = c; c = d; hc = hd; d = b - gr * (b - a); hd = at(d); }
+  }
+  const aMin = (a + b) / 2, hMin = at(aMin);
+  if (hMin >= 0) { q[axis] = aMin; return hMin; }
+  if (at(hi) < 0) { q[axis] = hi; return 0; }
+  let inside = aMin, out = hi;
+  for (let i = 0; i < 14; i++) { const m = (inside + out) / 2; if (at(m) > 0) out = m; else inside = m; }
+  q[axis] = inside;
+  return 0;
 }
 
 /* ================================ emu ================================ */
