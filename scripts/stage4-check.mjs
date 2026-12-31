@@ -745,6 +745,8 @@ async function checkStartup(rep) {
     const boxes = await pg.page.evaluate(boxesRun);
     const owned = await pg.page.evaluate(`(${ownedBoxes.toString()})()`);
     res[who] = { loadLine, startup, boxes, owned };
+    // opt-in: write the owner-labelled boxes of each build, to work on the moved-equipment rules offline
+    if (process.env.S4_DUMP_OWNED) fs.writeFileSync(`${process.env.S4_DUMP_OWNED}.${who}.json`, JSON.stringify(owned));
     await pg.close();
   }
   rep.data = { main: { ...res.main, owned: undefined, boxes: { ...res.main.boxes, boxes: undefined, count: res.main.boxes.boxes.length / 6 } }, branch: { ...res.branch, owned: undefined, boxes: { ...res.branch.boxes, boxes: undefined, count: res.branch.boxes.boxes.length / 6 } } };
@@ -805,7 +807,11 @@ async function checkStartup(rep) {
     `${mm.unmatched} unmatched and ${mm.extra} extra boxes; ${strayCount} outside the moved equipment; owners line up with the start-up check boxes on both builds ${alignedBoth}`,
     stray.join(' | '));
   // fix round 1: inside each rule, the branch's boxes match what src/layout.js predicts (count and positions)
-  const layoutFails = alignedBoth ? movedEquipmentFails(rules, res.branch.owned) : ['owners do not line up'];
+  // main's side too: each rule's main region holds what main's code drew, and a rule for removed
+  // equipment holds no main box that is still on the branch (matched = main boxes matchBoxes paired)
+  const unm = new Set(mm.unmatchedIdx), matchedMain = new Set();
+  for (let i = 0; i < nm; i++) if (!unm.has(i)) matchedMain.add(i);
+  const layoutFails = alignedBoth ? movedEquipmentFails(rules, res.branch.owned, res.main.owned, matchedMain) : ['owners do not line up'];
   rep.crit('S4-10 the moved equipment on the branch has the count and positions src/layout.js predicts, rule by rule', nbx > 0 && layoutFails.length === 0,
     `${rules.filter((r) => r.expect && r.branch).length} rules compared with src/layout.js; ${layoutFails.length} differ`, layoutFails.join(' | '));
   reportErrors(rep, 'startup', pages);

@@ -20,7 +20,7 @@ export function buildDrawworks(mast) {
   group.add(makeSkid(3.4, 2.4, 0.3, MATERIALS.subSteel));
 
   // drum housing: bearing pedestals, drum shaft, drum, flanges, wire rope wraps
-  const drumY = 1.15;
+  const drumY = L.drumLocal[1];
   for (const z of [-1.05, 1.05]) group.add(box(0.6, 1.25, 0.3, MATERIALS.drawworksBlue, 0.1, 0.3 + 0.62, z));
   group.add(cylZ(0.13, 3.1, MATERIALS.galvanised, 14, 0.1, drumY, 0));                        // drum shaft
   const drum = cylZ(0.55, 1.6, MATERIALS.drawworksGrey, 32, 0.1, drumY, 0);
@@ -71,7 +71,7 @@ export function buildDrawworks(mast) {
   /* ---- Fast line: mast side of the drum -> crown fast-line sheave (fixed in world space) ---- */
   // it leaves the rope wraps on a tangent on the +X side, which moves down as the drum reels in and the
   // block rises, and runs to the outboard side of the fast-line sheave, outside the mast face
-  const drumAxis = v3(px + 0.1, py + drumY, pz);
+  const drumAxis = v3(px + L.drumLocal[0], py + drumY, pz);
   const toCrown = mast.fastLineTop.clone().sub(drumAxis);
   const off = Math.atan2(toCrown.y, toCrown.x) - Math.acos(0.62 / Math.hypot(toCrown.x, toCrown.y));
   const drumLeave = v3(drumAxis.x + Math.cos(off) * 0.62, drumAxis.y + Math.sin(off) * 0.62, pz);
