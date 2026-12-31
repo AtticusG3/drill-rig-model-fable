@@ -569,4 +569,69 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
   report.check('FX-31', 'at sim speed 4 real hoisting still raises the load: block travel over 5 m/s is read as travel, the load pulling a stand rises at least 0.25 over the flow check, and no real travel is discarded as a jump',
     fastest > 5 && pull > check + 0.25 && discarded === 0, `fastest block travel read ${fastest.toFixed(2)} m/s; load pulling up to ${pull.toFixed(2)}, flow check ${check.toFixed(2)}; ${discarded} frames discarded as too fast`);
 }
+{
+  // FX-32: a dark burst never follows a drop in load; FX-33: reduced motion stills the screens
+  let wrong = 0, drops = 0;
+  const pre = [];
+  fxRun({ mode: 'hoisting', seconds: 240, each(rig, fx) {
+    const ex = fx.parts[0];
+    const want = generatorLoad(rig.animator.state, fx.state.hoistSpeed, L);
+    ex.sets.forEach((m, i) => {
+      if (pre[i]) {
+        // this tick's ask was under what the set was giving: its puff may only decay
+        if (Math.min(1, want * m.share) < pre[i].load - 0.04) { drops++; if (m.puff > pre[i].puff + 1e-6) wrong++; }
+      }
+      pre[i] = { load: m.load, puff: m.puff };
+    });
+  } });
+  report.check('FX-32', 'no dark burst on a drop in load: on every tick a set is asked for less than it gives, its puff does not rise', drops > 100 && wrong === 0, `${drops} set ticks with the load dropping, ${wrong} with the puff rising`);
+  let buzz = -1;
+  const r = fxRun({ reduced: true, seconds: 30, each(rig, fx) { buzz = fx.parts[2].surfaces.material.uniforms.uBuzz.value; } });
+  // the screen part of the surface shader: every term moving at a time factor of 2 or more must be on a
+  // line the buzz multiplies (uBuzz is 0 under reduced motion)
+  const src = r.fx.parts[2].surfaces.material.fragmentShader;
+  const screen = src.slice(src.indexOf('kind < 1.5'), src.indexOf('kind < 2.5'));
+  const fast = [], loose = [];
+  for (const line of screen.split('\n')) for (const mm of line.matchAll(/uTime \* ([0-9.]+)/g)) {
+    if (Number(mm[1]) < 2) continue;
+    fast.push(mm[0]);
+    if (!line.includes('uBuzz')) loose.push(mm[0]);
+  }
+  report.check('FX-33', 'reduced motion: the screens do not buzz (uBuzz 0) and every fast screen term (time factor 2 or more) is stopped with the buzz',
+    buzz === 0 && fast.length > 0 && loose.length === 0, `uBuzz ${buzz}; ${fast.length} fast terms, not stopped: ${loose.join(', ') || 'none'}`);
+}
+{
+  // FX-34: no glow in the smoke at night. The checks cannot render, so this reads the smoke shader's
+  // light: every term added to it must be one of the scene's lights (sun, sky or floodlights, each a
+  // uniform the controller sets from the day and night), never a fixed colour; at night the sun term
+  // is nil and the floodlights reach only low smoke. Then the night light itself: sun off, sky dark
+  const light = createEffectLight();
+  const pool = new EffectPool(4, 'smoke', light, { value: 1 }, 'probe');
+  const vs = pool.material.vertexShader;
+  const adds = [...vs.matchAll(/light \+= ([^;]+);/g)].map((mm) => mm[1]);
+  const fixed = adds.filter((a) => /vec3\s*\(/.test(a) || !/uSunCol|uLampCol|uAmb/.test(a));
+  const mults = [...vs.matchAll(/light \*= ([^;]+);/g)].map((mm) => mm[1]).filter((a) => /vec3\s*\(/.test(a));
+  const rig = buildRigScene();
+  rig.dayNight.setTime(1); rig.dayNight.state.auto = false;
+  for (let i = 0; i < 30; i++) rig.step(DT);
+  const fx = createRigEffects(rig, { particles: rig.particles });
+  fx.update(DT);
+  const L2 = fx.light;
+  const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const warmNight = lum(L2.uSunCol.value) > 0.01 || lum(L2.uAmb.value) > 0.05 || L2.uNight.value < 0.9;
+  report.check('FX-34', 'no glow in the smoke at night: the smoke shader adds only the scene\'s lights (no fixed colour), and at 01:00 the sun is off, the sky light dark and the night darkening on',
+    adds.length >= 2 && fixed.length === 0 && mults.length === 0 && !warmNight,
+    `${adds.length} light terms, fixed colours: ${[...fixed, ...mults].join(' | ') || 'none'}; at 01:00 sun ${lum(L2.uSunCol.value).toFixed(3)}, sky ${lum(L2.uAmb.value).toFixed(3)}, night ${L2.uNight.value.toFixed(2)}`);
+}
+{
+  // FX-35: turning Show mud system off at full returns clears every mud particle and surface at once
+  let before = 0, after = -1, surf = true, hidAt = -1;
+  fxRun({ seconds: 40, each(rig, fx, tick) {
+    if (hidAt < 0 && fx.parts[2].flow > 0.95 && fx.pools.mud.live > 300) { before = fx.pools.mud.live; rig.mud.group.visible = false; hidAt = tick; return; }
+    if (hidAt >= 0 && tick === hidAt + 1) { after = fx.pools.mud.live; surf = fx.parts[2].surfaces.visible; }
+  } });
+  report.check('FX-35', 'Show mud system turned off at full returns: on the next tick no mud particle is left and the mud surfaces are hidden', hidAt > 0 && before > 300 && after === 0 && !surf,
+    `${before} mud particles when hidden, ${after} on the next tick, surfaces ${surf ? 'shown' : 'hidden'}`);
+}
+
 process.exit(report.print() ? 1 : 0);

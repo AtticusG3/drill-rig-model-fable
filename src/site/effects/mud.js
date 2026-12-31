@@ -35,7 +35,7 @@ import { LAMP_COUNT, STREAK_W } from './pool.js';
  * Positions come from rig.mud.effectPoints, built from the layout in src/rig/mudSystem.js, so moved
  * equipment brings its mud with it. One mesh for every moving surface (one draw call while mud
  * flows, none when it does not) and the shared mud particle pool, sized from the chip rate so it is
- * never full.
+ * never full. Turning Show mud system off clears every mud particle at once.
  */
 
 const MUD = new THREE.Color(0.16, 0.085, 0.035);       // wet drilling mud, linear
@@ -156,7 +156,8 @@ function surfaceMaterial(light) {
           float patchy = noise(vec2(across * 11.0, along * 8.0 - uTime * 0.7));
           wet = clamp(wet + (patchy - 0.55) * 0.5 * wet * (1.0 - wet) * 4.0, 0.0, 1.0);
           float damp = mix(1.0, 0.85, smoothstep(0.5, 1.0, along));       // still damp at the lip
-          float grain = noise(vec2(across * 60.0, along * 50.0 - uTime * 5.5)) * 0.6 + noise(vec2(across * 140.0, along * 120.0 - uTime * 13.0)) * 0.4;
+          // the fine grain scrolls with the buzz: still under reduced motion (it reads as a fast shimmer)
+          float grain = noise(vec2(across * 60.0, along * 50.0 - uTime * 5.5 * uBuzz)) * 0.6 + noise(vec2(across * 140.0, along * 120.0 - uTime * 13.0 * uBuzz)) * 0.4;
           // the drier bed: mud coated cuttings, a dull dark grey brown, a little lighter in the grain
           vec3 dry = mix(dryCut, wetMud * 1.6, damp) * (0.6 + 0.6 * grain);
           // damp cuttings still catch a little sky and sun
@@ -419,8 +420,12 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
   };
 
   const counts = { drips: 0, joint: 0, spill: 0, dropMin: Infinity, dropMax: 0, streakLen: 0 };     // particles raised, for the checks
+  let wasShown = true;
   function update(dt, s) {
     const shown = rig.mud.group.visible;
+    // Show mud system turned off: every mud particle and surface goes with it at once
+    if (wasShown && !shown) { clear(); mud.clear(); }
+    wasShown = shown;
     // returns: the pumps are on (in Live only when the feed reports pumping) and the well returns to the active system
     // in Live mode, only while the feed itself reports pumping (also while the model hands over to it)
     const an = rig.animator;
