@@ -67,7 +67,7 @@ function buildCuttingsRoute(shakers, shakerXs, { tankX, tl, tw, th, sz }) {
   const LIP = 0.3;                                   // discharge lip plate past the end of the screen deck
   // the front of the vibrating basket reaches z sz - 1.065 (its top edge, leaning out with the 4 degree
   // tilt). The chute's back plate stands 6 cm clear of it, so the chute never touches the basket, and
-  // the lip reaches 10 cm past the back plate (11 cm above it), so the chips drop inside the chute
+  // the lip reaches 10 cm past the back plate (14 cm above its top), so the chips drop inside the chute
   const z0 = sz - 1.165, z1 = railZ - 1.1;           // top end and mouth
   const y0 = th + 0.62;                              // chute floor at the top end, under the lip
   const floorY = (z) => y0 - (z0 - z) * Math.tan(slope);
@@ -75,7 +75,7 @@ function buildCuttingsRoute(shakers, shakerXs, { tankX, tl, tw, th, sz }) {
   const W0 = 2.4, W1 = 1.0;                          // inside width at the top end (the basket width) and at the mouth
   // bins: the -X bin is moved toward +X to stay 0.36 m clear of the equaliser pipe at x tankX - 3.5
   const pipeX = tankX - 3.5, pipeR = 0.14;
-  const BIN = { w: 1.3, d: 1.7, h: 1.2, wall: 0.05 };
+  const BIN = { w: 1.3, d: 1.7, h: 1.0, wall: 0.05 };
   const binXs = shakerXs.map((x) => Math.max(x, pipeX + pipeR + 0.36 + BIN.w / 2));
   const chutes = [], bins = [];
   const gaps = [];
@@ -118,7 +118,7 @@ function buildCuttingsRoute(shakers, shakerXs, { tankX, tl, tw, th, sz }) {
     const zs = z1 + 0.2;
     for (const s of [-1, 1]) {
       const xs = centre(zs) + s * (half(zs) + T / 2);
-      shakers.add(beamBetween(v(xs, floorY(zs) - T, zs), v(xs, th - 1.3, railZ - 0.03), 0.03, MATERIALS.galvanised, 'box'));
+      shakers.add(beamBetween(v(xs, floorY(zs) - T, zs), v(xs, th - 1.3, railZ - 0.03), 0.04, MATERIALS.galvanised, 'box'));
     }
     chutes.push({
       x0: cx0, x1: cx1, z0, z1, y0: floorY(z0), y1: floorY(z1), slope, halfWidth0: W0 / 2, halfWidth1: W1 / 2, side: SIDE, wall: T,
@@ -135,10 +135,10 @@ function buildCuttingsRoute(shakers, shakerXs, { tankX, tl, tw, th, sz }) {
       shakers.add(box(w - 2 * wall, h, wall, MATERIALS.tankGreenDark, bx, h / 2, bz + s * (d - wall) / 2));
     }
     // the cuttings in it: a level fill and one heap on it with sloping sides, its top under where the
-    // stream lands. Wet cuttings stand at up to 60 to 70 degrees; this heap has slumped to 30 to 60.
-    // A fixed shape: it does not grow
+    // stream lands, mounded a little over the rim as a box nearly due for emptying is. Wet cuttings
+    // stand at up to 60 to 70 degrees; this heap has slumped to 30 to 55. A fixed shape: it does not grow
     const iw = w - 2 * wall, id = d - 2 * wall;
-    const fill = wall + 0.3, peak = fill + 0.4;
+    const fill = wall + 0.5, peak = h + 0.15;
     shakers.add(box(iw, fill - wall, id, MATERIALS.mudBrown, bx, (wall + fill) / 2, bz));
     const topW = 0.4, topD = 0.5;
     const x0b = bx - iw / 2, x1b = bx + iw / 2, z0b = bz - id / 2, z1b = bz + id / 2;

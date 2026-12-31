@@ -32,7 +32,7 @@ Drilled solids must leave the active mud system: that is what shakers are for. O
 - a galvanised discharge lip 0.3 m long continuing the screen deck;
 - a galvanised chute, its floor at 50 degrees, 2.4 m wide inside at the top (the basket width) tapering to 1.0 m at the mouth, with 0.4 m sides and a back plate. Its top end stands 6 cm clear of the vibrating basket, and the lip reaches 10 cm past its back plate, so chips drop inside it. A knee brace each side carries it from the tank wall;
 - a gap in the tank's -Z handrail only as wide as the chute, a post each side, the top rail running on over it, a galvanised plate closing the gap from the top of the chute sides up to the top rail, and the toe board running on under the chute. The only opening left in the rail line is the inside of the chute itself;
-- an open cuttings bin on the ground under the mouth, 1.3 m by 1.7 m by 1.2 m high, with a level fill of cuttings and a heap peaked under the stream. The heap is a fixed shape: it does not grow.
+- an open cuttings bin on the ground under the mouth, 1.3 m by 1.7 m by 1.0 m high, with a level fill of cuttings and a heap peaked under the stream, mounded 15 cm over the rim so it can be seen from the ground. The heap is a fixed shape: it does not grow.
 
 The bin under the -X shaker is moved 0.36 m clear of the equaliser pipe at x -1.5. Both bins stand between the shaker tank and the next tank, clear of the walkways, the truck routes and the animal paddocks.
 

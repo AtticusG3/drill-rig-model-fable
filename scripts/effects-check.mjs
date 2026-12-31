@@ -414,7 +414,8 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
       if (fx.parts[2].flow < 0.95) { fullFor = 0; for (let i = 0; i < mp.capacity; i++) prevLife[i] = mp.life[i]; return; }
       fullFor += DT;
       const inTank = (x, y, z, above) => tanks.some((t) => x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1 && y < t.top + above);
-      const inBin = (x, y, z) => binsOk && P.bins.some((b) => Math.abs(x - b.x) < b.width / 2 - b.wall && Math.abs(z - b.z) < b.depth / 2 - b.wall && y > 0 && y < b.height);
+      // inside a bin's walls, below its rim or on the heap where it mounds over the rim
+      const inBin = (x, y, z) => binsOk && P.bins.some((b) => Math.abs(x - b.x) < b.width / 2 - b.wall && Math.abs(z - b.z) < b.depth / 2 - b.wall && y > 0 && y < Math.max(b.height, b.heap ? b.heap.peak + 0.05 : 0));
       let lyingInBins = 0;
       for (let i = 0; i < mp.capacity; i++) {
         const j = i * 3;
