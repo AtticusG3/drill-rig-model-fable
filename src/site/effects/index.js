@@ -5,7 +5,7 @@ import { sunDirection } from '../dayNight.js';
 import { EffectPool, createEffectLight, LAMP_COUNT } from './pool.js';
 import { createExhaust } from './exhaust.js';
 import { createDust } from './dust.js';
-import { createMud } from './mud.js';
+import { createMud, mudPoolSize } from './mud.js';
 
 /*
  * Rig effects: diesel exhaust, wind dust, flowing mud and vapour, driven by what the rig is doing.
@@ -42,7 +42,8 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     // wind dust at the strongest gust is about 112 puffs a second (half on phones) living 5 to 9 s, and
     // the truck's skirt adds up to about 20 a second: the old 450 (260) filled in strong gusts
     dust: new EffectPool(phone ? 420 : 820, 'dust', light, uScale, 'EffectDust'),
-    mud: new EffectPool(phone ? 360 : 600, 'mud', light, uScale, 'EffectMud'),
+    // sized from the chip rate and the cuttings route, so every chip on its way has a slot
+    mud: new EffectPool(mudPoolSize(rig.mud.effectPoints, phone), 'mud', light, uScale, 'EffectMud'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
 

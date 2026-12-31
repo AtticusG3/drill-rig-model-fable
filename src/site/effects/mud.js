@@ -14,7 +14,11 @@ import { LAMP_COUNT, STREAK_W } from './pool.js';
  *       reduced motion
  *     - strands of mud fall through the wet half of the screens into the tank below
  *     - cuttings are many small irregular chips carried down the dry half by the shaker's
- *       motion, about a quarter of a metre a second, and dropping off the discharge lip
+ *       motion, about a quarter of a metre a second, over the discharge lip into a chute that takes
+ *       them over the tank wall into an open cuttings bin on the ground: they leave the mud system.
+ *       Each chip is one particle at a time, handed on from stage to stage (deck, falling onto the
+ *       chute, sliding down it, falling into the bin, lying on the cuttings); the chute and bins are
+ *       in src/rig/mudSystem.js
  *     - the tank surfaces are dark wet mud: a soft reflection of the sky, a sun glint, and slow
  *       heavy swells (about 3 m across, drifting a couple of centimetres a second), with a darker wet
  *       line where the mud meets the tank side
@@ -30,7 +34,8 @@ import { LAMP_COUNT, STREAK_W } from './pool.js';
  *
  * Positions come from rig.mud.effectPoints, built from the layout in src/rig/mudSystem.js, so moved
  * equipment brings its mud with it. One mesh for every moving surface (one draw call while mud
- * flows, none when it does not) and the shared mud particle pool.
+ * flows, none when it does not) and the shared mud particle pool, sized from the chip rate so it is
+ * never full.
  */
 
 const MUD = new THREE.Color(0.16, 0.085, 0.035);       // wet drilling mud, linear
@@ -40,6 +45,31 @@ const CUTTINGS_WET = new THREE.Color(0.085, 0.055, 0.035);
 const CUTTINGS = new THREE.Color(0.12, 0.082, 0.052);
 const SPLASH = new THREE.Color(0.2, 0.11, 0.05);
 const FILM = new THREE.Color(0.11, 0.06, 0.025);       // a thin wet film on the pipe: darker, half see-through
+
+// cuttings at full returns on a desktop, chips a second over both screens (phones take a share of it).
+// Each chip is one particle at a time, so the mud pool holds the rate times the longest route
+const CHIP_RATE = 100;
+const CHIP_SPEED = [0.2, 0.3];          // m/s down the screen deck, from the shaker's motion
+const CHIP_START = [0.35, 0.5];         // where a chip starts along the screen, 0 feed end to 1 discharge
+const SLIDE = [1.5, 2.2];               // m/s down the chute floor: wet cuttings on steel at 50 degrees, model value
+const REST = 1.5;                       // s a chip lies on the heap before it is lost among the rest (the heap itself is fixed)
+
+/** Seconds from a chip starting down the deck to it being lost on the heap, at the longest. */
+export function routeSeconds(P) {
+  const ch = P.chutes && P.chutes[0], sc = P.screens[0];
+  if (!ch) return ((1 - CHIP_START[0]) * sc.width) / CHIP_SPEED[0] + 2;
+  const deck = ((1 - CHIP_START[0]) * sc.width + ch.lip) / CHIP_SPEED[0];
+  const slide = (ch.z0 - ch.z1) / Math.cos(ch.slope) / SLIDE[0];
+  const fall = (h) => Math.sqrt((2 * h) / 9.8);
+  // off the lip onto the chute (under 1 m), and from the mouth onto the cuttings at the lowest
+  return deck + fall(1.0) + slide + fall(ch.y1) + REST;
+}
+
+/** Mud pool size for the rate: every chip on its way, and room for the gouts, runs, drips and spill. */
+export function mudPoolSize(P, phone) {
+  const rate = phone ? 0.6 : 1;
+  return Math.ceil(CHIP_RATE * rate * routeSeconds(P)) + (phone ? 150 : 250);
+}
 
 function surfaceMaterial(light) {
   return new THREE.ShaderMaterial({
@@ -261,11 +291,121 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
   const col = new THREE.Color();
   const _c = new THREE.Color();
   const _p = new THREE.Vector3(), _q = new THREE.Vector3();
-  const CHIPS_PER_S = phone ? 90 : 160;
-  // chips on their way to the lip: seconds left, the lip point and colour, in fixed arrays (no allocation)
-  const LIP = 512;
-  const lipT = new Float32Array(LIP), lipP = new Float32Array(LIP * 3), lipC = new Float32Array(LIP * 3);
-  let lipNext = 0, lipLive = 0;
+  const CHIPS_PER_S = CHIP_RATE;             // at full returns, desktop; phones take `rate` of it (once)
+  // chips on their way off the screen, one entry per chip from the moment it starts down the deck:
+  // the stage it is in (1 on the deck and the lip plate, 2 falling off the lip onto the chute, 3 sliding
+  // down the chute, 4 flying from the chute mouth onto the heap in the bin, 5 lying on the heap), seconds
+  // left in that stage, where the next stage starts and with what velocity, its colour and which chute.
+  // Sized from the rate and the longest route, so it can never be full. Fixed arrays (no allocation)
+  const ROUTE_S = routeSeconds(P);
+  const ROUTE = Math.ceil(CHIPS_PER_S * rate * ROUTE_S) + 4;
+  const rT = new Float32Array(ROUTE), rS = new Uint8Array(ROUTE), rK = new Uint8Array(ROUTE);
+  const rP = new Float32Array(ROUTE * 3), rV = new Float32Array(ROUTE * 3), rC = new Float32Array(ROUTE * 3);
+  const rRun = new Uint8Array(ROUTE);        // a thin run of mud comes off the lip with this chip
+  const rSize = new Float32Array(ROUTE);
+  const free = new Int32Array(ROUTE);        // free route entries, a stack
+  let nFree = ROUTE, rLive = 0;
+  for (let i = 0; i < ROUTE; i++) free[i] = ROUTE - 1 - i;
+  const routeStats = { scheduled: 0, refused: 0, peak: 0, cap: ROUTE };
+  const CH = P.chutes || [], BINS = P.bins || [];
+  const TAN = CH.length ? Math.tan(CH[0].slope) : 1;
+  const chuteFloor = (ch, z) => ch.y0 - (ch.z0 - z) * TAN;
+  const chuteCentre = (ch, z) => ch.x0 + (ch.x1 - ch.x0) * (ch.z0 - z) / (ch.z0 - ch.z1);
+  const chuteHalf = (ch, z) => ch.halfWidth0 + (ch.halfWidth1 - ch.halfWidth0) * (ch.z0 - z) / (ch.z0 - ch.z1);
+  const LIP_RUN = CH.length ? CH[0].lip : 0;  // the discharge lip plate past the end of the screen deck
+
+  /** A free route entry, or -1 (counted) when every entry holds a chip on its way. Never takes a busy one. */
+  function takeRoute() {
+    if (nFree === 0) { routeStats.refused++; return -1; }
+    const k = free[--nFree];
+    rLive++;
+    routeStats.scheduled++;
+    if (rLive > routeStats.peak) routeStats.peak = rLive;
+    return k;
+  }
+  const endRoute = (k) => { rS[k] = 0; rT[k] = 0; rLive--; free[nFree++] = k; };
+
+  /** Time for a chip leaving (y, z) with velocity (vy, vz) to come down onto the chute floor (its centre 2 cm over it). */
+  function fallOntoChute(ch, y, z, vy, vz) {
+    const b = vz * TAN - vy, c = chuteFloor(ch, z) + 0.02 - y;      // 4.9 t^2 + b t + c = 0
+    return (-b + Math.sqrt(Math.max(0, b * b - 19.6 * c))) / 9.8;
+  }
+  /** Height of the cuttings in a bin at (x, z): the level fill, or the heap's sloping sides and flat top. */
+  function heapHeight(hp, x, z) {
+    const tx = x < hp.tx0 ? (x - hp.x0) / (hp.tx0 - hp.x0) : x > hp.tx1 ? (hp.x1 - x) / (hp.x1 - hp.tx1) : 1;
+    const tz = z < hp.tz0 ? (z - hp.z0) / (hp.tz0 - hp.z0) : z > hp.tz1 ? (hp.z1 - z) / (hp.z1 - hp.tz1) : 1;
+    return hp.fill + (hp.peak - hp.fill) * Math.min(1, Math.max(0, Math.min(tx, tz)));
+  }
+  /** Time for a chip leaving the chute mouth to come down onto the cuttings (its centre 2 cm over them). */
+  function fallIntoBin(bin, x, y, z, vx, vy, vz) {
+    // bisection on the height above the heap along the fall: positive at the mouth, negative at the bin floor
+    let lo = 0, hi = (vy + Math.sqrt(vy * vy + 19.6 * Math.max(0, y))) / 9.8;
+    for (let n = 0; n < 24; n++) {
+      const t = (lo + hi) / 2;
+      const above = y + vy * t - 4.9 * t * t - (heapHeight(bin.heap, x + vx * t, z + vz * t) + 0.02);
+      if (above > 0) lo = t; else hi = t;
+    }
+    return (lo + hi) / 2;
+  }
+
+  // the pool moves a particle by semi-implicit Euler steps of the frame time: velocity first, then
+  // position, so under gravity it drops g dt t / 2 further than the true parabola by time t (17 cm
+  // after a 0.35 s fall at 0.1 s steps). Starting the fall g dt / 2 faster upward puts it on the
+  // parabola at every step. `late` is the time the stage started before this tick ended (its
+  // overshoot), so a stage starts where the last one ended, with no frame lost or repeated
+  let stepDt = 1 / 30;
+  function emitStage(k, x, y, z, vx, vy, vz, life, g, late, fade = 0) {
+    const j = k * 3;
+    _c.setRGB(rC[j], rC[j + 1], rC[j + 2]);
+    // the state at (late - stepDt) after the stage start: the pool steps it once more this tick
+    const s = late - stepDt;
+    mud.emit(x + vx * s, y + vy * s - 0.5 * g * s * s, z + vz * s, vx, vy - g * s + 0.5 * g * stepDt, vz,
+      { life: life - s, size: rSize[k], grow: 0, alpha: 1, color: _c, gravity: g, floor: -1e3, shape: 1, fade });
+  }
+
+  /** A chip's stage has ended `late` seconds ago where its next one starts: emit the particle for the next stage. */
+  function nextStage(k, late) {
+    const j = k * 3;
+    const x = rP[j], y = rP[j + 1], z = rP[j + 2];
+    const ch = CH[rK[k]], bin = BINS[rK[k]];
+    if (!ch || !bin) { endRoute(k); return; }
+    let t;
+    if (rS[k] === 1) {
+      // off the end of the lip plate, onto the chute floor below
+      const vx = rV[j], vy = rV[j + 1], vz = rV[j + 2];
+      t = fallOntoChute(ch, y, z, vy, vz);
+      emitStage(k, x, y, z, vx, vy, vz, t, 9.8, late);
+      // now and then the mud coating comes off with it as a thin run, landing on the chute floor too
+      if (rRun[k]) mud.emit(x, y - 0.02, z, 0, 0, vz * 0.5, { life: t * 1.2, size: 0.04 + rnd() * 0.05, grow: 0, alpha: 0.9, color: MUD, gravity: 9.8, floor: chuteFloor(ch, z + vz * 0.5 * t) + 0.01, shape: 2 });
+      rS[k] = 2;
+      rP[j] = x + vx * t; rP[j + 1] = y + vy * t - 4.9 * t * t; rP[j + 2] = z + vz * t;
+    } else if (rS[k] === 2) {
+      // down the chute floor to the mouth, drawn in toward the middle as the chute narrows
+      const zm = ch.z1, run = (z - zm) / Math.cos(ch.slope);
+      t = run / (SLIDE[0] + rnd() * (SLIDE[1] - SLIDE[0]));
+      const rel = (x - chuteCentre(ch, z)) * chuteHalf(ch, zm) / chuteHalf(ch, z) * 0.85;
+      const xm = chuteCentre(ch, zm) + rel, ym = chuteFloor(ch, zm) + 0.02;
+      const vx = (xm - x) / t, vy = (ym - y) / t, vz = (zm - z) / t;
+      emitStage(k, x, y, z, vx, vy, vz, t, 0, late);
+      rS[k] = 3;
+      rP[j] = xm; rP[j + 1] = ym; rP[j + 2] = zm;
+      // the narrowing sides take most of the sideways speed off before the mouth
+      rV[j] = vx * 0.2; rV[j + 1] = vy; rV[j + 2] = vz;
+    } else if (rS[k] === 3) {
+      // off the chute mouth, down into the bin onto the cuttings
+      const vx = rV[j], vy = rV[j + 1], vz = rV[j + 2];
+      t = fallIntoBin(bin, x, y, z, vx, vy, vz);
+      emitStage(k, x, y, z, vx, vy, vz, t, 9.8, late);
+      rS[k] = 4;
+      rP[j] = x + vx * t; rP[j + 1] = y + vy * t - 4.9 * t * t; rP[j + 2] = z + vz * t;
+    } else if (rS[k] === 4) {
+      // lying on the cuttings, until it is lost among the rest (the heap itself is a fixed shape)
+      t = REST;
+      emitStage(k, x, y, z, 0, 0, 0, t, 0, late, 1);
+      rS[k] = 5;
+    } else { endRoute(k); return; }
+    rT[k] = t - late;
+  }
 
   // a streak landing on the rotary leaves a small splash: one or two specks, true size
   mud.onLand = (x, y, z) => {
@@ -306,50 +446,52 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
         const x = sc.x + (rnd() - 0.5) * sc.length * 0.85;
         const zLip = pb.z - pb.width / 2 - 0.02;
         const feedY = sc.y + sc.deck + Math.sin(-sc.tilt) * sc.width / 2;
-        mud.emit(x, pb.y, zLip, 0, -0.1, -0.3 - rnd() * 0.25,
+        // thrown off the weir far enough to come down on the feed half of the screen, under the sheet's
+        // wet pool, with room for a long frame (the pool's steps land a fall up to a step early)
+        const feedZ = sc.z + Math.cos(sc.tilt) * sc.width / 2 * (0.35 + rnd() * 0.35);
+        const tFall = (-0.1 + Math.sqrt(0.01 + 19.6 * (pb.y - feedY))) / 9.8;
+        mud.emit(x, pb.y, zLip, 0, -0.1, (feedZ - zLip) / tFall,
           { life: 1.2, size: 0.06 + rnd() * 0.05, grow: 0.3, alpha: 0.95, color: MUD, gravity: 9.8, floor: feedY });
       }
-      // cuttings: small irregular chips carried down the drier half of each screen to the discharge
-      // lip by the shaker's motion (about 0.25 m/s), then dropping off it onto the tank below
+      // cuttings: small irregular chips carried down the drier half of each screen by the shaker's
+      // motion (about 0.25 m/s), over the discharge lip and down the chute into the cuttings bin
       carryCut += flow * CHIPS_PER_S * dt * rate;
       while (carryCut >= 1) {
         carryCut -= 1;
-        const sc = P.screens[rnd() < 0.5 ? 0 : 1];
+        const k = takeRoute();
+        if (k < 0) continue;                                    // the route is full: this chip is not drawn
+        const si = rnd() < 0.5 ? 0 : 1;
+        const sc = P.screens[si];
         const lz = sc.width / 2;
-        const start = 0.35 + rnd() * 0.15;                      // along the screen, 0 feed end to 1 discharge
+        const start = CHIP_START[0] + rnd() * (CHIP_START[1] - CHIP_START[0]);
         const lx = (rnd() - 0.5) * sc.length * 0.92;
         onBasket(sc, lx, sc.deck + 0.035, lz - start * sc.width, _p);
-        const v = 0.2 + rnd() * 0.1;
-        const run = (1 - start) * sc.width / v;
+        const v = CHIP_SPEED[0] + rnd() * (CHIP_SPEED[1] - CHIP_SPEED[0]);
+        // down the screen and on over the discharge lip plate, at the same speed
+        const run = ((1 - start) * sc.width + LIP_RUN) / v;
         // mud coated and damp: dark, a little lighter the further down the screen it starts (drier)
         col.copy(CUTTINGS_WET).lerp(CUTTINGS, (start - 0.35) * 1.2).multiplyScalar(0.75 + rnd() * 0.45);
-        // on the deck the chip follows the slope (no gravity), and ends at the lip
-        mud.emit(_p.x, _p.y, _p.z, 0, v * Math.sin(sc.tilt), -v * Math.cos(sc.tilt),
-          { life: run, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: col, floor: -1e3, shape: 1 });
-        // and most drop off the lip when they get there: a second chip started at the lip
-        if (rnd() < 0.75) {
-          onBasket(sc, lx, sc.deck + 0.03, -lz - 0.02, _q);
-          const k = lipNext;
-          lipNext = (lipNext + 1) % LIP;
-          if (lipT[k] <= 0) lipLive++;
-          lipT[k] = run;
-          lipP[k * 3] = _q.x; lipP[k * 3 + 1] = _q.y; lipP[k * 3 + 2] = _q.z;
-          lipC[k * 3] = col.r; lipC[k * 3 + 1] = col.g; lipC[k * 3 + 2] = col.b;
-        }
+        const size = 0.028 + rnd() * 0.03;
+        // down the slope toward the discharge end (-Z): the basket's tilt turns the deck's -Z into down
+        const vy = v * Math.sin(sc.tilt), vz = -v * Math.cos(sc.tilt);
+        // on the deck the chip follows the slope (no gravity)
+        mud.emit(_p.x, _p.y, _p.z, 0, vy, vz, { life: run, size, grow: 0, alpha: 1, color: col, floor: -1e3, shape: 1, fade: CH.length ? 0 : 1 });
+        // the route loop below counts this tick off, as the pool does for the particle: both end together
+        rS[k] = 1; rT[k] = run; rK[k] = si;
+        rP[k * 3] = _p.x; rP[k * 3 + 1] = _p.y + vy * run; rP[k * 3 + 2] = _p.z + vz * run;
+        rV[k * 3] = 0; rV[k * 3 + 1] = vy; rV[k * 3 + 2] = vz;
+        rC[k * 3] = col.r; rC[k * 3 + 1] = col.g; rC[k * 3 + 2] = col.b;
+        rSize[k] = size;
+        rRun[k] = rnd() < 0.3 ? 1 : 0;
       }
     }
-    // chips reaching the lip fall onto the tank top (scheduled above, so each falls where its run ended)
-    if (lipLive > 0) for (let k = 0; k < LIP; k++) {
-      if (lipT[k] <= 0) continue;
-      lipT[k] -= dt;
-      if (lipT[k] > 0) continue;
-      lipLive--;
-      _c.setRGB(lipC[k * 3], lipC[k * 3 + 1], lipC[k * 3 + 2]);
-      mud.emit(lipP[k * 3], lipP[k * 3 + 1], lipP[k * 3 + 2], (rnd() - 0.5) * 0.08, 0.02, -0.18 - rnd() * 0.15,
-        { life: 1.5, size: 0.028 + rnd() * 0.03, grow: 0, alpha: 1, color: _c, gravity: 9.8, floor: P.tankTops[0].y, shape: 1 });
-      // now and then the mud coating comes off with it as a thin run
-      if (rnd() < 0.3) mud.emit(lipP[k * 3], lipP[k * 3 + 1] - 0.02, lipP[k * 3 + 2], 0, 0, -0.12,
-        { life: 0.8, size: 0.04 + rnd() * 0.05, grow: 0, alpha: 0.9, color: MUD, gravity: 9.8, floor: P.tankTops[0].y, shape: 2 });
+    // each chip on its way: when one stage ends the next begins where it ended, carrying the time
+    // left over, so a long frame does not hold a chip back
+    stepDt = dt;
+    if (rLive > 0) for (let k = 0; k < ROUTE; k++) {
+      if (rS[k] === 0) continue;
+      rT[k] -= dt;
+      for (let n = 0; rS[k] !== 0 && rT[k] <= 0 && n < 6; n++) nextStage(k, -rT[k]);
     }
 
     // wet pipe coming up through the rotary: string in the elevator, slips out, block rising
@@ -406,13 +548,15 @@ export function createMud({ rig, pools, rnd, state, phone, reducedMotion, L, lig
     carrySpill = carryCut = carryJoint = 0;
     dripGap = 0;
     filmGap = 0;
-    lipT.fill(0);
-    lipLive = 0;
+    rS.fill(0); rT.fill(0);
+    for (let i = 0; i < ROUTE; i++) free[i] = ROUTE - 1 - i;
+    nFree = ROUTE;
+    rLive = 0;
     jointSpill = 0;
     flow = 0;
     u.uFlow.value = 0;
     surfaces.visible = false;
   }
 
-  return { name: 'mud', update, clear, surfaces, counts, get flow() { return flow; } };
+  return { name: 'mud', update, clear, surfaces, counts, routeStats, get routeLive() { return rLive; }, get flow() { return flow; } };
 }
