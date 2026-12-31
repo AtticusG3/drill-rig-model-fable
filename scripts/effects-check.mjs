@@ -134,9 +134,10 @@ const on = session('on', (rig, fx, tick) => {
   dustSeen.truck = dc.truck;
   if (raised > 0) {
     if (fx.state.windSpeed > fx.parts[1].LIFT_FROM) dustSeen.inGust += raised; else dustSeen.calm += raised;
-    // the wind dust just raised: the newest slots in the ring before the skirt's
+    // the wind dust just raised: the newest slots before the skirt's (the pool keeps the slot of each
+    // recent emit in `order`; an older pool without it took slots in ring order from its cursor)
     for (let k = skirt + 1; k <= skirt + raised; k++) {
-      const i = (dp.cursor - k + dp.capacity) % dp.capacity;
+      const i = dp.order ? dp.order[((dp.emitted - k) % dp.capacity + dp.capacity) % dp.capacity] : (dp.cursor - k + dp.capacity) % dp.capacity;
       if (insidePad(dp.pos[i * 3], dp.pos[i * 3 + 2], 0)) dustSeen.onPad++;
     }
   }

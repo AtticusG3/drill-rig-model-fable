@@ -62,8 +62,8 @@ export function createDust({ rig, pools, rnd, state, phone, L }) {
       const y0 = terrainHeight(_s.x, _s.z);
       const col = _s.kind === 2 ? ROAD : _s.kind === 1 ? GRAVEL : EARTH;
       const w = state.wind;
-      counts.wind++;
-      dust.emit(_s.x, y0 + 0.25 + rnd() * 0.3, _s.z,
+      // counted only when the pool takes it (a full pool refuses rather than write over a live puff)
+      const slot = dust.emit(_s.x, y0 + 0.25 + rnd() * 0.3, _s.z,
         w.x * (0.4 + rnd() * 0.3), 0.15 + rnd() * 0.35, w.z * (0.4 + rnd() * 0.3), {
           life: 5 + rnd() * 4,
           size: 2.2 + rnd() * 1.8,
@@ -74,6 +74,7 @@ export function createDust({ rig, pools, rnd, state, phone, L }) {
           lift: 0.12 + rnd() * 0.18,
           floor: y0,
         });
+      if (slot >= 0) counts.wind++;
     }
 
     // soft low skirt behind the truck's wheels, on the road and the pad
@@ -89,11 +90,11 @@ export function createDust({ rig, pools, rnd, state, phone, L }) {
         const x = g.position.x + cos * lx + sin * lz, z = g.position.z - sin * lx + cos * lz;
         const y0 = terrainHeight(x, z);
         const w = state.wind;
-        counts.truck++;
-        dust.emit(x, y0 + 0.3, z, w.x * 0.5 + sin * a.v * 0.25, 0.3 + rnd() * 0.4, w.z * 0.5 + cos * a.v * 0.25, {
+        const slot = dust.emit(x, y0 + 0.3, z, w.x * 0.5 + sin * a.v * 0.25, 0.3 + rnd() * 0.4, w.z * 0.5 + cos * a.v * 0.25, {
           life: 4 + rnd() * 3, size: 1.4 + rnd(), grow: 3, alpha: onPad ? 0.08 : 0.14,
           color: onPad ? GRAVEL : ROAD, drag: 0.5, lift: 0.15, floor: y0,
         });
+        if (slot >= 0) counts.truck++;
       }
     }
   }

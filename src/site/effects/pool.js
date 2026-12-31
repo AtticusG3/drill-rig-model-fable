@@ -4,8 +4,9 @@ import * as THREE from 'three';
  * Pooled particles for the rig effects (exhaust, dust, mud, vapour), drawn as one Points object per
  * pool: one draw call while anything is alive, none when the pool is empty.
  *
- * Every array is made once. emit() writes into the next slot of a ring, update() moves the live
- * particles, so nothing is allocated per frame.
+ * Every array is made once. emit() writes into the next free slot of a ring (never over a live
+ * particle: a full pool refuses and counts it), update() moves the live particles, so nothing is
+ * allocated per frame.
  *
  * Each particle carries its own floor height. A soft particle fades out where the sprite reaches
  * the floor, so a puff on the ground has no hard edge where the ground cuts it. A mud particle
@@ -178,9 +179,16 @@ export class EffectPool {
     this.gravity = new Float32Array(capacity);
     this.drag = new Float32Array(capacity);      // 1/s: how fast the particle takes up the wind
     this.lift = new Float32Array(capacity);      // m/s: rise the particle settles to (warm smoke, vapour)
-    this.cursor = 0;
+    this.fade = new Uint8Array(capacity);        // mud: 1 fades out at the end of its life, 0 stays solid (a chip handed on to its next stage)
+    this.cursor = 0;                             // the slot the last emit took
     this.live = 0;
     this.emitted = 0;                            // every particle ever emitted, for the checks
+    this.refused = 0;                            // particles refused because every slot was alive
+    // free slots, a stack: emit takes the top one, update and clear give slots back as they die
+    this.free = new Int32Array(capacity);
+    for (let i = 0; i < capacity; i++) this.free[i] = capacity - 1 - i;
+    this.nFree = capacity;
+    this.order = new Int32Array(capacity);       // the slots of the last `capacity` emits, oldest overwritten: order[emitted % capacity]
     this.onLand = null;                          // (x, y, z) when a mud drop reaches its floor
     this.wind = new THREE.Vector3();             // m/s, set by the controller each frame
 
@@ -208,17 +216,27 @@ export class EffectPool {
     this.points.visible = false;
   }
 
-  /** Emit one particle. `color` is a THREE.Color (linear). Returns the slot. */
-  emit(x, y, z, vx, vy, vz, { life = 2, size = 1, grow = 1, alpha = 0.4, color, gravity = 0, drag = 0, lift = 0, floor = 0, shape = 0 }) {
-    const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.capacity;
+  /**
+   * Emit one particle. `color` is a THREE.Color (linear). Returns the slot, or -1 when every slot holds
+   * a live particle: emit never writes over a live one, it skips to the next free slot, and when there
+   * is none it refuses the new particle and counts the refusal.
+   */
+  emit(x, y, z, vx, vy, vz, { life = 2, size = 1, grow = 1, alpha = 0.4, color, gravity = 0, drag = 0, lift = 0, floor = 0, shape = 0, fade = 1 }) {
+    // free slots are kept on a stack, so taking one costs the same however full the pool is, and a
+    // live slot is never taken: with none free the particle is refused and counted
+    if (!(life > 0)) return -1;
+    if (this.nFree === 0) { this.refused++; return -1; }
+    const i = this.free[--this.nFree];
+    this.cursor = i;
+    this.live++;
+    this.order[this.emitted % this.capacity] = i;
     const j = i * 3;
     this.pos[j] = x; this.pos[j + 1] = y; this.pos[j + 2] = z;
     this.vel[j] = vx; this.vel[j + 1] = vy; this.vel[j + 2] = vz;
     this.col[j] = color.r; this.col[j + 1] = color.g; this.col[j + 2] = color.b;
     this.life[i] = life; this.span[i] = life;
     this.size0[i] = size; this.grow[i] = grow; this.alpha0[i] = alpha; this.gravity[i] = gravity;
-    this.drag[i] = drag; this.lift[i] = lift; this.floor[i] = floor; this.shape[i] = shape;
+    this.drag[i] = drag; this.lift[i] = lift; this.floor[i] = floor; this.shape[i] = shape; this.fade[i] = fade;
     this.size[i] = size; this.alpha[i] = 0;
     this.emitted++;
     return i;
@@ -231,7 +249,7 @@ export class EffectPool {
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
-      if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
+      if (this.life[i] <= 0) { this.life[i] = 0; this.alpha[i] = 0; this.free[this.nFree++] = i; continue; }
       const j = i * 3;
       const k = 1 - this.life[i] / this.span[i];        // 0 -> 1 over the lifetime
       const d = Math.min(1, this.drag[i] * dt);
@@ -248,6 +266,7 @@ export class EffectPool {
         if (mud) {
           if (this.onLand) this.onLand(this.pos[j], this.floor[i], this.pos[j + 2]);
           this.life[i] = 0; this.alpha[i] = 0;
+          this.free[this.nFree++] = i;
           continue;
         }
         this.pos[j + 1] = this.floor[i];
@@ -255,7 +274,7 @@ export class EffectPool {
       }
       live++;
       this.size[i] = this.size0[i] * (1 + this.grow[i] * k);
-      if (mud) this.alpha[i] = this.alpha0[i] * Math.min(1, (1 - k) * 6);
+      if (mud) this.alpha[i] = this.fade[i] ? this.alpha0[i] * Math.min(1, (1 - k) * 6) : this.alpha0[i];
       else if (this.kind === 'smoke') {
         // exhaust is densest at the outlet: full strength almost at once, then thinning as the puff
         // spreads (opacity falls with the area it covers) and mixes away toward the end of its life
@@ -281,6 +300,8 @@ export class EffectPool {
   clear() {
     this.life.fill(0);
     this.alpha.fill(0);
+    for (let i = 0; i < this.capacity; i++) this.free[i] = this.capacity - 1 - i;
+    this.nFree = this.capacity;
     this.live = 0;
     this.points.visible = false;
     this.dirty = true;

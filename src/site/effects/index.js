@@ -39,7 +39,9 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   const uScale = particles.material.uniforms.uScale;
   const pools = {
     smoke: new EffectPool(phone ? 420 : 700, 'smoke', light, uScale, 'EffectSmoke'),
-    dust: new EffectPool(phone ? 260 : 450, 'dust', light, uScale, 'EffectDust'),
+    // wind dust at the strongest gust is about 112 puffs a second (half on phones) living 5 to 9 s, and
+    // the truck's skirt adds up to about 20 a second: the old 450 (260) filled in strong gusts
+    dust: new EffectPool(phone ? 420 : 820, 'dust', light, uScale, 'EffectDust'),
     mud: new EffectPool(phone ? 360 : 600, 'mud', light, uScale, 'EffectMud'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
