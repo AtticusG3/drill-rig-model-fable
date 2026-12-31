@@ -323,8 +323,8 @@ const ROO_RINGS = ['body', 'tail'];              // contact shadow: one soft blo
 const ROO_SHADOW = 1.7;
 /*
  * Ground footprints of the three resting shapes (natives.js LIE_SHAPE, the crouched rest), side 1,
- * at scale 1: body and tail as [forward of the root, towards the down side, half length, half width,
- * turn towards the down side], measured from the posed model.
+ * at scale 1: body and tail as [forward of the root, across towards the side the tail curves to,
+ * half length, half width, turn towards that side], measured from the posed model.
  */
 const LIE_PRINTS = [
   { body: [0.11, -0.01, 0.4, 0.19, 0.02], tail: [-0.73, -0.26, 0.47, 0.11, 0.68] },

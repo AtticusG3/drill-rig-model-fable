@@ -5,7 +5,7 @@
 // a hop or a graze is a movement, not rest):
 //  - at rest (sitting, lying, dozing, and on the way down or up) nothing goes more than 15 mm into
 //    the ground, the feet or the body take the weight (within 15 mm of it), and the tail lies on it;
-//  - lying, the haunch and flank are on the ground (within 15 mm) and the tail lies on it;
+//  - lying, the belly and haunch are on the ground (within 15 mm) and the tail lies on it;
 //  - in the heat of the day (10:00 to 14:00, the mob settled) at least four of the seven are lying;
 //  - lying down and getting up never move any part more than 0.12 m in a tick (no snap);
 //  - grazing, crawling, and every change of mode with the half second blend after it, never move
@@ -132,7 +132,7 @@ const mm = (x) => `${(1000 * x).toFixed(0)} mm`;
 check('resting kangaroos never go into the ground', restN > 0 && W.sunk.v <= 0.015, `deepest ${mm(W.sunk.v)} below the ground over ${restN} resting samples${W.sunk.at ? `, at ${W.sunk.at}` : ''}`);
 check('resting kangaroos stand, sit or lie on the ground (feet or body within 15 mm)', restN > 0 && W.weight.v <= 0.015, `largest gap under the feet and body ${mm(W.weight.v)}${W.weight.at ? `, at ${W.weight.at}` : ''}`);
 check('resting kangaroos have the tail on the ground', restN > 0 && W.tail.v <= 0.015, `largest gap under the tail ${mm(W.tail.v)}${W.tail.at ? `, at ${W.tail.at}` : ''}`);
-check('lying kangaroos have the haunch and flank and the tail on the ground', lyingN > 0 && W.flank.v <= 0.015 && W.ltail.v <= 0.015,
+check('lying kangaroos have the belly and haunch and the tail on the ground', lyingN > 0 && W.flank.v <= 0.015 && W.ltail.v <= 0.015,
   lyingN ? `largest gap under the body ${mm(W.flank.v)}, under the tail ${mm(W.ltail.v)}, over ${lyingN} lying samples` : 'no kangaroo ever lay down');
 check('in the heat of the day most of the mob lie down', heatTicks > 0 && heatLying >= 4, `fewest lying between 10:24 and 14:00: ${Number.isFinite(heatLying) ? heatLying : 0} of ${mob.length}`);
 check('lying down and getting up are smooth', sawLie && lieMoves > 0 && W.snap.v <= 0.12, sawLie ? `largest move of any part in one tick ${mm(W.snap.v)} over ${lieMoves} ticks${W.snap.at ? `, at ${W.snap.at}` : ''}` : 'never seen lying down or getting up');

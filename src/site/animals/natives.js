@@ -70,8 +70,7 @@ function rooGeometry(far) {
   // pear-shaped body: deep haunches, narrow shoulders, leaning forward of the hips, running on up
   // into the neck as one tube. Its rings follow the pelvis, chest and neck bones and blend between
   // them across each joint, so the outline stays smooth however the body bends. The haunch is
-  // narrower across than it is deep, as a red kangaroo's is (it was nearly round, 0.40 m across by
-  // 0.47 m deep, so a kangaroo rolled onto its side stood nearly as tall as one on its belly).
+  // narrower across than it is deep, as a red kangaroo's is.
   const body = ring([
     { c: [0, 0.4, -0.2], rx: 0.08, ry: 0.08, cap: 0.6 },
     { c: [0, 0.48, -0.12], rx: 0.145, ry: 0.17 },
@@ -143,8 +142,8 @@ function rooGeometry(far) {
     });
   }
   // hind legs: big thigh, long shin, very long foot flat on the ground. The thigh's outer side runs
-  // flush with the haunch (it stood 4 cm proud of it and showed as a hump above the back when the
-  // kangaroo lies on its side), and its top, where it meets the body, follows the pelvis part of
+  // flush with the haunch (standing proud of it, it showed as a hump on the haunch in the crouch),
+  // and its top, where it meets the body, follows the pelvis part of
   // the way, so the join stretches instead of opening a notch and a flap when the thigh swings.
   for (const [sx, th, sh, ft] of [[1, B.thighL, B.shinL, B.footL], [-1, B.thighR, B.shinR, B.footR]]) {
     S.add(blob([sx * 0.065, 0.5, 0.03], [0.09, 0.2, 0.15], far ? 7 : 10, far ? 5 : 8), th, belly, (i, x, y) => [B.pelvis, 0.6 * smooth01((y - 0.52) / 0.18)]);
@@ -354,8 +353,8 @@ function poseRooBody(it, pose) {
   }
   const lie = !hop && !graze ? smooth01(it.lie || 0) : 0;
   if (lie > 0) {
-    // lying up in the heat: it sinks forward onto the haunches, then rolls over onto its side; the
-    // hind legs keep their feet under it until late, then swing out in front
+    // lying up in the heat: it sinks forward and down into the low crouch on its belly and haunches,
+    // the hind legs keeping their feet under it until late, then folding forward
     // the sitting tail, laid on the ground as it would be sitting, to blend the lying tail from
     const sitTail = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
     {
