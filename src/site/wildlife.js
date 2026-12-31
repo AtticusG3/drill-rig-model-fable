@@ -305,6 +305,15 @@ const EMU_N = 3;
 const ROO_SHADE = new THREE.Vector2(-168, -104);     // near flat ground by a few trees to the north-west, south of the dry creek, where they lie up
 const ROO_FEED = new THREE.Vector2(-110, -40);       // open grass they come out to at dusk
 const EMU_LINE = [[-90, -120], [-90, 60]];           // the line they walk along, west of the pad
+/**
+ * An emu's drawn body on the ground at scale 1 (natives.js emuGeometry, the feather body): 1.24 m
+ * long and 0.54 m wide, centred 0.12 m behind the legs. Emus keep their bodies, so taken (a capsule
+ * along the heading, length and width both), at least EMU_GAP apart, and pass a body width and a
+ * half to the side: close enough to read as a mob, never through each other.
+ */
+const EMU_BODY = { length: 1.24, width: 0.54, back: 0.12 };
+const EMU_GAP = 0.2;
+const EMU_FLOOR = 0.13;                              // never closer than this, whatever the turn
 /** Nose to tail tip of a kangaroo at scale 1 (natives.js), in metres. */
 export const ROO_LENGTH = 1.75;
 /** Closest two kangaroos may stand, centre to centre: a body length suited to the two of them. */
@@ -446,7 +455,7 @@ function buildNatives(roos, emus, rnd) {
   for (let i = 0; i < EMU_N; i++) {
     birds.push(emus.add({
       kind: 'emu', x: EMU_LINE[0][0] + (er() - 0.5) * 6, z: EMU_LINE[0][1] + 40 + i * 6, heading: 0, speed: 0, cyc: er(), peck: 0, headYaw: 0,
-      scale: 0.92 + er() * 0.12, u: 0.2 + i * 0.03, dir: 1, timer: er() * 5, state: 'walk', run: 0,
+      scale: 0.92 + er() * 0.12, u: 0.2 + i * 0.03, dir: 1, timer: er() * 5, state: 'walk', run: 0, lane: 0, laneWant: 0, held: 0,
       colours: emuCoat(EMU_COATS[i % EMU_COATS.length]),
     }));
   }
@@ -467,6 +476,64 @@ function buildNatives(roos, emus, rnd) {
     const nx = a.x + Math.sin(a.heading) * a.speed * dt, nz = a.z + Math.cos(a.heading) * a.speed * dt;
     if (okWild(nx, nz)) { a.x = nx; a.z = nz; } else a.speed *= 0.5;
     return d;
+  }
+
+  /** The gap between two emus' drawn bodies (capsules along their headings), e taken at (x, z) facing h. */
+  function emuGap(e, x, z, o, h = e.heading) {
+    const cap = (a, ax, az, ah) => {
+      const s = a.scale, r = 0.5 * EMU_BODY.width * s, half = 0.5 * EMU_BODY.length * s - r;
+      const fx = Math.sin(ah), fz = Math.cos(ah);
+      const cx = ax - fx * EMU_BODY.back * s, cz = az - fz * EMU_BODY.back * s;
+      return [cx - fx * half, cz - fz * half, cx + fx * half, cz + fz * half, r];
+    };
+    const p = cap(e, x, z, h), q = cap(o, o.x, o.z, o.heading);
+    return segSeg(p[0], p[1], p[2], p[3], q[0], q[1], q[2], q[3]) - p[4] - q[4];
+  }
+  /** Did e's step (and turn) from (x0, z0, h0) bring it within EMU_FLOOR of another emu's body, or within EMU_GAP and closing on it fast (more than 2 cm a tick)? */
+  function emus2close(e, x0, z0, h0) {
+    for (const o of birds) {
+      if (o === e) continue;
+      const g = emuGap(e, e.x, e.z, o);
+      if (g >= EMU_GAP) continue;
+      const was = emuGap(e, x0, z0, o, h0);
+      if (g < EMU_FLOOR && g < was - 1e-6) return true;
+      if (g < was - 0.02) return true;
+    }
+    return false;
+  }
+  /**
+   * How far to the side of its line an emu wants to walk: out round any emu ahead on its way that
+   * it is closing on (overtaking, meeting head on, or one standing to peck), on the side that one
+   * is not, and back to its line once past. Two meeting head on each go round the other's far side,
+   * so they always step apart, never into each other's way. Also sets e.passAim, how far ahead it
+   * aims while passing (near, so it turns out in time), or Infinity when nothing is in the way.
+   */
+  function emuLane(e, wx, top) {
+    e.passAim = Infinity;
+    if (top <= 0) return e.lane;
+    let want = null;
+    for (const o of birds) {
+      if (o === e) continue;
+      const ahead = (o.z - e.z) * e.dir;                                     // along the line, + ahead
+      const closing = e.speed - o.speed * Math.cos(o.heading) * e.dir;
+      const len = 0.5 * EMU_BODY.length * (e.scale + o.scale);
+      if (ahead < -len || ahead > 3 + Math.max(0, closing) * 2 + len) continue;
+      if (ahead > len && closing < 0.2) continue;                           // ahead and not being caught
+      const clear = 1.5 * 0.5 * EMU_BODY.width * (e.scale + o.scale) + EMU_GAP;
+      const dx = e.x - o.x;
+      // the side away from the other; when nearly in line, the side its own walk already swings
+      // to (so it does not cut back across the other), and failing that, to its left
+      const side = Math.abs(dx) > 0.3 ? Math.sign(dx) : Math.sign(wx - o.x) || e.dir;
+      // aim to pass with the other's body a clear width to that side (its own walk may already
+      // swing it further out, which is kept)
+      const lane = side > 0 ? Math.max(0, o.x + clear - wx) : Math.min(0, o.x - clear - wx);
+      if (want === null || Math.abs(lane) > Math.abs(want)) want = lane;
+      e.passAim = Math.min(e.passAim, Math.max(1.5, Math.min(4, Math.abs(ahead))));
+    }
+    if (want === null) want = 0;
+    // stay within 6.5 m of the line (the walk itself swings 3 m either side)
+    const at = wx - EMU_LINE[0][0];
+    return THREE.MathUtils.clamp(want, -6.5 - at, 6.5 - at);
   }
 
   /** Is the straight way from r to (x, z) at least a body length (and a little) from every other kangaroo's way? */
@@ -628,15 +695,50 @@ function buildNatives(roos, emus, rnd) {
         e.state = k < 0.55 ? 'walk' : k < 0.9 ? 'peck' : 'run';
         e.timer = e.state === 'run' ? 3 + er() * 3 : 3 + er() * 8;
       }
-      // walk up and down the fence line, turning at each end
+      // walk up and down the fence line, turning at each end. Where it is along the line is read
+      // from where it actually stands, so stepping round another never leaves its aim behind it
       const top = e.state === 'run' ? 7 + er() * 0.5 : e.state === 'walk' ? 1.2 : 0;
-      e.u += (e.dir * e.speed * dt) / 180;
+      e.u = THREE.MathUtils.clamp((e.z - EMU_LINE[0][1]) / (EMU_LINE[1][1] - EMU_LINE[0][1]), 0, 1);
       if (e.u > 0.95) e.dir = -1;
       if (e.u < 0.05) e.dir = 1;
-      const tx = EMU_LINE[0][0] + (EMU_LINE[1][0] - EMU_LINE[0][0]) * (e.u + e.dir * 0.05) + Math.sin(e.u * 20 + e.scale * 9) * 3;
+      const wx = EMU_LINE[0][0] + (EMU_LINE[1][0] - EMU_LINE[0][0]) * (e.u + e.dir * 0.05) + Math.sin(e.u * 20 + e.scale * 9) * 3;
       const tz = EMU_LINE[0][1] + (EMU_LINE[1][1] - EMU_LINE[0][1]) * (e.u + e.dir * 0.05);
-      if (top > 0) steer(e, tx, tz, top, dt, 2.5);
-      else e.speed = Math.max(0, e.speed - dt * 3);
+      // another emu ahead on its way (one it is catching, one coming the other way, or one
+      // standing to peck): it steps out to the side away from it, and back in once past
+      e.laneWant = emuLane(e, wx, top);
+      e.lane += THREE.MathUtils.clamp(e.laneWant - e.lane, -dt * 1.2, dt * 1.2);
+      if (top > 0) {
+        const x0 = e.x, z0 = e.z, h0 = e.heading;
+        // passing, it aims at a point a few metres ahead and out to the side, so it turns out in
+        // time; otherwise at its point on the line as before. It walks at least a slow pace while
+        // it steps round, so it does not stand turning on the spot.
+        const aimZ = Number.isFinite(e.passAim) ? e.z + e.dir * e.passAim : tz;
+        if (Number.isFinite(e.passAim)) e.speed = Math.max(e.speed, 0.4);
+        steer(e, wx + e.lane, aimZ, top, dt, 0.6 + 1.9 * THREE.MathUtils.clamp(e.speed / 1.2, 0, 1));
+        // last, never into another: a step that would bring the two bodies closer than EMU_FLOOR,
+        // or within EMU_GAP and closing fast, is not taken (nor the turn); it may close a little
+        // between the two while it turns out, so two side by side can still walk apart.
+        if (emus2close(e, x0, z0, h0)) {
+          e.x = x0; e.z = z0; e.heading = h0;
+          // held: of a small turn either way or none, with a short step or none, it takes the one
+          // that leaves the most room to the others, if that is no less than it has now; so it
+          // works its way out round rather than waiting nose to tail
+          const room = (x, z, h) => { let g = Infinity; for (const o of birds) if (o !== e) g = Math.min(g, emuGap(e, x, z, o, h)); return g; };
+          const now = room(x0, z0, h0);
+          let best = null, bestRoom = now - 1e-6, bestStep = 0;
+          for (const dh of [-1, 0, 1]) for (const step of [0, 0.3 * dt]) {
+            const h = h0 + dh * dt * 0.6, x = x0 + Math.sin(h) * step, z = z0 + Math.cos(h) * step;
+            if (!okWild(x, z)) continue;
+            const r = room(x, z, h);
+            if (r > bestRoom) { bestRoom = r; best = [x, z, h]; bestStep = step; }
+          }
+          if (best) { [e.x, e.z, e.heading] = best; }
+          // its legs walk at the pace it actually moves, so it never slides or treads on the spot
+          e.speed = bestStep / dt; e.held = (e.held || 0) + dt;
+          // one standing to peck in its way for a second moves on along its own line
+          if (e.held > 1) for (const o of birds) if (o !== e && o.state === 'peck' && emuGap(e, e.x, e.z, o) < EMU_GAP + 0.1) { o.state = 'walk'; o.timer = Math.max(o.timer, 3); }
+        } else e.held = 0;
+      } else { e.speed = Math.max(0, e.speed - dt * 3); e.held = 0; }
       e.peck += ((e.state === 'peck' && Math.sin(t * 2.5 + e.scale * 30) > 0 ? 1 : 0) - e.peck) * Math.min(1, dt * 5);
       e.cyc += (e.speed * dt) / (emuStride(e.speed) * e.scale);
       placeItem(e);
