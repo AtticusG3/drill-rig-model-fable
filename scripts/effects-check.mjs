@@ -496,4 +496,77 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
   report.check('FX-28', 'at full returns, desktop and phone, 1/30 s and 0.1 s steps: no particle written over a live one in any pool, refusals at most 0.1% of emits, none in the cuttings route',
     ok, rows.join('\n      '));
 }
+{
+  // FX-29: Reset from a low block in Idle is not hoisting: no dark burst
+  let puff = 0, after = -1;
+  fxRun({ mode: 'idle', seconds: 75, each(rig, fx, tick) {
+    if (tick === 150) rig.animator.setHoistTarget(Math.max(12, rig.animator.state.q - 8));
+    if (tick === 1800) { rig.animator.reset(); after = 0; }
+    if (after >= 0) { after++; puff = Math.max(puff, ...fx.parts[0].sets.map((m) => m.puff)); }
+  } });
+  report.check('FX-29', 'Reset from a low block in Idle: no dark burst, every set\'s puff at most 0.05 over the next 6 s', after > 150 && puff <= 0.05, `largest puff ${puff.toFixed(3)} after the reset`);
+}
+{
+  // FX-30: a state load and mode changes are not hoisting: no dark burst, no block jump read as travel.
+  // The saved state is a rig in Idle with the block at its start height, so loading it lifts a low block in one go
+  const saved = (() => { const r = buildRigScene(); r.animator.setMode('idle'); for (let i = 0; i < 90; i++) r.step(DT); return structuredClone(r.animator.state); })();
+  const res = [];
+  let ok = true;
+  // a state load from a low block in Idle
+  {
+    let puff = 0, after = -1, readMax = 0;
+    fxRun({ mode: 'idle', seconds: 75, each(rig, fx, tick) {
+      if (tick === 150) rig.animator.setHoistTarget(Math.max(12, rig.animator.state.q - 8));
+      if (tick === 1800) { rig.animator.loadState(saved); after = 0; }
+      if (after >= 0 && after < 180) { after++; puff = Math.max(puff, ...fx.parts[0].sets.map((m) => m.puff)); readMax = Math.max(readMax, Math.abs(fx.state.hoistSpeed)); }
+    } });
+    if (!(puff <= 0.05 && readMax < 4)) ok = false;
+    res.push(`state load: puff ${puff.toFixed(3)}, block speed read ${readMax.toFixed(2)} m/s`);
+  }
+  // Idle with a low block, then each built-in mode: in the first 0.5 s nothing has changed the load yet
+  for (const m of ['drilling', 'hoisting', 'tripIn', 'pipe']) {
+    let puff = 0, after = -1;
+    fxRun({ mode: 'idle', seconds: 62, each(rig, fx, tick) {
+      if (tick === 150) rig.animator.setHoistTarget(Math.max(12, rig.animator.state.q - 8));
+      if (tick === 1800) { rig.animator.setMode(m); after = 0; }
+      if (after >= 0 && after < 15) { after++; puff = Math.max(puff, ...fx.parts[0].sets.map((mm) => mm.puff)); }
+    } });
+    if (!(puff <= 0.05)) ok = false;
+    res.push(`${m}: puff ${puff.toFixed(3)}`);
+  }
+  // the Live hand-back: a trip on the feed, then a built-in mode. Handing back can lift the block to the
+  // string top in one go; the frame it happens and the two after it must show no burst
+  {
+    const feed = new RigFeed({ program: 'trip', seed: 5 });
+    let jumpAt = -1, puff = 0, jumpBy = 0, lastQ = null, wasAttached = false;
+    fxRun({ mode: 'live', seconds: 75, each(rig, fx, tick) {
+      const an = rig.animator, s = an.state;
+      if (an.mode === 'live') { feed.step(DT); if (tick % 6 === 0) { const smp = feed.sample(); smp.ts = 1.7e12 + Math.round(tick * 1000 * DT); an.live.validator.ingest(JSON.stringify(smp), tick * 1000 * DT); } }
+      const attached = !!(an.live && an.live.attached);
+      if (wasAttached && !attached && jumpAt < 0) { jumpAt = tick; jumpBy = s.q - lastQ; }
+      if (jumpAt >= 0 && tick <= jumpAt + 2) puff = Math.max(puff, ...fx.parts[0].sets.map((mm) => mm.puff));
+      wasAttached = attached; lastQ = s.q;
+      if (tick === 1800) an.setMode('drilling');
+    } });
+    if (!(jumpAt > 0 && puff <= 0.05)) ok = false;
+    res.push(`Live hand-back: block moved ${jumpBy.toFixed(2)} m on the hand-back frame, puff ${puff.toFixed(3)}`);
+  }
+  report.check('FX-30', 'a state load, a change to each built-in mode and the Live hand-back from a low block are not hoisting: puff at most 0.05 (6 s after the load, 0.5 s after a mode change, the hand-back frame and two after)', ok, res.join('; '));
+}
+{
+  // FX-31: real hoisting still raises the load at the highest sim speed setting, with no travel discarded
+  const loads = { pulling: [], idle: [] };
+  let fastest = 0, discarded = 0;
+  const r = fxRun({ mode: 'hoisting', simSpeed: 4, seconds: 240, each(rig, fx) {
+    const s = rig.animator.state;
+    if (s.activity === 'pulling') loads.pulling.push(fx.state.load);
+    if (s.activity === 'flowCheck') loads.idle.push(fx.state.load);
+    fastest = Math.max(fastest, Math.abs(fx.state.hoistSpeed));
+  } });
+  discarded = r.fx.jumps ? r.fx.jumps.fast : 0;
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+  const pull = Math.max(...loads.pulling, 0), check = mean(loads.idle);
+  report.check('FX-31', 'at sim speed 4 real hoisting still raises the load: block travel over 5 m/s is read as travel, the load pulling a stand rises at least 0.25 over the flow check, and no real travel is discarded as a jump',
+    fastest > 5 && pull > check + 0.25 && discarded === 0, `fastest block travel read ${fastest.toFixed(2)} m/s; load pulling up to ${pull.toFixed(2)}, flow check ${check.toFixed(2)}; ${discarded} frames discarded as too fast`);
+}
 process.exit(report.print() ? 1 : 0);

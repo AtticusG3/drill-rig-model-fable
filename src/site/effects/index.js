@@ -26,6 +26,12 @@ export function windSpeed(t, hours) {
 }
 
 /**
+ * Fastest on-screen block speed at sim speed 1, m/s: the Live feed's limit (src/telemetry/liveDriver.js).
+ * Every built-in move is slower: the empty elevator 3 m/s on screen, manual hoist 3 m/s.
+ */
+export const MAX_BLOCK_SPEED = 5;
+
+/**
  * @param {object} rig the rig object from src/main.js (read only)
  * @param {object} opts
  * @param {object} opts.particles the shared ParticleSystem: its point size scale is reused
@@ -46,6 +52,7 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     mud: new EffectPool(mudPoolSize(rig.mud.effectPoints, phone), 'mud', light, uScale, 'EffectMud'),
   };
   for (const p of Object.values(pools)) group.add(p.points);
+  const poolList = Object.values(pools);
 
   const rnd = mulberry32(5150);
   const state = {
@@ -68,6 +75,48 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   const lampCol = new THREE.Color(0.95, 0.97, 1.0);
   const _v = new THREE.Vector3();
   let lastQ = null;
+  // what the last frame saw, to tell a jump of the rig state from real travel (see blockTravel)
+  let lastSetback = null, lastMode = null, lastAttached = null;
+  const jumps = { reset: 0, mode: 0, live: 0, fast: 0 };    // counted, for the checks
+
+  /**
+   * Block travel this frame, m/s of wall time, + up. A jump of the rig state is not travel. Reset, a
+   * state load, a mode change, and taking over from or handing back to the Live feed can each move the
+   * block in one go, by any amount (Reset lifts a low block to its start height; the hand-back lifts it
+   * to the string top in the slips). They are found by what changed, not by speed, because a small
+   * jump would pass any speed limit:
+   *   - Reset and a state load replace the rig state (the controller builds or clones a fresh one, so
+   *     its setback array is a new object)
+   *   - a mode change changes animator.mode
+   *   - the Live link changes animator.live.attached
+   * That frame does not read the jump as travel, and the exhaust is settled to the new state: the
+   * burst dropped, and the generator load set to what the new state asks for, so neither a burst nor
+   * a ramp follows. Reset and a load start the block still (no travel); a mode change and the Live
+   * link carry the travel of the frame before, so a hoist going on through the change carries on with
+   * no step in the load. The rig state and its timing are not touched.
+   * As a last guard, any other move faster than the block can go is read as the frame before's travel.
+   * The limit follows the sim speed setting: the fastest on-screen block speed (MAX_BLOCK_SPEED) times
+   * the setting, with a quarter of margin. Real travel is at most 3 m/s times the setting for the
+   * built-in moves (12 m/s at speed 4) and 5 m/s in Live (which ignores the setting), so it is never cut off.
+   */
+  function blockTravel(s, dt) {
+    const an = rig.animator;
+    const attached = !!(an.live && an.live.attached);
+    let jump = null;
+    if (lastQ !== null) {
+      if (s.setback !== lastSetback) jump = 'reset';
+      else if (attached !== lastAttached) jump = 'live';
+      else if (an.mode !== lastMode) jump = 'mode';
+    }
+    const prev = state.hoistSpeed;
+    const raw = lastQ === null ? 0 : (s.q - lastQ) / dt;
+    lastQ = s.q; lastSetback = s.setback; lastMode = an.mode; lastAttached = attached;
+    if (jump) { jumps[jump]++; return { v: jump === 'reset' ? 0 : prev, jump: true }; }
+    // the setting itself, not the running activity's share of it: a frame of several ticks can start
+    // in Idle (real time) and end in a moving step at the full setting
+    if (Math.abs(raw) > MAX_BLOCK_SPEED * Math.max(1, an.simSpeed || 1) * 1.25) { jumps.fast++; return { v: prev, jump: false }; }
+    return { v: raw, jump: false };
+  }
 
   // the sun's direction in view space for the shaded mud drops, per camera, with no allocation
   // the light is set just before the pools draw, so a held frame or a time change with no update
@@ -106,12 +155,14 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
     state.windSpeed = windSpeed(rig.site ? rig.site.time : state.time, hours);
     state.wind.copy(WIND).multiplyScalar(state.windSpeed);
     // block travel, read from the hoist position: lifting the string is the heaviest load
-    state.hoistSpeed = lastQ === null ? 0 : (s.q - lastQ) / dt;
-    lastQ = s.q;
-    for (const p of Object.values(pools)) p.wind.copy(state.wind);
+    const travel = blockTravel(s, dt);
+    state.hoistSpeed = travel.v;
+    // Reset, a state load, a mode change or the Live link: the exhaust starts from the new state, settled
+    if (travel.jump) for (const part of parts) if (part.settle) part.settle(s, travel.v);
+    for (const p of poolList) p.wind.copy(state.wind);
     setLight();
     if (state.enabled) for (const part of parts) part.update(dt, s);
-    for (const p of Object.values(pools)) p.update(dt);
+    for (const p of poolList) p.update(dt);
   }
 
   function setEnabled(on) {
@@ -128,5 +179,5 @@ export function createRigEffects(rig, { particles, reducedMotion = () => false, 
   // every effect mesh sets the shared light before it draws (the pools and the mud surfaces)
   group.traverse((o) => { if (o.isPoints || o.isMesh) o.onBeforeRender = viewSun; });
   setLight();
-  return { group, update, setEnabled, state, pools, parts, light, live, _v };
+  return { group, update, setEnabled, state, pools, parts, light, live, jumps, _v };
 }

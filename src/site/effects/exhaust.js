@@ -126,5 +126,17 @@ export function createExhaust({ rig, pools, rnd, state, phone, L }) {
     for (const m of sets) { m.puff = 0; m.load = 0; }
   }
 
-  return { name: 'exhaust', update, clear, stacks, sets, get load() { return load; } };
+  /**
+   * The rig state jumped (Reset, a state load, a mode change, the Live link): drop the burst and the
+   * load the engines were carrying, and start each set at the steady load the new state asks for, so
+   * neither a burst nor a ramp follows. The plume already in the air drifts away as usual.
+   */
+  function settle(s, hoistSpeed = 0) {
+    const want = generatorLoad(s, hoistSpeed, L);
+    load = want;
+    state.load = load;
+    for (const m of sets) { m.puff = 0; m.load = Math.min(1, want * m.share); }
+  }
+
+  return { name: 'exhaust', update, clear, settle, stacks, sets, get load() { return load; } };
 }
