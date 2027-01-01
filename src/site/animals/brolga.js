@@ -139,15 +139,18 @@ function brolgaGeometry(far) {
   S.add(blob([HEAD[0], HEAD[1] - 0.032, HEAD[2] + 0.045], [0.012, 0.024, 0.03], far ? 6 : 8, far ? 4 : 6), B.head, () => fixed(DEWLAP));
   if (!far) for (const sx of [-1, 1]) S.add(blob([sx * 0.026, HEAD[1] + 0.02, HEAD[2] + 0.058], [0.007, 0.008, 0.008], 6, 4), B.head, () => fixed(EYE));
   // tail: a short fan, hidden under the bustle: the long tertials droop over it as one soft mass
-  S.add(blade([[-0.06, 0], [-0.07, -0.17], [0, -0.2], [0.07, -0.17], [0.06, 0]], 0.012,
-    (u, v, n) => [u, TAIL[1] - 0.02 + n + v * 0.25, TAIL[2] + v]), B.tail, () => paint(0, 0, 0, 1));
+  S.add(blade([[-0.05, 0], [-0.055, -0.1], [0, -0.12], [0.055, -0.1], [0.05, 0]], 0.012,
+    (u, v, n) => [u, TAIL[1] - 0.03 + n + v * 0.3, TAIL[2] + v]), B.tail, () => paint(0, 0, 0, 1));
+  // the bustle: the long tertials, one soft mass from the middle of the back over the rump and
+  // tail, hanging down behind almost to the thighs
   S.add(loft([
-    { c: [0, 0.93, -0.06], rx: 0.07, ry: 0.03 },
-    { c: [0, 0.945, -0.2], rx: 0.1, ry: 0.036 },
-    { c: [0, 0.89, -0.33], rx: 0.1, ry: 0.032 },
-    { c: [0, 0.79, -0.415], rx: 0.078, ry: 0.024 },
-    { c: [0, 0.69, -0.44], rx: 0.036, ry: 0.012, cap: 0.8 },
-  ], far ? 7 : 12, { up: [0, 0.7071, 0.7071] }), B.tail, (x, y) => paint(0, 0, 0, 1 - 0.5 * (1 - band(y, 0.7, 0.78))));
+    { c: [0, 0.93, -0.02], rx: 0.09, ry: 0.045 },
+    { c: [0, 0.95, -0.16], rx: 0.125, ry: 0.07 },
+    { c: [0, 0.89, -0.3], rx: 0.125, ry: 0.08 },
+    { c: [0, 0.78, -0.38], rx: 0.1, ry: 0.065 },
+    { c: [0, 0.67, -0.4], rx: 0.065, ry: 0.04 },
+    { c: [0, 0.6, -0.385], rx: 0.03, ry: 0.02, cap: 0.8 },
+  ], far ? 7 : 12, { up: [0, 0.7071, 0.7071] }), B.tail, (x, y) => paint(0, 0, 0, 1 - 0.5 * (1 - band(y, 0.62, 0.74))));
   // wings, drawn spread: the arm (grey secondaries, darker at the trailing edge) and the hand
   // (grey coverts at the front, black primaries behind and at the fingered tip). Folded, only the
   // black tips show, under the bustle.
@@ -301,7 +304,8 @@ export function poseBrolga(it, pose, root) {
     it.feed = save;
   }
   neckFor(it, P, f);
-  P.tail.rx = -0.45 * (it.airNeck || 0) * (it.open || 0) + 0.04 * (it.feed || 0);      // the bustle lies back along the body in flight
+  // the bustle lies back along the body in flight, and hangs down as the body tips forward to feed
+  P.tail.rx = -0.45 * (it.airNeck || 0) * (it.open || 0) - 0.55 * smooth01(it.feed || 0);
 
   // wings: folded to spread, then the beat on top
   const open = it.open || 0;
