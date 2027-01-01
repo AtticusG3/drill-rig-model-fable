@@ -19,6 +19,23 @@ function container(length, width, height, material, { ribs = true } = {}) {
 }
 
 const FLOOD_TILT = THREE.MathUtils.degToRad(24);     // how far the heads look down
+const FLOOD_TOWERS = [[-46, -36], [46, -36], [-46, 36], [46, 36]];
+const FLOOD_TOP = 18;                                // tower top, m (5 bays of 3.6)
+const FLOOD_HEAD_Y = 0.84;                           // tilt pivot above the tower top
+const FLOOD_HEAD_X = [-1.14, -0.38, 0.38, 1.14];     // along the lamp bar
+const floodFan = (i) => (i - 1.5) * 0.14;            // fanned out a little, to spread over the pad
+
+/** Where each floodlight head is and which way its lenses look (world space), for the glare at night. */
+export function floodlightHeads() {
+  const up = new THREE.Vector3(0, 1, 0);
+  return FLOOD_TOWERS.flatMap(([tx, tz]) => {
+    const yaw = Math.atan2(-tx, -tz);
+    return FLOOD_HEAD_X.map((x, i) => ({
+      position: new THREE.Vector3(x, 0, 0).applyAxisAngle(up, yaw).add(new THREE.Vector3(tx, FLOOD_TOP + FLOOD_HEAD_Y, tz)),
+      direction: new THREE.Vector3(0, -Math.sin(FLOOD_TILT), Math.cos(FLOOD_TILT)).applyAxisAngle(up, yaw + floodFan(i)),
+    }));
+  });
+}
 
 /**
  * An LED floodlight head, facing local +Z, origin at its tilt pivot: a dark cast housing with cooling
@@ -153,13 +170,13 @@ export function buildAuxiliary() {
   /* ---- Floodlight towers at four corners of the pad ---- */
   const towers = new THREE.Group();
   towers.name = 'FloodlightTowers';
-  for (const [tx, tz] of [[-46, -36], [46, -36], [-46, 36], [46, 36]]) {
+  for (const [tx, tz] of FLOOD_TOWERS) {
     const legs = new BeamBatch(MATERIALS.galvanised, 'cyl');
     const horiz = new BeamBatch(MATERIALS.galvanised, 'cyl');
     const diag = new BeamBatch(MATERIALS.galvanised, 'cyl');
     const b = { legs, horiz, diag };
     const bays = 5;
-    const bayH = 3.6;
+    const bayH = FLOOD_TOP / bays;
     for (let i = 0; i < bays; i++) {
       const hw0 = THREE.MathUtils.lerp(0.9, 0.35, i / bays);
       const hw1 = THREE.MathUtils.lerp(0.9, 0.35, (i + 1) / bays);
@@ -168,7 +185,7 @@ export function buildAuxiliary() {
     towers.add(legs.build(), horiz.build({ castShadow: false }), diag.build({ castShadow: false }));
     for (const n of ringNodes(tx, 0, tz, 0.9, 0.9)) towers.add(box(0.5, 0.3, 0.5, MATERIALS.concrete, n.x, 0.15, n.z));
     // lamp bar square to the rig, on two short posts, with four floodlight heads tilted down at the pad
-    const topY = bays * bayH;
+    const topY = FLOOD_TOP;
     const head = new THREE.Group();
     head.position.set(tx, topY, tz);
     head.rotation.y = Math.atan2(-tx, -tz);          // local +Z looks at the well
@@ -181,10 +198,10 @@ export function buildAuxiliary() {
       head.add(brace);
     }
     towers.add(box(0.8, 0.06, 0.8, MATERIALS.galvanised, tx, topY, tz));   // top plate, square to the tower legs
-    [-1.14, -0.38, 0.38, 1.14].forEach((x, i) => {
+    FLOOD_HEAD_X.forEach((x, i) => {
       const lamp = floodlight();
-      lamp.position.set(x, 0.84, 0);
-      lamp.rotation.y = (i - 1.5) * 0.14;            // fanned out a little, to spread over the pad
+      lamp.position.set(x, FLOOD_HEAD_Y, 0);
+      lamp.rotation.y = floodFan(i);
       head.add(lamp);
     });
     towers.add(head);
