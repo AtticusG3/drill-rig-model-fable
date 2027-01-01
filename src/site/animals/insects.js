@@ -18,7 +18,12 @@ export function buildInsects(group, rnd) {
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geom.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 80);
-  const mat = new THREE.PointsMaterial({ color: 0xfff4d8, size: 0.09, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, fog: true });
+  const mat = new THREE.PointsMaterial({ color: 0xfff4d8, size: 0.06, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, fog: true });
+  // round and soft at the edge: a plain point is drawn as a hard square
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n  diffuseColor.a *= 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5));');
+  };
   const pts = new THREE.Points(geom, mat);
   pts.name = 'LampInsects';
   pts.visible = false;

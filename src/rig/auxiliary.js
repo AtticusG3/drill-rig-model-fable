@@ -174,7 +174,13 @@ export function buildAuxiliary() {
     head.rotation.y = Math.atan2(-tx, -tz);          // local +Z looks at the well
     head.add(box(3.0, 0.14, 0.14, MATERIALS.galvanised, 0, 0.42, 0));
     for (const px of [-0.25, 0.25]) head.add(box(0.1, 0.4, 0.1, MATERIALS.galvanised, px, 0.18, 0));
-    head.add(box(0.7, 0.06, 0.7, MATERIALS.galvanised, 0, 0.0, 0));
+    // a brace each side from the foot of the post out to the bar
+    for (const sx of [-1, 1]) {
+      const brace = box(0.76, 0.05, 0.05, MATERIALS.galvanised, sx * 0.6, 0.2, 0);
+      brace.rotation.z = sx * 0.446;
+      head.add(brace);
+    }
+    towers.add(box(0.8, 0.06, 0.8, MATERIALS.galvanised, tx, topY, tz));   // top plate, square to the tower legs
     [-1.14, -0.38, 0.38, 1.14].forEach((x, i) => {
       const lamp = floodlight();
       lamp.position.set(x, 0.84, 0);
