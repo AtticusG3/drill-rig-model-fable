@@ -259,12 +259,13 @@ function billTip(pose, root) {
 function neckFor(it, P, f) {
   const a = [0, 0, 0, 0];
   const bob = it.bob || 0;
+  const feed = smooth01(it.feed || 0), look = smooth01(it.look || 0), airN = smooth01(it.airNeck || 0);      // eased in and out
   for (let k = 0; k < 4; k++) {
-    let v = lerp(NECK.relax[k], NECK.alert[k], it.look || 0);
+    let v = lerp(NECK.relax[k], NECK.alert[k], look);
     if (k === 0) v += 0.14 * (it.walkW || 0) + bob;
     if (k === 1) v -= 0.5 * bob;
-    v = lerp(v, lerp(NECK.relax[k], NECK.feed[k], f), it.feed || 0);
-    a[k] = lerp(v, NECK.air[k], it.airNeck || 0);
+    v = lerp(v, lerp(NECK.relax[k], NECK.feed[k], f), feed);
+    a[k] = lerp(v, NECK.air[k], airN);
   }
   P.n1.rx = a[0]; P.n2.rx = a[1]; P.n3.rx = a[2];
   P.head.rx = a[3] - (P.body.rx + a[0] + a[1] + a[2]);
@@ -595,14 +596,16 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
           s.v = toward(s.v, 0, 0.9 * dt);
           const err = steer(s, dt, Math.atan2(into.x, into.z), WALK_RATE, WALK_ACCEL);
           const ready = Math.abs(err) < 0.06 && Math.abs(s.w) < 0.08 && s.v < 0.03 && s.feed < 0.05 && !stepping(s);
-          const go = s.i === 0 ? ready : ready && L.mode !== 'prep' && L.modeT > 0.8;
+          // ready: the wings start to open and the neck to stretch before the first stride
+          if (ready) { wantOpen = 0.5; wantAirNeck = 0.3; }
+          const go = (s.i === 0 ? ready : ready && L.mode !== 'prep' && L.modeT > 0.8) && s.open > 0.3;
           if (go) { s.mode = 'run'; s.modeT = 0; }
           break;
         }
         case 'run': {
           steer(s, dt, Math.atan2(into.x, into.z), WALK_RATE, WALK_ACCEL);
           s.v = toward(s.v, LIFT_OFF * sc + 0.01, 1.3 * dt);
-          wantOpen = 1; wantAirNeck = smooth01(s.modeT / 1.2); wantPitch = 0.16; wantDrop = 0.06 * smooth01(s.v / sc / 1.5);
+          wantOpen = 1; wantAirNeck = lerp(0.3, 1, smooth01(s.modeT / 1.2)); wantPitch = 0.16; wantDrop = 0.06 * smooth01(s.v / sc / 1.5);
           if (s.v >= LIFT_OFF * sc) {
             s.grounded = false; s.mode = 'climb'; s.modeT = 0;
             for (const f of s.feet) { f.st = 'carry'; toLocal(s, f, f.cl); f.curl = 0; }
@@ -667,7 +670,7 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
         // hip, and reach the ground as the body does; the toes open out flat ready to land
         const reach = 1 - smooth01((s.h - 1) / 5);
         const vv = s.v / sc, T = dutyAt(vv) * 2 * brolgaStep(vv) / Math.max(vv, 0.3);
-        const ahead = [Math.min(0.24, 0.5 * vv * T), 0.02];
+        const ahead = [Math.min(0.16, 0.5 * vv * T), 0.02];
         for (let k = 0; k < 2; k++) {
           const f = s.feet[k], sd = k === 0 ? 1 : -1;
           f.cl.x = lerp(f.cl.x, sd * TRACK, reach * Math.min(1, dt * 2));
@@ -711,9 +714,18 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
     stepBird.after(s, dt, { wantLook, wantWalk, wantFeed, wantAirNeck, wantAir, wantOpen, wantPitch, wantDrop, wantGlide });
   }
   stepBird.after = (s, dt, w) => {
-    s.look = toward(s.look, w.wantLook, dt / 1.2);
+    // the pose blends follow their targets through a second-order ease (speed as well as value), so
+    // they start and stop gently and a change of mode never jerks the neck or wings
+    const ease = (key, want, time) => {
+      const vk = `${key}V`, k = 4 / time;
+      const a = k * k * (want - s[key]) - 2 * k * (s[vk] || 0);
+      s[vk] = (s[vk] || 0) + a * dt;
+      s[key] += s[vk] * dt;
+    };
+    ease('look', w.wantLook, 1.2);
     s.walkW = toward(s.walkW, w.wantWalk * clamp(s.v / s.it.scale / 0.3, 0, 1), dt / 0.6);
-    s.feed = toward(s.feed, w.wantFeed, dt / 0.8);
+    ease('feed', w.wantFeed, 0.9);
+    s.feed = clamp(s.feed, 0, 1);
     s.airNeck = toward(s.airNeck, w.wantAirNeck, dt / 0.9);
     s.air = toward(s.air, w.wantAir, dt / 1.4);          // legs swing back over 1.4 s, down over the same
     s.open = toward(s.open, w.wantOpen, dt / (w.wantOpen > s.open ? 0.5 : 1.1));
@@ -784,9 +796,9 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
     if (!pair.wantFly) {
       pair.flyTimer -= dt;
       if (pair.flyTimer <= 0 && birds.every((s) => s.grounded && s.mode !== 'runout')) {
-        // now and then, about two or three times a site day (600 s), they fly off together
-        if (rnd() < 0.8) { pair.wantFly = true; pair.airTimer = 30 + rnd() * 25; }
-        pair.flyTimer = 110 + rnd() * 120;
+        // now and then, about three times a site day (600 s), they fly off together
+        if (rnd() < 0.85) { pair.wantFly = true; pair.airTimer = 30 + rnd() * 25; }
+        pair.flyTimer = 80 + rnd() * 100;
       }
     } else if (birds.every((s) => !s.grounded)) pair.airTimer -= dt;
     for (const s of birds) stepBird(s, dt);
@@ -797,10 +809,20 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
   snapshot(pair.cur); pair.prev.set(pair.cur);
   apply(pair.cur, pair.cur, 0);
 
-  /** Advance to site time t in fixed steps, and show the state between the last two steps. */
+  /**
+   * Advance to site time t in fixed steps, and show the state between the last two steps. The
+   * steps fall on whole multiples of BROLGA_STEP of site time, so the same site time gives the same
+   * state at any frame rate. The first call, or a jump in the site clock (the time set by hand, or
+   * a long pause), starts the count again from there without stepping through the gap.
+   */
   function update(t) {
     const n = Math.floor(t / BROLGA_STEP + 1e-6);
-    if (pair.clockN === null || n < pair.clockN || n - pair.clockN > 30) pair.clockN = n - 1;   // start, or a jump in the site clock: carry on from here
+    // the first call counts from the start of site time (0 on every site), so runs at different
+    // frame rates stand on the same steps; after that, a jump backwards or of more than half a
+    // second starts the count again from the new time
+    if (pair.clockN === null) pair.clockN = Math.max(0, Math.min(0, n));
+    else if (n < pair.clockN || n - pair.clockN > 30) pair.clockN = n;
+    if (n < 0) return apply(pair.cur, pair.cur, 0);
     while (pair.clockN < n) {
       pair.prev.set(pair.cur);
       step(BROLGA_STEP);
