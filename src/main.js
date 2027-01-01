@@ -29,11 +29,17 @@ import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
 import { createSunShadowFit } from './sunShadow.js';
+import { loadFinishTextures, whenFinishTexturesReady } from './finish/textures.js';
+import { finishUnmerged } from './finish/assign.js';
+import { buildPadMask } from './finish/padMask.js';
+import { collectBoxes } from './validation.js';
 import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
 import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
 const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
+// stage 5: photo-scanned texture sets, half size on phones; downloads while the site is built
+loadFinishTextures(renderer, { phone: IS_TOUCH });
 
 /* ---------------- Build the site ---------------- */
 const env = buildEnvironment();
@@ -70,6 +76,9 @@ const traffic = buildTraffic(particles);
 const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
+// stage 5: finish the parts left unmerged, and bake the pad's tyre tracks, mud, oil and contact shade
+finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group]);
+buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group]) });
 const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
@@ -176,8 +185,12 @@ function frame() {
     document.getElementById('loading').classList.add('hidden');
   }
 }
-frame();
+// The first frame waits for the textures (or 15 s at most), so it never shows the flat placeholders.
+// The test hooks below are set straight after that first frame, as before.
+whenFinishTexturesReady().then(() => {
+  frame();
 
-// expose for console inspection / scripted testing
-window.rig = rig;
-window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+  // expose for console inspection / scripted testing
+  window.rig = rig;
+  window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+});

@@ -1,0 +1,50 @@
+{
+ "gravel": {
+  "title": "Red Laterite Soil Stones",
+  "site": "Poly Haven",
+  "page": "https://polyhaven.com/a/red_laterite_soil_stones",
+  "authors": "Amal Kumar",
+  "licence": "CC0 1.0",
+  "size_m": 2.0
+ },
+ "earth": {
+  "title": "Red Sand",
+  "site": "Poly Haven",
+  "page": "https://polyhaven.com/a/red_sand",
+  "authors": "Rohit Seervi",
+  "licence": "CC0 1.0",
+  "size_m": 3.0
+ },
+ "timber": {
+  "title": "Plank Flooring 03",
+  "site": "Poly Haven",
+  "page": "https://polyhaven.com/a/plank_flooring_03",
+  "authors": "Matterfield (photography), Jenelle van Heerden (processing)",
+  "licence": "CC0 1.0",
+  "size_m": 2.25
+ },
+ "plate": {
+  "title": "Diamond Plate 009",
+  "site": "ambientCG",
+  "page": "https://ambientcg.com/a/DiamondPlate009",
+  "authors": "ambientCG",
+  "licence": "CC0 1.0",
+  "size_m": 1.0
+ },
+ "paint": {
+  "title": "Green Metal Rust",
+  "site": "Poly Haven",
+  "page": "https://polyhaven.com/a/green_metal_rust",
+  "authors": "Rob Tuytel",
+  "licence": "CC0 1.0",
+  "size_m": 1.0
+ },
+ "rust": {
+  "title": "Rust Coarse 01",
+  "site": "Poly Haven",
+  "page": "https://polyhaven.com/a/rust_coarse_01",
+  "authors": "Dimitrios Savva (photography), Rico Cilliers (processing)",
+  "licence": "CC0 1.0",
+  "size_m": 2.2
+ }
+}

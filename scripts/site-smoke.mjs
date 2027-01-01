@@ -124,9 +124,10 @@ let shadowFail = 0;
   }
   let grassShadow = 0, bermOk = false, matsOk = false;
   env.group.traverse((o) => {
+    // the pad windrow is one continuous mesh (src/site/padWindrow.js), not instanced lumps
+    if (o.isMesh && o.name === 'PadWindrow' && o.receiveShadow && o.castShadow) bermOk = true;
     if (!o.isInstancedMesh) return;
     if (o.material && o.material.alphaTest > 0 && o.castShadow) grassShadow++;
-    if (o.geometry.type === 'SphereGeometry' && o.receiveShadow && o.castShadow) bermOk = true;
     if (o.material === MATERIALS.rigMat && o.castShadow) matsOk = true;
   });
   const keepOk = grassShadow === 0 && bermOk && matsOk;

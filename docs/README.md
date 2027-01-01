@@ -18,6 +18,7 @@
 | [Spec 0002: photoreal picture](specs/0002-photoreal-picture.md) | Visual target, pass criteria and budgets for stages 4 to 6 |
 | [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md) | Crew, incidents and their consequences, environment and calendar easter eggs |
 | [Spec 0004: drilling accuracy](specs/0004-drilling-accuracy.md) | Procedures, depth, racking side and equipment for stage 7 |
+| [Textures](textures.md) | The CC0 photo-scanned texture sets, their sources and licences, and how to rebuild them |
 | [Plan 0001: six-stage improvement](plans/0001-six-stage-improvement.md) | Stages, roles and pass gates |
 | [Plan 0002: stage 7 part B](plans/0002-stage-7b.md) | Floor tools and surface equipment, with token and time budgets |
 
@@ -42,5 +43,6 @@ The images in this folder are the screenshots used by the project README.
 - [Spec 0002: photoreal picture](specs/0002-photoreal-picture.md)
 - [Spec 0003: site life and safety](specs/0003-site-life-and-safety.md)
 - [Spec 0004: drilling accuracy](specs/0004-drilling-accuracy.md)
+- [Textures](textures.md)
 - [Triage labels](agents/triage-labels.md)
 <!-- backlinks:end -->

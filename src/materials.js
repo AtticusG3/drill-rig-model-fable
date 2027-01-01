@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from './site/terrain.js';
+import { finishSharedMaterials } from './finish/assign.js';
 
 /** Registry of every material so wireframe mode can toggle them. */
 const registry = [];
@@ -74,6 +75,7 @@ export function makePlateTexture(repeat = 8) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(repeat, repeat);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.userData.finishKind = 'plate';     // the stage 5 finish draws the photo-scanned diamond plate here
   return t;
 }
 
@@ -218,6 +220,9 @@ export const MATERIALS = {
   hills: mat(0xb0927e, 1.0, 0.0),
   fence: mat(0x8a9196, 0.5, 0.6),
 };
+
+// Stage 5: dust, wear, rust, mud, oil and grease on the shared materials (src/finish/)
+finishSharedMaterials(MATERIALS);
 
 /** Register an externally created material so wireframe mode can reach it. */
 export function registerMaterial(m) {

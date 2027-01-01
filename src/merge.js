@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { registerMaterial, getMaterialRegistry } from './materials.js';
+import { hasFinishHook, patchMergedFinish, encodeFinish, FINISH_QUALITY } from './finish/shader.js';
+import { finishForMerge } from './finish/assign.js';
 
 /*
  * Static mesh merging.
@@ -68,7 +70,8 @@ const TEXTURE_SLOTS = ['map', 'lightMap', 'aoMap', 'emissiveMap', 'bumpMap', 'no
 function plainKey(m) {
   if (!m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.transparent || m.vertexColors) return null;
   if (TEXTURE_SLOTS.some((k) => m[k])) return null;
-  if (m.emissive.getHex() !== 0 || m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return null;
+  // the stage 5 finish (src/finish/shader.js) goes per vertex too, so a finished material is still plain
+  if (m.emissive.getHex() !== 0 || (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile && !hasFinishHook(m))) return null;
   if (m.alphaTest || m.wireframe || m.polygonOffset || !m.depthWrite || !m.depthTest || !m.colorWrite) return null;
   return [m.side, m.shadowSide, m.flatShading ? 1 : 0, m.fog ? 1 : 0, m.toneMapped ? 1 : 0, m.envMapIntensity, m.opacity, m.dithering ? 1 : 0, m.blending].join(',');
 }
@@ -85,6 +88,7 @@ function plainMaterial(src, key) {
   });
   m.name = 'MergedPaint';
   m.onBeforeCompile = (shader) => {
+    patchMergedFinish(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 surface;\nvarying vec2 vSurface;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSurface = surface;');
@@ -93,7 +97,9 @@ function plainMaterial(src, key) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurface.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurface.y;');
   };
-  m.customProgramCacheKey = () => 'merged-paint';
+  m.customProgramCacheKey = () => (FINISH_QUALITY.lite ? 'merged-paint-finish-lite' : 'merged-paint-finish');
+  // parts without uv read the middle of the face, away from its edges
+  m.defaultAttributeValues = { ...(m.defaultAttributeValues || {}), uv: [0.5, 0.5] };
   registerMaterial(m);
   plainMaterials.set(key, m);
   return m;
@@ -149,6 +155,7 @@ function eligible(o, registered) {
  * @returns {{ merged: number, removed: number }}
  */
 export function mergeStatic(root, { owners = [], keep = [] } = {}) {
+  const finishRoot = root;
   const ownerSet = new Set([root, ...owners]);
   const keepSet = new Set(keep);
   const registered = new Set(getMaterialRegistry());
@@ -218,7 +225,7 @@ export function mergeStatic(root, { owners = [], keep = [] } = {}) {
     const owner = use[0].owner;
     _ownerInv.copy(owner.matrixWorld).invert();
     merged++;
-    owner.add(buildMerged(use, owner));
+    owner.add(buildMerged(use, owner, finishRoot));
   }
 
   // remove the originals; dispose geometry nothing else uses
@@ -246,11 +253,12 @@ export function mergeStatic(root, { owners = [], keep = [] } = {}) {
 }
 
 /** One mesh from a list of pieces that share owner, material (or paint setting), shadow flags and vertex layout. */
-function buildMerged(list, owner) {
+function buildMerged(list, owner, root) {
   const paint = list[0].paint;
   const sig = list[0].layout;
   const hasNormal = sig.includes('normal');
-  const uvSize = (/uv(\d)/.exec(sig) || [])[1] | 0;
+  // painted parts also carry uv (for worn edges) and their finish; a part without uv gets the face middle
+  const uvSize = paint === null ? (/uv(\d)/.exec(sig) || [])[1] | 0 : 2;
   const colSize = paint === null ? (/color(\d)/.exec(sig) || [])[1] | 0 : 3;
 
   // expand instances into one transform each. Three.js chooses the front face from the mesh's
@@ -278,10 +286,12 @@ function buildMerged(list, owner) {
   const uv = uvSize ? new Float32Array(nVert * uvSize) : null;
   const col = colSize ? new Float32Array(nVert * colSize) : null;
   const surface = paint === null ? null : new Float32Array(nVert * 2);
+  const fin = paint === null ? null : new Uint8Array(nVert * 4);
   const index = nVert > 65535 ? new Uint32Array(nIndex) : new Uint16Array(nIndex);
 
   let vOff = 0;
   let iOff = 0;
+  if (fin) for (const p of list) p.fin = Uint8Array.from(encodeFinish(finishForMerge(p.mat, root)).toArray(), (v) => Math.round(v * 255));
   for (const { p, matrix, flip } of items) {
     const g = p.o.geometry;
     const P = g.getAttribute('position');
@@ -296,12 +306,13 @@ function buildMerged(list, owner) {
         _v.fromBufferAttribute(N, i).applyMatrix3(_nm).normalize();
         nor[(vOff + i) * 3] = _v.x; nor[(vOff + i) * 3 + 1] = _v.y; nor[(vOff + i) * 3 + 2] = _v.z;
       }
-      if (uv) for (let c = 0; c < uvSize; c++) uv[(vOff + i) * uvSize + c] = U.getComponent(i, c);
+      if (uv) for (let c = 0; c < uvSize; c++) uv[(vOff + i) * uvSize + c] = U ? U.getComponent(i, c) : 0.5;
       if (surface) {
         // the part's own colour (linear, as the material holds it), roughness and metalness
         const m = p.mat;
         col[(vOff + i) * 3] = m.color.r; col[(vOff + i) * 3 + 1] = m.color.g; col[(vOff + i) * 3 + 2] = m.color.b;
         surface[(vOff + i) * 2] = m.roughness; surface[(vOff + i) * 2 + 1] = m.metalness;
+        fin.set(p.fin, (vOff + i) * 4);
       } else if (col) for (let c = 0; c < colSize; c++) col[(vOff + i) * colSize + c] = C.getComponent(i, c);
     }
     // a mirrored transform turns the triangles over: swap two corners to keep the same front face
@@ -324,6 +335,7 @@ function buildMerged(list, owner) {
   if (uv) geom.setAttribute('uv', new THREE.BufferAttribute(uv, uvSize));
   if (col) geom.setAttribute('color', new THREE.BufferAttribute(col, colSize));
   if (surface) geom.setAttribute('surface', new THREE.BufferAttribute(surface, 2));
+  if (fin) geom.setAttribute('finish', new THREE.BufferAttribute(fin, 4, true));
   geom.setIndex(new THREE.BufferAttribute(index, 1));
   geom.computeBoundingSphere();
 
