@@ -18,6 +18,7 @@ import { buildWildlife } from './site/wildlife.js';
 import { createDayNight } from './site/dayNight.js';
 import { createNightSky } from './sky/nightSky.js';
 import { buildSeasonal } from './site/seasonal/index.js';
+import { buildRigEffects } from './site/effects/browser.js';
 import { TelemetryValidator } from './telemetry/validator.js';
 import { LiveDriver } from './telemetry/liveDriver.js';
 import { TelemetryClient } from './telemetry/client.js';
@@ -102,6 +103,7 @@ rig.animator = animator;
 animator.live = live.driver;
 animator.setMode('drilling');     // start drilling ahead; Idle and the other modes are in the panel
 rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
+rig.effects = buildRigEffects(rig, particles);    // exhaust, dust, mud and vapour: read the rig, never write to it
 const fly = new FlyCamera(camera, controls, terrainHeight);
 const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly });
 fly.onChange = (on) => { if (on) cameraRig.stop(); ui.setFlying(on); };
@@ -128,6 +130,7 @@ function stepSite(sdt) {
   particles.update(sdt);
   dayNight.update(sdt);
   rig.seasonal.update(sdt);
+  rig.effects.update(sdt);
 }
 site.step = stepSite;
 
