@@ -25,14 +25,13 @@ import { TelemetryClient } from './telemetry/client.js';
 import { createLabels } from './labels.js';
 import { RigAnimator } from './animations.js';
 import { createUI } from './ui.js';
-import { runValidation } from './validation.js';
+import { runValidationAsync, collectBoxes } from './validation.js';
 import { beamBetween } from './geometry.js';
 import { MATERIALS } from './materials.js';
 import { createSunShadowFit } from './sunShadow.js';
 import { loadFinishTextures, whenFinishTexturesReady } from './finish/textures.js';
 import { finishUnmerged } from './finish/assign.js';
 import { buildPadMask } from './finish/padMask.js';
-import { collectBoxes } from './validation.js';
 import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
 import { terrainHeight } from './site/terrain.js';
 
@@ -77,8 +76,17 @@ const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
 // stage 5: finish the parts left unmerged, and bake the pad's tyre tracks, mud, oil and contact shade
-finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group]);
-buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group]) });
+const obstacleRoots = [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group];
+finishUnmerged([...obstacleRoots, traffic.group]);
+const startupBoxesByRoot = new Map();
+const padMaskBoxes = [];
+for (const root of obstacleRoots) {
+  const boxes = collectBoxes([root]);
+  // Only cache the four static roots; rigGroup is refreshed when validation runs in case hoist/string moved.
+  if (root !== rigGroup) startupBoxesByRoot.set(root, boxes);
+  for (let i = 0; i < boxes.length; i++) padMaskBoxes.push(boxes[i]);
+}
+buildPadMask({ routes: traffic.routes, boxes: padMaskBoxes });
 const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
@@ -96,7 +104,7 @@ const live = { validator, driver: new LiveDriver(validator), client: new Telemet
 const labels = createLabels(scene, hoist);
 const rig = {
   scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, sky, live,
-  obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group],
+  obstacleRoots,
 };
 const animator = new RigAnimator(rig);
 rig.animator = animator;
@@ -178,11 +186,19 @@ function frame() {
   adaptQuality(dt, performance.now());
   if (!validated) {
     validated = true;
-    const results = runValidation(rig);
-    const passed = results.filter((r) => r.pass).length;
-    ui.validationLine.textContent = `${passed}/${results.length} start-up checks passed — details in the browser console (F12).`;
-    ui.validationLine.className = `status-line ${passed === results.length ? 'ok' : 'warn'}`;
     document.getElementById('loading').classList.add('hidden');
+    const startValidation = () => {
+      runValidationAsync(rig, { cachedBoxesByRoot: startupBoxesByRoot }).then((results) => {
+        const passed = results.filter((r) => r.pass).length;
+        ui.validationLine.textContent = `${passed}/${results.length} start-up checks passed — details in the browser console (F12).`;
+        ui.validationLine.className = `status-line ${passed === results.length ? 'ok' : 'warn'}`;
+      });
+    };
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(startValidation, { timeout: 200 });
+    } else {
+      setTimeout(startValidation, 0);
+    }
   }
 }
 // The first frame waits for the textures (or 15 s at most), so it never shows the flat placeholders.

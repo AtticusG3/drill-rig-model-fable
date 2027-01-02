@@ -192,24 +192,193 @@ function pointAt(route, s, out) {
  * route and a list of obstacle boxes (THREE.Box3 in world space).
  */
 export function routeClearance(route, boxes) {
-  let min = Infinity;
-  let where = null;
-  const relevant = boxes.filter((b) => b.max.y > 0.45 && b.min.y < 3.6);
+  const relevant = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (b.max.y > 0.45 && b.min.y < 3.6) relevant.push(b);
+  }
+  const m = relevant.length;
+  if (m === 0) return { min: Infinity, where: null };
+
+  // Deduplicate overlapping [i - 8, i, i + 8] sample indices in order of first encounter.
+  const seen = new Uint8Array(route.samples.length);
+  const pts = [];
+  let rMinX = Infinity, rMaxX = -Infinity, rMinZ = Infinity, rMaxZ = -Infinity;
   for (let i = 8; i < route.n - 8; i += 2) {
-    const c = route.samples[i];
-    if (c.z > GATE_Z + 8) continue;
-    const r = route.samples[i - 8];
-    const f = route.samples[i + 8];
-    for (const p of [r, c, f]) {
-      for (const b of relevant) {
-        const dx = Math.max(b.min.x - p.x, 0, p.x - b.max.x);
-        const dz = Math.max(b.min.z - p.z, 0, p.z - b.max.z);
-        const d = Math.hypot(dx, dz) - TRUCK_HALF_WIDTH;
-        if (d < min) { min = d; where = [p.x, p.z]; }
+    if (route.samples[i].z > GATE_Z + 8) continue;
+    const a = i - 8;
+    const b = i;
+    const c = i + 8;
+    if (!seen[a]) {
+      seen[a] = 1;
+      const p = route.samples[a];
+      pts.push(p);
+      if (p.x < rMinX) rMinX = p.x;
+      if (p.x > rMaxX) rMaxX = p.x;
+      if (p.z < rMinZ) rMinZ = p.z;
+      if (p.z > rMaxZ) rMaxZ = p.z;
+    }
+    if (!seen[b]) {
+      seen[b] = 1;
+      const p = route.samples[b];
+      pts.push(p);
+      if (p.x < rMinX) rMinX = p.x;
+      if (p.x > rMaxX) rMaxX = p.x;
+      if (p.z < rMinZ) rMinZ = p.z;
+      if (p.z > rMaxZ) rMaxZ = p.z;
+    }
+    if (!seen[c]) {
+      seen[c] = 1;
+      const p = route.samples[c];
+      pts.push(p);
+      if (p.x < rMinX) rMinX = p.x;
+      if (p.x > rMaxX) rMaxX = p.x;
+      if (p.z < rMinZ) rMinZ = p.z;
+      if (p.z > rMaxZ) rMaxZ = p.z;
+    }
+  }
+  const nPts = pts.length;
+  if (nPts === 0) return { min: Infinity, where: null };
+
+  // Fast path for small obstacle sets (e.g. seasonal prop checks): flat arrays, no grid overhead.
+  if (m <= 64) {
+    let bestDistSq = Infinity;
+    let bestDist = Infinity;
+    let where = null;
+    for (let i = 0; i < nPts; i++) {
+      const p = pts[i];
+      const px = p.x;
+      const pz = p.z;
+      for (let k = 0; k < m; k++) {
+        const b = relevant[k];
+        const dx = px < b.min.x ? b.min.x - px : (px > b.max.x ? px - b.max.x : 0);
+        if (dx >= bestDist) continue;
+        const dz = pz < b.min.z ? b.min.z - pz : (pz > b.max.z ? pz - b.max.z : 0);
+        if (dz >= bestDist) continue;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestDist = Math.sqrt(d2);
+          where = [px, pz];
+        }
+      }
+      if (bestDistSq === 0) break;
+    }
+    return { min: bestDistSq < Infinity ? Math.sqrt(bestDistSq) - TRUCK_HALF_WIDTH : Infinity, where };
+  }
+
+  // Seed a guaranteed valid upper bound from a coarse subset of route points so we can
+  // pre-filter boxes against the route XZ AABB without ever missing the nearest box on sparse routes.
+  let boundSq = Infinity;
+  const stride = Math.max(1, nPts >> 4);
+  for (let i = 0; i < nPts; i += stride) {
+    const p = pts[i];
+    const px = p.x;
+    const pz = p.z;
+    for (let k = 0; k < m; k++) {
+      const b = relevant[k];
+      const dx = px < b.min.x ? b.min.x - px : (px > b.max.x ? px - b.max.x : 0);
+      const dz = pz < b.min.z ? b.min.z - pz : (pz > b.max.z ? pz - b.max.z : 0);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < boundSq) boundSq = d2;
+    }
+    if (boundSq === 0) break;
+  }
+  const boundDist = Math.sqrt(boundSq) + 1e-9;
+
+  // Pre-filter boxes against the route XZ bounding box expanded by boundDist.
+  const fMinX = [];
+  const fMaxX = [];
+  const fMinZ = [];
+  const fMaxZ = [];
+  const expMinX = rMinX - boundDist;
+  const expMaxX = rMaxX + boundDist;
+  const expMinZ = rMinZ - boundDist;
+  const expMaxZ = rMaxZ + boundDist;
+  for (let k = 0; k < m; k++) {
+    const b = relevant[k];
+    if (b.max.x < expMinX || b.min.x > expMaxX || b.max.z < expMinZ || b.min.z > expMaxZ) continue;
+    const bdx = b.min.x > rMaxX ? b.min.x - rMaxX : (rMinX > b.max.x ? rMinX - b.max.x : 0);
+    const bdz = b.min.z > rMaxZ ? b.min.z - rMaxZ : (rMinZ > b.max.z ? rMinZ - b.max.z : 0);
+    if (bdx * bdx + bdz * bdz > boundDist * boundDist) continue;
+    fMinX.push(b.min.x);
+    fMaxX.push(b.max.x);
+    fMinZ.push(b.min.z);
+    fMaxZ.push(b.max.z);
+  }
+  const fm = fMinX.length;
+  if (fm === 0) return { min: Infinity, where: null };
+
+  // Build a bounded 2D uniform grid over the expanded route XZ domain.
+  const spanX = expMaxX - expMinX;
+  const spanZ = expMaxZ - expMinZ;
+  const cell = Math.max(4, Math.ceil(Math.max(spanX, spanZ) / 64));
+  const invCell = 1 / cell;
+  const cols = Math.max(1, Math.floor(spanX * invCell) + 1);
+  const rows = Math.max(1, Math.floor(spanZ * invCell) + 1);
+  const grid = new Array(cols * rows);
+
+  for (let k = 0; k < fm; k++) {
+    const x0 = Math.max(0, Math.min(cols - 1, Math.floor((fMinX[k] - expMinX) * invCell)));
+    const x1 = Math.max(0, Math.min(cols - 1, Math.floor((fMaxX[k] - expMinX) * invCell)));
+    const z0 = Math.max(0, Math.min(rows - 1, Math.floor((fMinZ[k] - expMinZ) * invCell)));
+    const z1 = Math.max(0, Math.min(rows - 1, Math.floor((fMaxZ[k] - expMinZ) * invCell)));
+    for (let gz = z0; gz <= z1; gz++) {
+      const rowOff = gz * cols;
+      for (let gx = x0; gx <= x1; gx++) {
+        const ci = rowOff + gx;
+        let bucket = grid[ci];
+        if (!bucket) {
+          bucket = [];
+          grid[ci] = bucket;
+        }
+        bucket.push(k);
       }
     }
   }
-  return { min, where };
+
+  const stamp = new Uint32Array(fm);
+  let bestDistSq = Infinity;
+  let bestDist = Infinity;
+  let where = null;
+
+  for (let i = 0; i < nPts; i++) {
+    const p = pts[i];
+    const px = p.x;
+    const pz = p.z;
+    const mark = i + 1;
+    const radius = (bestDist < boundDist ? bestDist : boundDist) + 1e-9;
+    const x0 = Math.max(0, Math.min(cols - 1, Math.floor((px - radius - expMinX) * invCell)));
+    const x1 = Math.max(0, Math.min(cols - 1, Math.floor((px + radius - expMinX) * invCell)));
+    const z0 = Math.max(0, Math.min(rows - 1, Math.floor((pz - radius - expMinZ) * invCell)));
+    const z1 = Math.max(0, Math.min(rows - 1, Math.floor((pz + radius - expMinZ) * invCell)));
+
+    for (let gz = z0; gz <= z1; gz++) {
+      const rowOff = gz * cols;
+      for (let gx = x0; gx <= x1; gx++) {
+        const bucket = grid[rowOff + gx];
+        if (!bucket) continue;
+        for (let j = 0; j < bucket.length; j++) {
+          const k = bucket[j];
+          if (stamp[k] === mark) continue;
+          stamp[k] = mark;
+          const dx = px < fMinX[k] ? fMinX[k] - px : (px > fMaxX[k] ? px - fMaxX[k] : 0);
+          if (dx >= bestDist) continue;
+          const dz = pz < fMinZ[k] ? fMinZ[k] - pz : (pz > fMaxZ[k] ? pz - fMaxZ[k] : 0);
+          if (dz >= bestDist) continue;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestDist = Math.sqrt(d2);
+            where = [px, pz];
+          }
+        }
+      }
+    }
+    if (bestDistSq === 0) break;
+  }
+
+  return { min: bestDistSq < Infinity ? Math.sqrt(bestDistSq) - TRUCK_HALF_WIDTH : Infinity, where };
 }
 
 /* ------------------------------------------------------------------ */
