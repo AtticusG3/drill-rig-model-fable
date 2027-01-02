@@ -8,9 +8,11 @@ const MODE_OF = { drilling: 'drilling', trip: 'hoisting', tripIn: 'tripIn' };
 // cycle: drill until the setback is empty, trip out until it is full, trip in back to bottom, repeat
 const NEXT = { drilling: 'trip', trip: 'tripIn', tripIn: 'drilling' };
 
+export const DEFAULT_EPOCH_MS = 1.7e12;
+
 export class RigFeed {
   /** program: 'drilling' | 'trip' | 'cycle' (drilling, trip out, trip in, repeat) */
-  constructor({ program = 'cycle', blockWeight = 250, noise = true, seed = 7 } = {}) {
+  constructor({ program = 'cycle', blockWeight = 250, noise = true, seed = 7, epochMs = DEFAULT_EPOCH_MS, clock = null } = {}) {
     this.mode = program;
     this.blockWeight = blockWeight;
     this.noise = noise;
@@ -19,6 +21,8 @@ export class RigFeed {
     this.current = program === 'trip' ? 'trip' : 'drilling';
     this.time = 0;
     this.seed = seed;
+    this.epochMs = epochMs;
+    this.clock = clock;
     this.startProgram();
   }
 
@@ -63,8 +67,9 @@ export class RigFeed {
     const onHook = (s.connected || s.stringInElevator) ? 1 - s.slips : 0;
     const stringWeight = s.stringLength * 0.25;                         // kN, buoyed
     const handled = (s.stand && s.stand.latched ? 9 : 0) + (s.single && s.single.latched ? 3 : 0);
+    const ts = this.clock ? this.clock(this.time) : this.epochMs + Math.round(this.time * 1000);
     return {
-      ts: Date.now(),
+      ts,
       blockHeight: +(s.q - L.rotaryTopY + n(0.004)).toFixed(3),
       rpm: +(s.rpm > 0.5 ? s.rpm + n(0.6) : 0).toFixed(1),
       slips: s.slips > 0.5,

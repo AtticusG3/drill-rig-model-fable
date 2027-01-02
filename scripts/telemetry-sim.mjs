@@ -20,7 +20,7 @@ const HZ = Math.max(0.2, Number(opt('hz', 5)));
 const SPEED = Number(opt('speed', 1));
 const FAULTS = args.includes('--faults');
 const IMPERIAL = args.includes('--imperial');
-const feed = new RigFeed({ program: opt('program', 'cycle') });
+const feed = new RigFeed({ program: opt('program', 'cycle'), clock: () => Date.now() });
 
 /* ---------------- minimal RFC 6455 server (text frames out; close / ping in) ---------------- */
 const clients = new Set();

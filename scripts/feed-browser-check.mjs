@@ -3,9 +3,10 @@
 // HTML in a unit, a slips value, a channel value, a setting name and a setting value, then checks:
 //   - no feed script ran, no feed element is in the page, the feed text shows as literal
 //     characters in the flags, the console configure() route still works, no uncaught page errors.
-// The feed sends one frame type at a time, every 150 ms, until that frame's text shows in a visible
-// flag or FRAME_MS passes, then moves to the next. Software rendering can freeze the page for tens
-// of seconds, so each frame gets its own time limit; a frame whose text never shows fails the check.
+// The feed pushes one frame type at a time on demand and waits via page.waitForFunction until that
+// frame's text shows in a visible flag (or an XSS / injected feed element is detected, or FRAME_MS
+// passes), then moves to the next. Software rendering can freeze the page for tens of seconds, so
+// each frame gets its own time limit; a frame whose text never shows fails the check.
 // Run by hand: npm run check:browser   (builds first). Not part of CI.
 // Browser: set CHROMIUM_PATH to a Chromium or chrome-headless-shell binary, otherwise
 // Playwright's own installed browser is used. Exit code 1 on any failure.
@@ -19,8 +20,6 @@ const DIST = path.resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
 const FEED_URL = 'ws://127.0.0.1:9/feed';     // never contacted: Playwright answers it inside the browser
 const READY_MS = 120000;                       // page load, and again for the app to start
 const FRAME_MS = 240000;                       // per contract frame: time for its text to show
-const SEND_MS = 150;                           // how often the current frame is sent
-const POLL_MS = 500;                           // how often the flag panel is read
 // Overall guard: page ready (twice READY_MS at most), five frame windows, and two minutes for the
 // connect step, the final checks and closing the browser.
 const GUARD_MS = 2 * READY_MS + 5 * FRAME_MS + 120000;
@@ -62,12 +61,10 @@ const server = http.createServer((req, res) => {
 });
 
 let browser = null;
-let feedTimer = null;
 let cleaned = false;
 async function cleanup() {
   if (cleaned) return;
   cleaned = true;
-  clearInterval(feedTimer);
   if (browser) await browser.close().catch(() => {});
   await new Promise((ok) => server.close(() => ok()));
 }
@@ -106,16 +103,13 @@ try {
       .observe(document, { childList: true, subtree: true });
   });
 
-  // The mocked feed keeps sending FRAMES[current]; the watch loop below moves `current` on.
+  // Capture the mocked WebSocket route so the loop below pushes each frame on demand.
   let sent = 0;
-  let current = 0;
   const sentPer = FRAMES.map(() => 0);
+  let resolveWs;
+  const wsReady = new Promise((ok) => { resolveWs = ok; });
   await page.routeWebSocket(FEED_URL, (ws) => {
-    clearInterval(feedTimer);
-    feedTimer = setInterval(() => {
-      if (current >= FRAMES.length) return;
-      try { ws.send(FRAMES[current]); sent++; sentPer[current]++; } catch { clearInterval(feedTimer); }
-    }, SEND_MS);
+    resolveWs(ws);
   });
 
   await page.goto(base, { waitUntil: 'load', timeout: READY_MS });
@@ -123,35 +117,65 @@ try {
   await page.fill('#ui input.text', FEED_URL);
   await page.getByRole('button', { name: 'Connect' }).click();
 
-  // Watch the flag panel. It shows at most six flags and refreshes only a few times a second (far
-  // less while software rendering stalls the page), so keep sending one frame type until its text
-  // has been seen in a visible flag, then move to the next. Every text shown is collected.
+  let wsTimer;
+  const ws = await Promise.race([
+    wsReady,
+    new Promise((_, fail) => {
+      wsTimer = setTimeout(() => fail(new Error(`Mocked WebSocket did not connect within ${READY_MS} ms`)), READY_MS);
+    }),
+  ]).finally(() => clearTimeout(wsTimer));
+
+  // Prevent slow SwiftShader frames (>6 s) from expiring a pushed flag before ui.update() renders it.
+  const prevFlagHoldMs = await page.evaluate((ms) => {
+    const prev = window.rig.live.validator.config.flagHoldMs;
+    window.rig.live.validator.configure({ flagHoldMs: ms });
+    return prev;
+  }, FRAME_MS);
+
+  // Push each contract frame on demand and wait via page.waitForFunction until its text appears in
+  // a visible flag or an XSS / injected feed element is detected (immediate early exit).
   const seen = new Set();
   const visibleSeen = new Set();
   const waited = {};
   const literals = Object.entries(LITERALS);
   let fault = null;
-  for (current = 0; current < FRAMES.length && !fault; current++) {
-    const literal = literals[current][1];
+  for (let current = 0; current < FRAMES.length && !fault; current++) {
+    const [what, literal] = literals[current];
     const start = Date.now();
-    const until = start + FRAME_MS;
-    while (Date.now() < until && ![...visibleSeen].some((t) => t.includes(literal))) {
-      await page.waitForTimeout(POLL_MS);
-      const shown = await page.evaluate(() => [...document.querySelectorAll('#ui .tele-flags .flag')].map((f) => {
-        const r = f.getBoundingClientRect();
-        return { text: f.textContent, visible: r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' };
+    ws.send(FRAMES[current]);
+    sent++;
+    sentPer[current]++;
+
+    let res = null;
+    try {
+      const handle = await page.waitForFunction((lit) => {
+        const hasFault = window.__xss !== undefined || window.__feedNodes.length > 0;
+        const shown = [...document.querySelectorAll('#ui .tele-flags .flag')].map((f) => {
+          const r = f.getBoundingClientRect();
+          return { text: f.textContent, visible: r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' };
+        });
+        if (!hasFault && !shown.some((f) => f.visible && f.text.includes(lit))) return false;
+        return { hasFault, shown };
+      }, literal, { timeout: FRAME_MS });
+      res = await handle.jsonValue();
+    } catch (err) {
+      if (err?.name !== 'TimeoutError' && !String(err?.message ?? err).includes('Timeout')) throw err;
+      res = await page.evaluate(() => ({
+        hasFault: window.__xss !== undefined || window.__feedNodes.length > 0,
+        shown: [...document.querySelectorAll('#ui .tele-flags .flag')].map((f) => {
+          const r = f.getBoundingClientRect();
+          return { text: f.textContent, visible: r.width > 0 && r.height > 0 && getComputedStyle(f).visibility !== 'hidden' };
+        }),
       }));
-      for (const { text, visible } of shown) {
-        seen.add(text);
-        if (visible) visibleSeen.add(text);
-      }
-      // A script that ran or an inserted feed element already fails the check: stop waiting.
-      fault = await page.evaluate(() => (window.__xss !== undefined || window.__feedNodes.length > 0 ? 'feed script ran or feed element inserted' : null));
-      if (fault) break;
     }
-    waited[literals[current][0]] = Date.now() - start;
+    for (const { text, visible } of res.shown) {
+      seen.add(text);
+      if (visible) visibleSeen.add(text);
+    }
+    if (res.hasFault) fault = 'feed script ran or feed element inserted';
+    waited[what] = Date.now() - start;
   }
-  current = FRAMES.length;
+  await page.evaluate((ms) => window.rig.live.validator.configure({ flagHoldMs: ms }), prevFlagHoldMs);
 
   const state = await page.evaluate(() => ({
     client: window.rig.live.client.state,

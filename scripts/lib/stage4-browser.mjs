@@ -10,7 +10,12 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { chromium } from 'playwright-core';
 
-export const LOAD_MS = 600000;          // software rendering can stall the page for a minute or more
+const DEFAULT_LOAD_MS = 180000;         // software rendering can stall the page for a minute or more
+function parseTimeout(v, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+export const LOAD_MS = parseTimeout(process.env.STAGE4_LOAD_MS, DEFAULT_LOAD_MS);
 export const DESKTOP = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
 export const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
 export const PRESETS = ['overview', 'front', 'side', 'top', 'floor', 'pipe', 'mud', 'offices', 'gate'];
@@ -110,8 +115,19 @@ function pageInit(opts) {
     if (this.length > 100 && this[0] && this[0].isBox3 && !boxArrays.includes(this)) boxArrays.push(this);
     return realFilter.apply(this, x);
   };
-  // stop the phone quality stepper as soon as rigApp is assigned
+  // stop the phone quality stepper as soon as rigApp is assigned and signal page readiness
   let app;
+  let resolveReady;
+  let readyFired = false;
+  const ready = new Promise((ok) => { resolveReady = ok; });
+  const signalReady = () => {
+    if (readyFired) return;
+    if (app && window.rig && window.rig.animator) {
+      readyFired = true;
+      resolveReady();
+      if (typeof window.__s4NotifyReady === 'function') window.__s4NotifyReady();
+    }
+  };
   Object.defineProperty(window, 'rigApp', {
     configurable: true,
     get() { return app; },
@@ -119,9 +135,10 @@ function pageInit(opts) {
       app = v;
       if (v && v.quality) v.quality.since = 1e15;
       Array.prototype.filter = realFilter;
+      signalReady();
     },
   });
-  const S = { draws: 0, counting: false, startupBoxArrays: boxArrays };
+  const S = { draws: 0, counting: false, startupBoxArrays: boxArrays, ready };
   window.__s4 = S;
   for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
     if (!C) continue;
@@ -260,10 +277,11 @@ function pageInit(opts) {
 
 /** Open a fresh context and page, load the app, wait for the first frame and start-up checks.
  * `init` (optional) is one more script run before any page script, after the library above. */
-export async function openPage(browser, base, { phone = false, seed = null, init = null, initArg = null } = {}) {
+export async function openPage(browser, base, { phone = false, seed = null, init = null, initArg = null, timeout = LOAD_MS } = {}) {
+  const loadMs = parseTimeout(timeout, LOAD_MS);
   const ctx = await browser.newContext(phone ? PHONE : DESKTOP);
   const page = await ctx.newPage();
-  page.setDefaultTimeout(LOAD_MS);
+  page.setDefaultTimeout(loadMs);
   const errors = [];
   const consoleLines = [];
   page.on('pageerror', (e) => errors.push(String(e?.message ?? e).slice(0, 300)));
@@ -273,11 +291,39 @@ export async function openPage(browser, base, { phone = false, seed = null, init
     consoleLines.push(slot);
     try { slot.args = await Promise.all(m.args().map((h) => h.jsonValue().catch(() => null))); } catch { /* keep the text */ }
   });
-  await page.addInitScript(pageInit, { seed });
-  if (init) await page.addInitScript(init, initArg);
-  await page.goto(base, { waitUntil: 'load', timeout: LOAD_MS });
-  await page.waitForFunction(() => window.rig && window.rigApp && window.rig.animator && window.__s4, null, { timeout: LOAD_MS, polling: 500 });
-  return { ctx, page, errors, consoleLines, close: () => ctx.close().catch(() => {}) };
+  let resolveReady;
+  let rejectReady;
+  const readyPromise = new Promise((ok, fail) => { resolveReady = ok; rejectReady = fail; });
+  const onClose = () => rejectReady(new Error('Page closed before window.rigApp became ready'));
+  const onCrash = () => rejectReady(new Error('Page crashed before window.rigApp became ready'));
+  page.once('close', onClose);
+  page.once('crash', onCrash);
+  try {
+    await page.exposeFunction('__s4NotifyReady', () => resolveReady());
+    await page.addInitScript(pageInit, { seed });
+    if (init) await page.addInitScript(init, initArg);
+    const startedAt = Date.now();
+    await page.goto(base, { waitUntil: 'load', timeout: loadMs });
+    const remaining = Math.max(1, loadMs - (Date.now() - startedAt));
+    let timer;
+    try {
+      await Promise.race([
+        readyPromise,
+        new Promise((_, fail) => {
+          timer = setTimeout(() => fail(new Error(`Timed out after ${loadMs} ms waiting for window.rigApp readiness`)), remaining);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+    return { ctx, page, errors, consoleLines, close: () => ctx.close().catch(() => {}) };
+  } catch (err) {
+    await ctx.close().catch(() => {});
+    throw err;
+  } finally {
+    page.off('close', onClose);
+    page.off('crash', onCrash);
+  }
 }
 
 /* ------------------------------------------------------------------ */
