@@ -16,17 +16,19 @@ import { LAYOUT as L } from '../layout.js';
  */
 
 /* ---------------- units (factor converts to the internal unit) ---------------- */
-const UNITS = {
-  length: { m: 1, ft: 0.3048, in: 0.0254 },                                                    // m
-  force: { kn: 1, n: 0.001, dan: 0.01, kdan: 10, klbf: 4.4482216, kip: 4.4482216, klb: 4.4482216, lbf: 0.0044482216, t: 9.80665, tonne: 9.80665, kg: 0.00980665 },   // kN
-  torque: { 'kn.m': 1, knm: 1, 'n.m': 0.001, nm: 0.001, 'ft.lbf': 0.0013558179, 'ft.lb': 0.0013558179, 'kft.lbf': 1.3558179, 'kft.lb': 1.3558179 },                   // kN.m
-  pressure: { kpa: 1, mpa: 1000, bar: 100, psi: 6.894757 },                                    // kPa
-  flow: { 'l/min': 1, lpm: 1, gpm: 3.785412, 'm3/min': 1000, 'm3/h': 16.666667 },              // L/min
-  speed: { rpm: 1, 'rev/min': 1 },
-  rate: { 'm/h': 1, 'm/hr': 1, 'ft/h': 0.3048, 'ft/hr': 0.3048 },                              // m/h
-};
-const IMPERIAL = { length: 'ft', force: 'klbf', torque: 'kft.lbf', pressure: 'psi', flow: 'gpm', speed: 'rpm', rate: 'ft/h' };
-const normUnit = (u) => String(u).trim().toLowerCase().replace(/[\s]/g, '').replace(/[·*-]/g, '.').replace('³', '3');
+const unitTable = (entries) => Object.assign(Object.create(null), entries);
+const UNITS = unitTable({
+  length: unitTable({ m: 1, ft: 0.3048, in: 0.0254 }),                                                    // m
+  force: unitTable({ kn: 1, n: 0.001, dan: 0.01, kdan: 10, klbf: 4.4482216, kip: 4.4482216, klb: 4.4482216, lbf: 0.0044482216, t: 9.80665, tonne: 9.80665, kg: 0.00980665 }),   // kN
+  torque: unitTable({ 'kn.m': 1, knm: 1, 'n.m': 0.001, nm: 0.001, 'ft.lbf': 0.0013558179, 'ft.lb': 0.0013558179, 'kft.lbf': 1.3558179, 'kft.lb': 1.3558179 }),                   // kN.m
+  pressure: unitTable({ kpa: 1, mpa: 1000, bar: 100, psi: 6.894757 }),                                    // kPa
+  flow: unitTable({ 'l/min': 1, lpm: 1, gpm: 3.785412, 'm3/min': 1000, 'm3/h': 16.666667 }),              // L/min
+  speed: unitTable({ rpm: 1, 'rev/min': 1 }),
+  rate: unitTable({ 'm/h': 1, 'm/hr': 1, 'ft/h': 0.3048, 'ft/hr': 0.3048 }),                              // m/h
+});
+const IMPERIAL = unitTable({ length: 'ft', force: 'klbf', torque: 'kft.lbf', pressure: 'psi', flow: 'gpm', speed: 'rpm', rate: 'ft/h' });
+const normUnit = (u) => (typeof u === 'string' && u.length <= 64 ? u.trim().toLowerCase().replace(/[\s]/g, '').replace(/[·*-]/g, '.').replace('³', '3') : '');
+const MAX_UNKNOWN_KEYS = 64;
 
 const BLOCK_MIN = L.hoistMin - L.rotaryTopY;     // drilled down: saver sub 0.9 m above the rotary table
 const BLOCK_MAX = L.hoistMax - L.rotaryTopY;     // crown-saver limit
@@ -83,7 +85,7 @@ export const FEED_SETTINGS = {
 const fmt = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : String(v));
 // Short, plain description of a feed value for a flag. Feed text is cut so a feed cannot fill the panel.
 const clip = (s, n = 16) => (s.length > n ? `${s.slice(0, n)}…` : s);
-const describe = (v) => (typeof v === 'string' ? `"${clip(v)}"` : Array.isArray(v) ? 'a list' : v !== null && typeof v === 'object' ? 'an object' : String(v));
+const describe = (v, n = 16) => (typeof v === 'string' ? `"${clip(v, n)}"` : Array.isArray(v) ? 'a list' : v !== null && typeof v === 'object' ? 'an object' : String(v));
 
 export class TelemetryValidator {
   constructor(config = {}) {
@@ -169,17 +171,21 @@ export class TelemetryValidator {
     }
 
     const body = (msg.data && typeof msg.data === 'object' && msg.data) || (msg.values && typeof msg.values === 'object' && msg.values) || msg;
-    const units = { ...(msg.units || {}), ...(body.units || {}) };
-    const unitNorm = {};
-    for (const k of Object.keys(units)) unitNorm[ALIAS.get(keyNorm(k)) || k] = units[k];
-    const imperial = String(msg.unitSystem || body.unitSystem || '').toLowerCase().startsWith('imp');
+    const unitNorm = Object.create(null);
+    for (const src of body !== msg ? [msg.units, body.units] : [msg.units]) {
+      if (src !== null && typeof src === 'object' && !Array.isArray(src)) {
+        for (const k of Object.keys(src)) unitNorm[ALIAS.get(keyNorm(k)) || k] = src[k];
+      }
+    }
+    const unitSystem = (typeof msg.unitSystem === 'string' && msg.unitSystem) || (typeof body.unitSystem === 'string' && body.unitSystem) || '';
+    const imperial = unitSystem.toLowerCase().startsWith('imp');
 
     /* ---- source timestamp: ordering and sample spacing ---- */
     let ts = null;
     for (const k of TS_ALIASES) {
       const v = msg[k] ?? body[k];
       if (v === undefined || v === null) continue;
-      ts = typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : Date.parse(v);
+      ts = typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : typeof v === 'string' ? Date.parse(v) : NaN;
       if (!Number.isFinite(ts)) { ts = null; this.raise('ts.invalid', 'Unreadable timestamp — using arrival time', 'info', now); }
       break;
     }
@@ -207,7 +213,10 @@ export class TelemetryValidator {
       const nk = keyNorm(key);
       if (TS_ALIASES.includes(nk) || nk === 'units' || nk === 'unitsystem' || nk === 'config' || nk === 'data' || nk === 'values') continue;
       const name = ALIAS.get(nk);
-      if (!name) { this.unknownKeys.add(key); continue; }
+      if (!name) {
+        if (this.unknownKeys.size < MAX_UNKNOWN_KEYS) this.unknownKeys.add(clip(key, 32));
+        continue;
+      }
       if (seen.has(name)) continue;           // two aliases of one channel in a message: first wins
       seen.add(name);
       if (name === 'slips') { if (this.acceptSlips(rawVal, now)) good++; continue; }
@@ -237,7 +246,7 @@ export class TelemetryValidator {
     }
     if (v === null) {
       this.stats.rejectedValues++;
-      this.raise('slips.invalid', `Slips status "${String(rawVal).slice(0, 20)}" not understood — holding last state`, 'warn', now);
+      this.raise('slips.invalid', `Slips status ${describe(rawVal, 20)} not understood — holding last state`, 'warn', now);
       return false;
     }
     this.slips.value = v;
@@ -259,15 +268,21 @@ export class TelemetryValidator {
     // 1. type
     let v = rawVal;
     if (typeof v === 'string' && v.trim() !== '') v = Number(v);
-    if (typeof v !== 'number' || !Number.isFinite(v)) return reject('invalid', `non-numeric value (${String(rawVal).slice(0, 16)})`);
+    if (typeof v !== 'number' || !Number.isFinite(v)) return reject('invalid', `non-numeric value (${describe(rawVal)})`);
 
     // 2. units
-    if (unit) {
-      const f = UNITS[spec.kind][normUnit(unit)];
-      if (f === undefined) this.raise(`${name}.unit`, `${spec.label}: unknown unit "${unit}" — assuming ${spec.unit}`, 'warn', now);
-      else v *= f;
+    if (unit !== null && unit !== undefined && unit !== '') {
+      const table = UNITS[spec.kind];
+      const u = typeof unit === 'string' ? normUnit(unit) : null;
+      const f = u !== null && table && Object.hasOwn(table, u) ? table[u] : undefined;
+      if (typeof f !== 'number' || !Number.isFinite(f)) {
+        this.raise(`${name}.unit`, `${spec.label}: unknown unit ${describe(unit, 48)} — assuming ${spec.unit}`, 'warn', now);
+      } else {
+        v *= f;
+      }
     }
     if (name === 'blockHeight') v += this.config.blockDatum;
+    if (!Number.isFinite(v)) return reject('invalid', `non-finite value after conversion (${describe(rawVal)})`);
 
     // 3. plausibility
     if (v < spec.hard[0] || v > spec.hard[1]) return reject('range', `${fmt(v, spec.digits)} ${spec.unit} is outside the plausible range ${spec.hard[0]}..${spec.hard[1]}`);
