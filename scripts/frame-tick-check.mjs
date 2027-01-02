@@ -165,23 +165,57 @@ function idleAt(fps, { bit = null, q = null, inSlips = null } = {}) {
   }
   return rig;
 }
-/** Expected block position after `t` s real from q0 toward target, with the bit at bit0 at the start. */
-function expectQ(q0, target, bit0, connected, t) {
-  const dir = Math.sign(target - q0);
+/** Expected block position after `t` s real from q0 toward target, with ramped manual hoist velocity. */
+const MANUAL_ACCEL_CASED = 4.0;
+const MANUAL_ACCEL_OPEN = 0.6;
+function expectRamped(q0, target, bit0, connected, dt, steps) {
   let q = q0;
-  let left = t;
-  for (let k = 0; k < 3 && left > 0 && q !== target; k++) {
-    const bit = bit0 + (q0 - q);
-    const open = connected && (bit > SHOE || (dir < 0 && bit >= SHOE));
-    const v = open ? LIMIT.open : MANUAL_HOIST;
-    let room = Math.abs(target - q);
-    if (connected && open && dir > 0) room = Math.min(room, bit - SHOE);
-    if (connected && !open && dir < 0) room = Math.min(room, SHOE - bit);
-    const step = Math.min(room, v * left);
-    q += dir * step;
-    left -= step / v;
+  let v = 0;
+  const out = [];
+  let peak = 0;
+  for (let s = 0; s < steps; s++) {
+    let rem = dt;
+    const prevQ = q;
+    for (let k = 0; k < 6 && rem > 1e-12; k++) {
+      const diff = target - q;
+      const dist = Math.abs(diff);
+      if (dist <= 1e-12) { v = 0; break; }
+      const dir = Math.sign(diff);
+      const bit = bit0 + (q0 - q);
+      const open = connected && (bit > SHOE + 1e-9 || (dir < 0 && bit >= SHOE - 1e-9));
+      const vmax = open ? LIMIT.open : MANUAL_HOIST;
+      const accel = open ? MANUAL_ACCEL_OPEN : MANUAL_ACCEL_CASED;
+      let toBoundary = Infinity;
+      let boundaryV = Infinity;
+      if (connected && open && dir > 0) toBoundary = bit - SHOE;
+      if (connected && !open && dir < 0) {
+        toBoundary = SHOE - bit;
+        boundaryV = Math.sqrt(LIMIT.open * LIMIT.open + 2 * accel * Math.max(0, toBoundary));
+      }
+      const cur = Math.max(0, v * dir);
+      const cap = Math.min(vmax, Math.sqrt(2 * accel * dist), boundaryV);
+      let next = cur < cap ? Math.min(cap, cur + accel * rem) : Math.max(cap, cur - accel * rem);
+      next = Math.min(next, cap);
+      const avg = Math.min(cap, 0.5 * (cur + next));
+      const room = Math.min(dist, Math.max(0, toBoundary));
+      const move = avg * rem;
+      if (move <= 1e-15) { if (dist <= 0.5 * accel * rem * rem + 1e-12) { q = target; v = 0; } break; }
+      if (move >= room) {
+        const frac = room / move;
+        q += dir * room;
+        if (room >= dist - 1e-12) { q = target; v = 0; break; }
+        v = dir * Math.min(vmax, cur + (next - cur) * frac);
+        rem -= rem * frac;
+      } else {
+        q += dir * move;
+        v = dir * next;
+        rem = 0;
+      }
+    }
+    peak = Math.max(peak, Math.abs(q - prevQ) / dt);
+    out.push(q);
   }
-  return q;
+  return { path: out, peak };
 }
 const inSlipsState = (() => {
   const rig = makeRig();
@@ -195,7 +229,8 @@ const HOIST_CASES = [
   { name: 'reset, bit below the shoe, hoisting up', set: {}, dq: 15, secs: 3, peak: LIMIT.open },
   { name: 'bit at 900 m (open hole), lowering', set: { bit: 900, q: 30 }, dq: -8, secs: 3, peak: LIMIT.open },
   { name: 'bit at 801 m, hoisting up across the shoe', set: { bit: 801, q: 20 }, dq: 15, secs: 6, peak: MANUAL_HOIST, cross: true },
-  { name: 'bit at 799.5 m, lowering across the shoe', set: { bit: 799.5, q: 30 }, dq: -6, secs: 6, peak: MANUAL_HOIST, cross: true },
+  // 0.5 m above the shoe lowering into open hole: brakes ahead of the shoe so open-hole speed never exceeds LIMIT.open
+  { name: 'bit at 799.5 m, lowering across the shoe', set: { bit: 799.5, q: 30 }, dq: -6, secs: 6, peak: null, cross: true },
   { name: 'bit at 500 m (inside casing), hoisting up', set: { bit: 500, q: 15 }, dq: 20, secs: 2, peak: MANUAL_HOIST },
   { name: 'no string made up (string in the slips below the shoe), hoisting up', set: { inSlips: inSlipsState }, dq: 15, secs: 2, peak: MANUAL_HOIST },
 ];
@@ -207,28 +242,34 @@ for (const fps of FPS) {
     const bit0 = s.bitDepth;
     const conn = s.connected;
     const target = rig.setHoistTarget(q0 + c.dq);
+    const subSteps = Math.max(1, Math.ceil((1 / fps) / L.maxSimTick - 1e-9));
+    const expected = expectRamped(q0, target, bit0, conn, (1 / fps) / subSteps, fps * c.secs * subSteps);
+    const wantPeak = c.peak ?? expected.peak;
     let maxSpeed = 0;
     let maxOpen = 0;
     let worstOff = 0;
     let real = true;
     let prev = q0;
     let crossed = false;
+    let firstFrameSpeed = 0;
     for (let i = 1; i <= fps * c.secs; i++) {
       rig.frame(1 / fps);
       const v = Math.abs(s.q - prev) * fps;
+      if (i === 1) firstFrameSpeed = v;
       maxSpeed = Math.max(maxSpeed, v);
       // a frame that ends with the bit below the shoe and began below it moved in open hole only
       const bitPrev = bit0 + (q0 - prev);
       if (conn && s.bitDepth > SHOE && bitPrev > SHOE) maxOpen = Math.max(maxOpen, v);
       if (conn && (s.bitDepth - SHOE) * (bit0 - SHOE) < 0) crossed = true;
-      worstOff = Math.max(worstOff, Math.abs(s.q - expectQ(q0, target, bit0, conn, i / fps)));
+      worstOff = Math.max(worstOff, Math.abs(s.q - expected.path[i * subSteps - 1]));
       if (rig.shownFactor !== 1 || s.activity !== 'idle' || rig.busy) real = false;
       prev = s.q;
     }
-    const ok = real && Math.abs(maxSpeed - c.peak) <= TOL * c.peak && worstOff <= 1e-6
+    const easedStart = firstFrameSpeed < wantPeak * 0.95;
+    const ok = real && easedStart && Math.abs(maxSpeed - wantPeak) <= TOL * wantPeak && worstOff <= 1e-5
       && (!conn || maxOpen <= LIMIT.open * (1 + 1e-9)) && (!c.cross || crossed) && (c.set.inSlips ? !conn : conn);
-    rep.check('S7-10', `Idle manual hoist at ${fps} fps, sim speed 4, ${c.name}: ${c.peak === LIMIT.open ? 'open-hole trip speed' : 'manual hoist speed'} in real time, open-hole moves never above ${LIMIT.open} m/s, shown factor 1`,
-      ok, `peak ${fmt(maxSpeed, 3)} m/s (want ${c.peak}), peak in open hole ${fmt(maxOpen, 3)} m/s, largest gap to the expected position ${fmt(worstOff, 7)} m, string made up ${conn}, crossed the shoe ${crossed}, real time shown throughout ${real}`);
+    rep.check('S7-10', `Idle manual hoist at ${fps} fps, sim speed 4, ${c.name}: ${c.peak === LIMIT.open ? 'open-hole trip speed' : 'ramped manual hoist speed'} in real time, open-hole moves never above ${LIMIT.open} m/s, shown factor 1`,
+      ok, `peak ${fmt(maxSpeed, 3)} m/s (want ${fmt(wantPeak, 3)}), first frame ${fmt(firstFrameSpeed, 3)} m/s, peak in open hole ${fmt(maxOpen, 3)} m/s, largest gap to the expected position ${fmt(worstOff, 7)} m, string made up ${conn}, crossed the shoe ${crossed}, real time shown throughout ${real}`);
   }
 }
 

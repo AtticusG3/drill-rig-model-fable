@@ -478,6 +478,27 @@ export class Hose {
     this.mesh = new THREE.Mesh(geom, material);
     this.mesh.castShadow = true;
     this._dirty = true;
+    // Bounded damped spring oscillator for render-time pendulum & subtle wind sway
+    this._sway = new THREE.Vector3();
+    this._swayVel = new THREE.Vector3();
+    this._prevVelB = new THREE.Vector3();
+    this._hasPrev = false;
+    this._swayTime = 0;
+    this._swayMaxXZ = Math.min(0.24, minSag * 0.16);
+    this._swayMaxY = Math.min(0.16, minSag * 0.10);
+  }
+
+  /** True while the hose has non-negligible dynamic sway or velocity to settle. */
+  get swaying() {
+    return this._sway.lengthSq() > 1e-7 || this._swayVel.lengthSq() > 1e-7;
+  }
+
+  /** Zero dynamic sway state (used on reset / static frames). */
+  resetSway() {
+    this._sway.set(0, 0, 0);
+    this._swayVel.set(0, 0, 0);
+    this._prevVelB.set(0, 0, 0);
+    this._hasPrev = false;
   }
 
   /** Curve parameter t for arc length fraction u (same search as THREE.Curve.getUtoTmapping). */
@@ -573,13 +594,67 @@ export class Hose {
     geom.computeBoundingSphere();
   }
 
-  /** Set endpoints (world space); the tube is rewritten in place only if they changed. */
-  update(a, b) {
-    if (!this._dirty && a.distanceToSquared(this.a) < 1e-8 && b.distanceToSquared(this.b) < 1e-8) return;
+  /** Set endpoints (world space); advances damped pendulum sway when `dt > 0` and rewrites in place when needed. */
+  update(a, b, dt = 0) {
+    const moved = a.distanceToSquared(this.a) >= 1e-8 || b.distanceToSquared(this.b) >= 1e-8;
+    if (dt > 0) {
+      const step = Math.min(dt, 0.05);
+      this._swayTime += step;
+      // Estimate moving endpoint velocity and acceleration to excite pendulum sway
+      if (this._hasPrev && step > 1e-6) {
+        const vx = (b.x - this.b.x) / step;
+        const vy = (b.y - this.b.y) / step;
+        const vz = (b.z - this.b.z) / step;
+        const ax = THREE.MathUtils.clamp((vx - this._prevVelB.x) / step, -12, 12);
+        const ay = THREE.MathUtils.clamp((vy - this._prevVelB.y) / step, -12, 12);
+        const az = THREE.MathUtils.clamp((vz - this._prevVelB.z) / step, -12, 12);
+        this._prevVelB.set(vx, vy, vz);
+        // Vertical hoist acceleration couples gently into perpendicular horizontal sway + vertical lag
+        const perpX = -(b.z - a.z);
+        const perpZ = b.x - a.x;
+        const perpLen = Math.hypot(perpX, perpZ) || 1;
+        this._swayVel.x += (-ax * 0.14 + (perpX / perpLen) * ay * 0.07) * step;
+        this._swayVel.y += (-ay * 0.09) * step;
+        this._swayVel.z += (-az * 0.14 + (perpZ / perpLen) * ay * 0.07) * step;
+      } else {
+        this._prevVelB.set(0, 0, 0);
+        this._hasPrev = true;
+      }
+      // Subtle deterministic wind sway target (bounded, gentle breeze)
+      const wt = this._swayTime;
+      const windMag = 0.025 * (0.55 + 0.45 * Math.sin(wt * 0.43 + 0.6)) * Math.sin(wt * 1.15 + this.hoseLength * 0.17);
+      const wx = windMag * 0.85;
+      const wz = -windMag * 0.52;
+      // Underdamped heavy-hose spring: omega = 2.4 rad/s, zeta = 0.32
+      const k = 2.4 * 2.4;
+      const c = 2 * 0.32 * 2.4;
+      this._swayVel.x += (-(this._sway.x - wx) * k - this._swayVel.x * c) * step;
+      this._swayVel.y += (-this._sway.y * k - this._swayVel.y * c) * step;
+      this._swayVel.z += (-(this._sway.z - wz) * k - this._swayVel.z * c) * step;
+      this._sway.addScaledVector(this._swayVel, step);
+      // Bound sway so hoses never clip the mast or drill floor
+      const xz = Math.hypot(this._sway.x, this._sway.z);
+      if (xz > this._swayMaxXZ) {
+        const s = this._swayMaxXZ / xz;
+        this._sway.x *= s;
+        this._sway.z *= s;
+        this._swayVel.x *= 0.5;
+        this._swayVel.z *= 0.5;
+      }
+      if (Math.abs(this._sway.y) > this._swayMaxY) {
+        this._sway.y = Math.sign(this._sway.y) * this._swayMaxY;
+        this._swayVel.y *= 0.5;
+      }
+    } else if (this.swaying) {
+      this.resetSway();
+      this._dirty = true;
+    }
+
+    if (!this._dirty && !moved && !(dt > 0 && this.swaying)) return;
     this.a.copy(a);
     this.b.copy(b);
     // sag rule shared with the clearance check (src/hoseSag.js)
-    const { v1, v2 } = hoseSag(a, b, this.hoseLength, this.minSag);
+    const { v1, v2 } = hoseSag(a, b, this.hoseLength, this.minSag, dt > 0 ? this._sway : null);
     const c = this.curve;
     c.v0.copy(a);
     c.v3.copy(b);

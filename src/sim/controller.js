@@ -46,32 +46,102 @@ const START_MESSAGES = {
 export const HANDOVER_REFUSAL = 'The string top is too high for the top drive to take it over from the live feed and lift the bit off bottom. '
   + 'Switch to Live telemetry and set the string in the slips lower down.';
 
+const MANUAL_HOIST_ACCEL = 4.0;      // m/s^2, smooth ramp in casing or with empty top drive
+const MANUAL_OPEN_ACCEL = 0.6;       // m/s^2, smooth ramp in open hole (reaches 0.3 m/s in 0.5 s)
+
 /**
  * Manual hoist (Idle) over `dt` seconds of real time toward `target`: the new hoist position.
- * With the string made up and the bit below the casing shoe the block moves at the open-hole trip
- * speed (LAYOUT.tripSpeedOpenHole), up or down; inside casing, or with no string made up, at
- * LAYOUT.hoistSpeed. A move that crosses the shoe changes speed at the shoe within the tick.
+ * With the string made up and the bit below the casing shoe the block moves at most at the
+ * open-hole trip speed (LAYOUT.tripSpeedOpenHole), up or down; inside casing, or with no string
+ * made up, at most at LAYOUT.hoistSpeed. Ramps velocity smoothly from rest and brakes using
+ * stopping distance toward the target (and down to open-hole speed ahead of the casing shoe).
+ * If `velState` ({ v }) is passed, its signed velocity `v` (m/s) is updated in place.
  */
-export function manualHoist(s, target, dt) {
+export function manualHoist(s, target, dt, velState = null) {
   let q = s.q;
+  let v = velState ? velState.v : 0;
   let rem = dt;
-  for (let i = 0; i < 4 && rem > 1e-12 && Math.abs(target - q) > 1e-12; i++) {
-    const dir = Math.sign(target - q);
-    let v = L.hoistSpeed;
+  for (let i = 0; i < 6 && rem > 1e-12; i++) {
+    const diff = target - q;
+    const dist = Math.abs(diff);
+    if (dist <= 1e-12) {
+      v = 0;
+      break;
+    }
+    const dir = Math.sign(diff);
+    let vmax = L.hoistSpeed;
+    let accel = MANUAL_HOIST_ACCEL;
     let toBoundary = Infinity;
+    let boundaryV = Infinity;
     if (s.connected) {
       // a made-up string moves with the block: lowering the block deepens the bit by the same amount
       const bit = s.bitDepth + (s.q - q);
       const open = bit > L.shoeDepth + 1e-9 || (dir < 0 && bit >= L.shoeDepth - 1e-9);
-      v = open ? L.tripSpeedOpenHole : L.hoistSpeed;
-      if (open && dir > 0) toBoundary = bit - L.shoeDepth;
-      if (!open && dir < 0) toBoundary = L.shoeDepth - bit;
+      vmax = open ? L.tripSpeedOpenHole : L.hoistSpeed;
+      accel = open ? MANUAL_OPEN_ACCEL : MANUAL_HOIST_ACCEL;
+      if (open && dir > 0) {
+        toBoundary = bit - L.shoeDepth;
+      } else if (!open && dir < 0) {
+        toBoundary = L.shoeDepth - bit;
+        // brake ahead of the shoe so we enter open hole at or below tripSpeedOpenHole
+        boundaryV = Math.sqrt(L.tripSpeedOpenHole * L.tripSpeedOpenHole + 2 * accel * Math.max(0, toBoundary));
+      }
     }
-    const step = Math.min(Math.abs(target - q), v * rem, Math.max(0, toBoundary));
-    q += dir * step;
-    rem -= step / v;
-    if (step === 0 && toBoundary > 0) break;
+
+    // if moving opposite to the desired direction (target reversed), decelerate to rest first
+    if (v * dir < -1e-12) {
+      const mag = Math.abs(v);
+      const tStop = Math.min(rem, mag / accel);
+      const nextMag = Math.max(0, mag - accel * tStop);
+      const avg = 0.5 * (mag + nextMag);
+      const moveDir = Math.sign(v);
+      q += moveDir * avg * tStop;
+      v = moveDir * nextMag;
+      rem -= tStop;
+      continue;
+    }
+
+    const curSpeed = Math.max(0, v * dir);
+    const brakeV = Math.sqrt(2 * accel * dist);
+    const cap = Math.min(vmax, brakeV, boundaryV);
+    let nextSpeed;
+    if (curSpeed < cap) nextSpeed = Math.min(cap, curSpeed + accel * rem);
+    else nextSpeed = Math.max(cap, curSpeed - accel * rem);
+    // never exceed the hard segment cap or braking limit on this tick
+    nextSpeed = Math.min(nextSpeed, cap);
+    const avgSpeed = Math.min(cap, 0.5 * (curSpeed + nextSpeed));
+    const room = Math.min(dist, Math.max(0, toBoundary));
+    const moveDist = avgSpeed * rem;
+    if (moveDist <= 1e-15) {
+      // snap tiny residual distance to target if already at rest
+      if (dist <= 0.5 * accel * rem * rem + 1e-12) {
+        q = target;
+        v = 0;
+      }
+      break;
+    }
+    if (moveDist >= room) {
+      const frac = room / moveDist;
+      const used = rem * frac;
+      q += dir * room;
+      if (room >= dist - 1e-12) {
+        q = target;
+        v = 0;
+        break;
+      }
+      v = dir * Math.min(vmax, curSpeed + (nextSpeed - curSpeed) * frac);
+      rem -= used;
+    } else {
+      q += dir * moveDist;
+      v = dir * nextSpeed;
+      rem = 0;
+    }
   }
+  if (Math.abs(target - q) <= 1e-12) {
+    q = target;
+    v = 0;
+  }
+  if (velState) velState.v = v;
   return q;
 }
 
@@ -91,6 +161,7 @@ export class ModeController {
     this.pending = null;
     this.refusal = null;
     this.hoistTarget = this.state.q;
+    this._hoistVel = { v: 0 };   // signed manual hoist velocity (m/s)
     this.live = null;            // LiveDriver, when telemetry is available
     this.handingOver = false;    // the running program is the hand-over from Live
     this.onStatus = () => {};
@@ -148,10 +219,12 @@ export class ModeController {
     this.mode = 'idle';
     this.toManual();
     this.hoistTarget = this.state.q;
+    this._hoistVel.v = 0;
   }
 
   startMode(mode) {
     this.pending = null;
+    this._hoistVel.v = 0;
     if (mode === 'live') {
       if (!this.live) {
         this.mode = 'idle';
@@ -184,6 +257,7 @@ export class ModeController {
   onProgramEnd(reason) {
     const s = this.state;
     this.hoistTarget = s.q;
+    this._hoistVel.v = 0;
     const handedOver = this.handingOver;
     this.handingOver = false;
     if (handedOver && this.pending && needsHandOver(s)) {
@@ -249,6 +323,7 @@ export class ModeController {
     this.pending = null;
     this.refusal = null;
     this.hoistTarget = this.state.q;
+    this._hoistVel.v = 0;
     this.keptRpmSet = rpmSet;
   }
 
@@ -265,6 +340,7 @@ export class ModeController {
     this.mode = 'idle';
     this.pending = null;
     this.hoistTarget = s.q;
+    this._hoistVel.v = 0;
   }
 
   /**
@@ -323,7 +399,7 @@ export class ModeController {
     } else if (this.mode === 'idle') {
       const target = Math.max(this.hoistTarget, this.manualFloor());
       const d = target - s.q;
-      s.q = manualHoist(s, target, dt);
+      s.q = manualHoist(s, target, dt, this._hoistVel);
       const want = s.manualRotation && s.connected && s.slips === 0 ? s.rpmSet : 0;
       // moving or rotating a made-up string by hand changes it: no prepared trip carries over
       if (s.connected && (d !== 0 || want > 0 || s.rpm > 0)) clearTripState(s);

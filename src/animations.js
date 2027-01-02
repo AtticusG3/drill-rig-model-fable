@@ -92,13 +92,15 @@ export class RigAnimator extends ModeController {
     const r = this.rig;
     const s = this.state;
     // the elevator is drawn from the shared shape (src/sim/elevatorShape.js), posed by the rig state
-    r.hoist.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s);
+    r.hoist.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s, dt);
     const dq = s.q - this.lastQ;
     if (dq !== 0) {
-      r.mud.updateHose();
       // 10 lines strung: the drum spools 10x block travel; scaled down 4x so it reads at 60 fps
       r.drawworks.spin((-dq * 10) / r.drawworks.drumRadius / 4);
       this.lastQ = s.q;
+    }
+    if (dq !== 0 || dt > 0 || r.mud.hose.swaying) {
+      r.mud.updateHose(dt);
     }
     r.string.update(s.stringTopY, s.stringSpin);
     r.floor.update(s);

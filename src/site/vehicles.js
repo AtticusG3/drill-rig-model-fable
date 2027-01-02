@@ -412,6 +412,7 @@ export function buildTraffic(particles) {
     const i = Math.min(route.n, Math.floor(a.s / route.ds));
     const onPad = truck.group.position.z < GATE_Z - 1;
 
+    const prevV = a.v;
     if (a.hold > 0) {
       a.hold -= dt;
       a.v = 0;
@@ -419,19 +420,44 @@ export function buildTraffic(particles) {
       state.status = `${truck.name} unloading diesel (${Math.ceil(a.hold)} s)`;
       if (a.hold <= 0) hose.visible = false;
     } else {
-      const target = state.roadUser ? Math.min(route.vmax[i], state.roadUser.safeSpeed(truck.group.position, a.heading)) : route.vmax[i];
-      a.v += THREE.MathUtils.clamp(target - a.v, -2.6 * dt, 1.1 * dt);
-      a.v = Math.max(a.v, target < 0.3 ? 0 : 0.3);      // creep, unless giving way
-      a.s += a.v * dt;
       const stop = route.stops[a.stopIdx];
-      if (stop && a.s >= stop.index * route.ds) {
-        a.s = stop.index * route.ds;
+      const stopS = stop ? stop.index * route.ds : Infinity;
+      const distToStop = stopS - a.s;
+      const BRAKE_DECEL = 1.6;
+      const MAX_DECEL = 2.6;
+      const MAX_ACCEL = 1.1;
+
+      let target = state.roadUser ? Math.min(route.vmax[i], state.roadUser.safeSpeed(truck.group.position, a.heading)) : route.vmax[i];
+      if (stop) {
+        const vStop = distToStop > 0 ? Math.min(Math.sqrt(2 * BRAKE_DECEL * distToStop), distToStop * 1.4) : 0;
+        target = Math.min(target, vStop);
+      }
+
+      if (target > a.v) {
+        // Smooth ease-out acceleration from rest and toward target speed
+        const ease = THREE.MathUtils.clamp((target - a.v) / 1.5, 0.2, 1);
+        a.v = Math.min(target, a.v + MAX_ACCEL * ease * dt);
+      } else if (target < a.v) {
+        // Distance-to-stop braking curve ahead of stops, or smooth deceleration for corners/give-way
+        let decel = MAX_DECEL * THREE.MathUtils.clamp((a.v - target) / 1.2, 0.25, 1);
+        if (stop && distToStop > 0 && distToStop < 18) {
+          const need = (a.v * a.v) / Math.max(0.05, 2 * distToStop);
+          decel = Math.max(decel, THREE.MathUtils.clamp(need, 0.6, MAX_DECEL));
+        }
+        a.v = Math.max(target, a.v - decel * dt);
+      }
+
+      a.s += 0.5 * (prevV + a.v) * dt;
+      if (stop && (a.s >= stopS - 0.015 || (distToStop <= 0.06 && a.v <= 0.12))) {
+        a.s = stopS;
+        a.v = 0;
         a.hold = stop.hold;
         a.stopIdx++;
       }
       if (truck.kind === 'water') state.status = onPad ? 'Water truck spraying for dust suppression' : a.s < route.length / 2 ? 'Water truck inbound' : 'Water truck leaving site';
       else state.status = a.stopIdx === 0 ? (onPad ? 'Fuel truck driving to the fuel tank' : 'Fuel truck inbound') : 'Fuel truck leaving site';
     }
+    const decelRate = dt > 1e-6 ? Math.max(0, (prevV - a.v) / dt) : 0;
     place(a, dt, t);
 
     const g = truck.group;
@@ -462,8 +488,8 @@ export function buildTraffic(particles) {
     }
 
     // wheel dust: heavy on the dry road, light on gravel, almost none on wet ground or behind the spray bar
-    if (a.v > 1) {
-      const dry = spraying ? 0.06 : isWet(g.position.x, g.position.z, t) ? 0.1 : 1;
+    const dry = spraying ? 0.06 : isWet(g.position.x, g.position.z, t) ? 0.1 : 1;
+    if (a.v > 0.8) {
       const rate = a.v * (onPad ? 1.5 : 2.6) * dry;
       const count = Math.floor(rate * dt + rnd());
       for (let k = 0; k < count; k++) {
@@ -471,6 +497,20 @@ export function buildTraffic(particles) {
         particles.emit(_a.x, terrainHeight(_a.x, _a.z) + 0.3, _a.z,
           WIND.x * 1.3 + sin * a.v * 0.15 + (rnd() - 0.5) * 0.8, 0.5 + rnd() * 0.9, WIND.z * 1.3 + cos * a.v * 0.15 + (rnd() - 0.5) * 0.8,
           { life: 3 + rnd() * 2.5, size: 1.1 + rnd() * 0.9, grow: 3.2 + (onPad ? 0 : 1.5), alpha: onPad ? 0.2 : 0.3, color: onPad ? DUST_PAD : DUST_ROAD });
+      }
+    }
+    // braking dust puffs kicked up under deceleration into stops and corners
+    if (decelRate > 0.45 && prevV > 0.25) {
+      const brakeRate = decelRate * (onPad ? 5.0 : 7.5) * dry;
+      const bCount = Math.floor(brakeRate * dt + rnd());
+      for (let k = 0; k < bCount; k++) {
+        const side = rnd() < 0.5 ? -1 : 1;
+        const axleZ = rnd() < 0.65 ? -2.2 - rnd() * 1.6 : 1.6 + rnd() * 0.8;
+        toWorld(side * (1.05 + rnd() * 0.35), axleZ, _a);
+        particles.emit(_a.x, terrainHeight(_a.x, _a.z) + 0.25, _a.z,
+          WIND.x * 1.1 + sin * prevV * 0.28 + cos * side * (0.4 + rnd() * 0.5), 0.35 + rnd() * 0.65,
+          WIND.z * 1.1 + cos * prevV * 0.28 - sin * side * (0.4 + rnd() * 0.5),
+          { life: 2.2 + rnd() * 1.8, size: 0.95 + rnd() * 0.75, grow: 2.8 + (onPad ? 0 : 1.2), alpha: onPad ? 0.22 : 0.32, color: onPad ? DUST_PAD : DUST_ROAD });
       }
     }
 

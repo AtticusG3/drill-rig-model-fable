@@ -388,9 +388,9 @@ export function buildMudSystem(hoist, bop) {
   hose.mesh.name = 'RotaryHose';
   group.add(hose.mesh);
   const _inlet = new THREE.Vector3();
-  function updateHose() {
+  function updateHose(dt = 0) {
     hoist.getHoseInletWorld(_inlet);
-    hose.update(standpipeOutlet, _inlet);
+    hose.update(standpipeOutlet, _inlet, dt);
   }
   updateHose();
 

@@ -258,8 +258,9 @@ export function buildHoistingAssembly(mast) {
      * (elevatorUp) and the pipe handler turn (handlerYaw), normally the rig state itself. Without
      * it the elevator hangs in line with the links and the handler keeps its last turn.
      */
-    update(q, quillAngle, tilt, elevatorClosed, pose = null) {
-      if (q !== lastQ) {
+    update(q, quillAngle, tilt, elevatorClosed, pose = null, dt = 0) {
+      const moved = q !== lastQ;
+      if (moved) {
         const dq = Number.isNaN(lastQ) ? 0 : q - lastQ;
         lastQ = q;
         group.position.set(0, q, 0);
@@ -274,9 +275,11 @@ export function buildHoistingAssembly(mast) {
           updateBeam(r.mesh, _a, _b, 0.02);
         }
         for (const s of blockSheaves) s.rotation.y += dq / blockSheaveR;
+      }
+      if (moved || dt > 0 || serviceLoop.swaying) {
         _w.copy(serviceLoopLocal);
         body.localToWorld(_w);
-        serviceLoop.update(mast.serviceLoopAnchor, _w);
+        serviceLoop.update(mast.serviceLoopAnchor, _w, dt);
       }
       rotating.rotation.y = -quillAngle;      // positive is to the right, clockwise from above
 

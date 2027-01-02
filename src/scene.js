@@ -2,6 +2,18 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { FLY } from './flyCamera.js';
+import { LAYOUT } from './layout.js';
+import { terrainHeight } from './site/terrain.js';
+
+/** Default rig clearance envelope (mast core and drill floor substructure with margin). */
+export const RIG_CLEARANCE = Object.freeze({
+  mastHalfX: LAYOUT.mastBaseHalfX + 2.5,
+  mastHalfZ: LAYOUT.mastHalfZ + 2.5,
+  mastTopY: LAYOUT.mastTopY + 4.0,
+  floorHalfX: LAYOUT.floorX / 2 + 2.0,
+  floorHalfZ: LAYOUT.floorZ / 2 + 2.0,
+  floorTopY: LAYOUT.floorY + 3.0,
+});
 
 /** Camera presets: elevated three-quarter overview first (initial view). */
 export const CAMERA_PRESETS = [
@@ -32,18 +44,22 @@ function easeInOut(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-/** Smooth camera transitions between presets. */
+/** Smooth camera transitions between presets with terrain- and rig-safe vertical arcs. */
 export class CameraRig {
-  constructor(camera, controls) {
+  constructor(camera, controls, { groundAt = terrainHeight, rigClearance = RIG_CLEARANCE } = {}) {
     this.camera = camera;
     this.controls = controls;
+    this.groundAt = groundAt;
+    this.rigClearance = rigClearance;
     this.active = false;
     this.t = 0;
     this.duration = 1.4;
+    this.arcLift = 0;
     this.fromPos = new THREE.Vector3();
     this.fromTarget = new THREE.Vector3();
     this.toPos = new THREE.Vector3();
     this.toTarget = new THREE.Vector3();
+    this._sample = new THREE.Vector3();
     this.onStart = () => {};       // lets the fly camera hand over before a preset starts
   }
   stop() {
@@ -55,16 +71,57 @@ export class CameraRig {
     this.fromTarget.copy(this.controls.target);
     this.toTarget.fromArray(preset.target);
     this.toPos.fromArray(preset.position).sub(this.toTarget).multiplyScalar(portraitFit(this.camera.aspect)).add(this.toTarget);
+    // Ensure destination itself respects terrain floor
+    if (this.groundAt) {
+      const endFloor = this.groundAt(this.toPos.x, this.toPos.z) + FLY.orbitFloor;
+      if (this.toPos.y < endFloor) this.toPos.y = endFloor;
+    }
+    this.arcLift = this._computeArcLift(this.fromPos, this.toPos);
     this.duration = duration;
     this.t = 0;
     this.active = true;
     this.controls.enabled = false;
+  }
+  _computeArcLift(from, to) {
+    const dist = from.distanceTo(to);
+    if (dist < 1e-3) return 0;
+    const rig = this.rigClearance;
+    const samples = 24;
+    let lift = Math.min(4.0, dist * 0.03);
+    for (let i = 1; i < samples; i++) {
+      const u = i / samples;
+      const sinU = Math.sin(Math.PI * u);
+      if (sinU < 0.1) continue;
+      this._sample.lerpVectors(from, to, u);
+      const { x, y, z } = this._sample;
+      let minY = -Infinity;
+      if (this.groundAt) minY = Math.max(minY, this.groundAt(x, z) + FLY.orbitFloor + 1.5);
+      if (rig) {
+        if (Math.abs(x) <= rig.mastHalfX && Math.abs(z) <= rig.mastHalfZ) {
+          minY = Math.max(minY, rig.mastTopY);
+        } else if (Math.abs(x) <= rig.floorHalfX && Math.abs(z) <= rig.floorHalfZ) {
+          minY = Math.max(minY, rig.floorTopY);
+        }
+      }
+      if (minY > y) {
+        const need = (minY - y) / Math.max(0.25, sinU);
+        if (need > lift) lift = need;
+      }
+    }
+    return Math.min(lift, 70);
   }
   update(dt) {
     if (!this.active) return;
     this.t = Math.min(1, this.t + dt / this.duration);
     const k = easeInOut(this.t);
     this.camera.position.lerpVectors(this.fromPos, this.toPos, k);
+    if (this.arcLift > 0) {
+      this.camera.position.y += this.arcLift * Math.sin(Math.PI * k);
+    }
+    if (this.groundAt) {
+      const floorY = this.groundAt(this.camera.position.x, this.camera.position.z) + FLY.orbitFloor;
+      if (this.camera.position.y < floorY) this.camera.position.y = floorY;
+    }
     this.controls.target.lerpVectors(this.fromTarget, this.toTarget, k);
     if (this.t >= 1) {
       this.active = false;
@@ -146,7 +203,7 @@ export function createScene(container) {
   const ambient = new THREE.AmbientLight(0xffffff, 0.05);
   scene.add(ambient);
 
-  const cameraRig = new CameraRig(camera, controls);
+  const cameraRig = new CameraRig(camera, controls, { groundAt: terrainHeight, rigClearance: RIG_CLEARANCE });
 
   function resize() {
     const w = window.innerWidth;
