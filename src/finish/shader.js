@@ -36,7 +36,6 @@ export const NO_FINISH = [0, 0, 0, KIND.none];
 
 /** A finish: [wear, rust, dirt, kind]. */
 export const finish = (wear, rust, dirt, kind = KIND.paint) => [wear, rust, dirt, kind];
-export const DEFAULT_FINISH = finish(0.4, 0.35, 0.75, KIND.paint);
 
 /** Encode a finish for the uniform and the per-vertex attribute alike (kind / 16). */
 export function encodeFinish(f, out = new THREE.Vector4()) {
@@ -50,7 +49,7 @@ export const PAD_BLEND = 6;
 
 const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth, th = L.mudTankHeight;
 const tankZ0 = Math.min(...L.mudTankZs) - tw / 2, tankZ1 = Math.max(...L.mudTankZs) + tw / 2;
-const [dwX, dwY, dwZ] = L.drawworksPos;
+const [dwX, , dwZ] = L.drawworksPos;
 
 const GLSL_COMMON = /* glsl */ `
 uniform sampler2D finGravelA;
@@ -113,7 +112,7 @@ float finNoise2(vec2 p) {
   return (rg.x + rg.y) * 0.5;
 }
 /* the red earth: photo set sampled twice to hide the repeat, with the colour patches of
-   patchNoise() in src/site/terrain.js, so the pad's outer edge and the ground match exactly */
+   finGround(), so the pad's outer edge and the ground match exactly */
 vec3 finGround(vec2 w);
 vec3 finEarth(vec2 w, vec2 dx, vec2 dy) {
   vec2 w2 = mat2(0.6, 0.8, -0.8, 0.6) * w + vec2(41.0, 17.0);

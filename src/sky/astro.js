@@ -52,15 +52,6 @@ export function apply3(m, v, out) {
   out[2] = m[6] * x + m[7] * y + m[8] * z;
   return out;
 }
-/** Transpose times vector: the inverse rotation. */
-export function applyT3(m, v, out) {
-  const x = v[0], y = v[1], z = v[2];
-  out[0] = m[0] * x + m[3] * y + m[6] * z;
-  out[1] = m[1] * x + m[4] * y + m[7] * z;
-  out[2] = m[2] * x + m[5] * y + m[8] * z;
-  return out;
-}
-export const det3 = (m) => m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
 
 /** Precession matrix, mean equator J2000 to mean equator of date (IAU 1976 angles). */
 export function precessionMatrix(jdTT, out) {
