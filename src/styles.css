@@ -344,7 +344,7 @@ input.text {
 html, body { height: 100dvh; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
 #app canvas { touch-action: none; }             /* one finger orbits, two fingers pan / zoom the camera, never the page */
-#ui { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#ui { overscroll-behavior: contain; }
 
 @media (pointer: coarse) {
   /* finger-sized controls; 16 px text in fields stops iOS zooming the page on focus */
