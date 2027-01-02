@@ -4,6 +4,7 @@ import { LAYOUT as L } from '../layout.js';
 import { box, sphere } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
 import { CROWN_LIGHT } from '../rig/mast.js';
+import { createLampGlow } from './lampGlow.js';
 
 const C = (hex) => new THREE.Color(hex);
 const KEY = {
@@ -77,6 +78,8 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
   const beaconMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x7a1010, emissive: 0xff2010, emissiveIntensity: 0, roughness: 0.4 }));
   group.add(sphere(CROWN_LIGHT.r, beaconMat, CROWN_LIGHT.x, CROWN_LIGHT.y, CROWN_LIGHT.z));
   mergeStatic(group);
+  const lampGlow = createLampGlow(particles?.material?.uniforms?.uScale);
+  group.add(lampGlow.points);
   scene.add(group);
   MATERIALS.glassDark.emissive = new THREE.Color(0xffc878);
   MATERIALS.glassDark.emissiveIntensity = 0;
@@ -146,6 +149,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     const on = 1 - smooth(day, 0.25, 0.6);
     state.lights = on;
     for (const s of spots) s.intensity = 2400 * on;
+    lampGlow.setLights(on);
     for (const p of points) p.intensity = p.userData.k * on;
     MATERIALS.lightFixture.emissiveIntensity = 0.6 + 9 * on;
     MATERIALS.glassDark.emissiveIntensity = 0.6 * on;

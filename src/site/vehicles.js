@@ -3,6 +3,7 @@ import { MATERIALS, registerMaterial } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, cylZ, beamBetween, v3 } from '../geometry.js';
 import { makeSign } from './signs.js';
+import { mergeStatic } from '../merge.js';
 import { terrainHeight, roadCenterX, GATE_Z, WIND, mulberry32 } from './terrain.js';
 
 const paint = (color, roughness = 0.5, metalness = 0.15) => registerMaterial(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
@@ -494,6 +495,11 @@ export function buildTraffic(particles) {
   hose.add(beamBetween(v3(fx - 3.5, 0.75, fz - 1.5), v3(fx - 1.2, 1.3, fz - 1.8), 0.045, MATERIALS.hoseBlack));
   hose.visible = false;
   group.add(hose);
+
+  mergeStatic(group, {
+    owners: [trucks.water.group, trucks.fuel.group, ...trucks.water.wheels, ...trucks.fuel.wheels, hose],
+    keep: [trucks.water.beacon, trucks.fuel.beacon],
+  });
 
   const DUST_PAD = new THREE.Color(0xcdbb9f);
   const DUST_ROAD = new THREE.Color(0xc98e68);
