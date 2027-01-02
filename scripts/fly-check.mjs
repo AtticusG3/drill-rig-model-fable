@@ -109,9 +109,62 @@ const deg = THREE.MathUtils.radToDeg;
   fly.release();
   run(fly, 1);
   check('losing the window lets go of every key', fly.held.size === 0 && fly.velocity.length() === 0, `${fly.held.size} held`);
-  const t = (tagName, type) => ({ tagName, type });
-  check('typing in the panel does not fly', isTyping(t('INPUT', 'text'), 'KeyW') && isTyping(t('SELECT'), 'KeyS') && isTyping(t('INPUT', 'range'), 'ArrowUp'), 'address box, lists, and arrows on a slider');
-  check('a ticked box or a moved slider does not block W and S', !isTyping(t('INPUT', 'checkbox'), 'KeyW') && !isTyping(t('INPUT', 'range'), 'KeyW'), 'checkbox and slider');
+  const t = (tagName, type, extra = {}) => ({ tagName, type, ...extra });
+  const inUi = { tagName: 'DIV', closest: (sel) => (sel === '#ui' ? {} : null) };
+  const canvas = { tagName: 'CANVAS', closest: () => null };
+  check(
+    'interactive controls and #ui descendants block shortcuts',
+    isTyping(t('INPUT', 'text'), 'KeyW')
+      && isTyping(t('INPUT', 'checkbox'), 'KeyW')
+      && isTyping(t('INPUT', 'range'), 'KeyW')
+      && isTyping(t('INPUT', 'range'), 'ArrowUp')
+      && isTyping(t('SELECT'), 'KeyS')
+      && isTyping(t('TEXTAREA'), 'KeyW')
+      && isTyping(t('BUTTON'), 'KeyW')
+      && isTyping(t('A'), 'KeyW')
+      && isTyping({ tagName: 'DIV', isContentEditable: true }, 'KeyW')
+      && isTyping(inUi, 'KeyW')
+      && !isTyping(canvas, 'KeyW')
+      && !isTyping(null, 'KeyW'),
+    'inputs, buttons, links, selects, contentEditable, and #ui',
+  );
+  const makeEmitter = () => {
+    const map = new Map();
+    return {
+      addEventListener(type, fn) { (map.get(type) ?? map.set(type, []).get(type)).push(fn); },
+      emit(type, e) { for (const fn of map.get(type) || []) fn(e); },
+    };
+  };
+  const dom = makeEmitter(), win = makeEmitter();
+  const { fly: f2 } = make();
+  f2.listen(dom, win);
+  const sendKey = (type, code, target = canvas, mods = {}) => {
+    let prevented = false;
+    win.emit(type, { code, target, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() { prevented = true; }, ...mods });
+    return prevented;
+  };
+  // Focus guard suppresses shortcuts even when enabled
+  for (const target of [t('INPUT', 'checkbox'), t('INPUT', 'range'), t('BUTTON'), inUi]) sendKey('keydown', 'KeyW', target);
+  check('focused controls and #ui ignore W when shortcuts are enabled', !f2.active && f2.held.size === 0, `active ${f2.active}, held ${f2.held.size}`);
+  // Disabling shortcuts releases held keys and suppresses W/A/S/D/Q/E
+  sendKey('keydown', 'KeyW', canvas, { shiftKey: true });
+  const enteredOnW = f2.active && f2.held.has('forward') && f2.fast;
+  f2.setShortcutsEnabled(false);
+  const releasedOnDisable = f2.held.size === 0 && !f2.fast;
+  f2.cancel();
+  for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']) sendKey('keydown', code, canvas);
+  check('disabling shortcuts releases held keys and ignores W/A/S/D/Q/E', enteredOnW && releasedOnDisable && !f2.active && f2.held.size === 0, `active ${f2.active}, held ${f2.held.size}`);
+  // Arrow keys and Escape remain active when character shortcuts are disabled
+  sendKey('keydown', 'ArrowUp', canvas);
+  const arrowWorked = f2.active && f2.held.has('forward');
+  sendKey('keyup', 'ArrowUp', canvas);
+  // Escape on select or text input does not leave fly mode; Escape on Fly button does
+  sendKey('keydown', 'Escape', t('SELECT'));
+  sendKey('keydown', 'Escape', t('INPUT', 'text'));
+  const stayedOnForm = f2.active && !f2.leaving;
+  sendKey('keydown', 'Escape', t('BUTTON'));
+  const leftOnButton = f2.leaving;
+  check('arrow keys and Escape still work when character shortcuts are disabled', arrowWorked && stayedOnForm && leftOnButton, `arrow ${arrowWorked}, stayedOnForm ${stayedOnForm}, leftOnButton ${leftOnButton}`);
 }
 /* hand-over to the real orbit controls, set up as in src/scene.js */
 const orbit = (pos, target) => {

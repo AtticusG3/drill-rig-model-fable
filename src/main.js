@@ -112,9 +112,9 @@ fly.listen(renderer.domElement);
 
 // keyboard camera presets
 window.addEventListener('keydown', (e) => {
-  if (isTyping(e.target, e.code)) return;
+  if (!fly.shortcutsEnabled || isTyping(e.target, e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
   const idx = parseInt(e.key, 10) - 1;
-  if (idx >= 0 && idx < CAMERA_PRESETS.length && !e.ctrlKey && !e.metaKey) {
+  if (idx >= 0 && idx < CAMERA_PRESETS.length) {
     cameraRig.flyTo(CAMERA_PRESETS[idx]);
     ui.setCameraPreset(CAMERA_PRESETS[idx].id);
   }
