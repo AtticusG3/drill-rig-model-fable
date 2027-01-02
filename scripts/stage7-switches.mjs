@@ -6,6 +6,7 @@ import { makeRig, run, fmt, DepthRules, DT } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
+import { mulberry32 as rng } from '../src/site/terrain.js';
 
 const argv = process.argv;
 const SEEDS = argv.includes('--seeds') ? Number(argv[argv.indexOf('--seeds') + 1]) : 50;
@@ -16,18 +17,6 @@ const T_MIN = 5;
 const T_MAX = 900;
 const AFTER = 600;
 const t0 = Date.now();
-
-/** Seeded uniform generator (mulberry32). */
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /* ---------- start states (contract inputs.startStates), prepared once and copied ---------- */
 function prepared(stopAfter) {

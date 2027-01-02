@@ -3,10 +3,9 @@
 // Expected values are held here, not read from the simulator. Exit code 1 on any failure.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { makeRig, controllerMissing, run, spans, snap, fmt, Report, DepthRules, DT, L, RS } from './lib/stage7-harness.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const rep = new Report('stage 7 checks');
 const guard = (id, name, fn) => {
   try { fn(); } catch (e) { rep.check(id, name, false, `threw: ${e.message}`); }

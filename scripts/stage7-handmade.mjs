@@ -31,6 +31,7 @@ import { RigFeed } from './lib/rig-feed.mjs';
 import { needsHandOver } from '../src/sim/sequences.js';
 import { HANDOVER_REFUSAL } from '../src/sim/controller.js';
 import { STEP_LABELS } from '../src/sim/stepLabels.js';
+import { mulberry32 as rng } from '../src/site/terrain.js';
 
 const argv = process.argv;
 const arg = (k, d) => (argv.includes(k) ? Number(argv[argv.indexOf(k) + 1]) : d);
@@ -66,16 +67,6 @@ const NAMES = { 'Trip in': 'tripIn', 'Trip out': 'hoisting', Drilling: 'drilling
 const RUN_STAND = STEP_LABELS.runStand.text;
 const HANDOVER_TEXT = /Taking the string over from the live feed/;
 
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 const namedModes = (text) => Object.entries(NAMES).filter(([n]) => new RegExp(`\\b${n}\\b`, 'i').test(text)).map(([, id]) => id);
 const shownFactor = (s) => { const row = L.activities[s.activity]; return !row || row.basis === 'real' ? 1 : s.timeFactor; };
 

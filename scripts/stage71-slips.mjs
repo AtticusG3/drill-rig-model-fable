@@ -12,6 +12,7 @@ import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { elevatorShape } from '../src/sim/elevatorShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
 import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContract, lostRuns } from './lib/stage71-runs.mjs';
+import { installDomStub } from './lib/dom-stub.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -124,22 +125,7 @@ function oldShape(s) {
 }
 
 /* ---------------- roughneck: the drawn boxes of src/rig/floorEquipment.js ---------------- */
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
-}
-globalThis.document = globalThis.document || { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
-globalThis.window = globalThis.window || { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+installDomStub();
 const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
 const { collectBoxes } = await import('../src/validation.js');
 const floor = buildFloorEquipment();

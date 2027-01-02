@@ -224,7 +224,8 @@ export function buildMudSystem(hoist, bop) {
   L.mudTankZs.forEach((z, i) => {
     tanks.add(box(tl, th, tw, MATERIALS.tankGreen, tankX, th / 2, z));
     tankCentres.push(v3(tankX, th / 2, z));
-    tanks.add(box(tl - 0.2, 0.06, tw - 0.2, MATERIALS.mudBrown, tankX, th + 0.03, z));     // fluid surface
+    // fluid surface, from the -Z wall to the edge of the walkway: their tops are level, so they must not overlap
+    tanks.add(box(tl - 0.2, 0.06, tw - 1.0, MATERIALS.mudBrown, tankX, th + 0.03, z - 0.4));
     // skid runners
     for (const dz of [-tw / 2 + 0.2, tw / 2 - 0.2]) tanks.add(box(tl, 0.25, 0.3, MATERIALS.subSteel, tankX, 0.125, z + dz));
     // top walkway along the +Z edge with handrail, and stiffener ribs on the side
