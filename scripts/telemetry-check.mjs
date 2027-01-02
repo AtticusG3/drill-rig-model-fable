@@ -26,6 +26,77 @@ const T0 = 1.7e12;      // epoch ms base for message timestamps
   check('Aliases and per-channel units', near(v.snapshot(210).channels.blockHeight.value, 52 * 0.3048, 1e-3));
 }
 {
+  // Prototype-property unit names, whitespace/case variants, non-string unit values, and LiveDriver defense in depth
+  const v = new TelemetryValidator();
+  const d = new LiveDriver(v);
+  const state = createState();
+  deriveState(state);
+  d.attach(state);
+
+  v.ingest(JSON.stringify({ ts: T0 + 1000, blockHeight: 10, rpm: 60, slips: false }), 100);
+  d.update(state, 0.05, 100);
+
+  v.ingest(JSON.stringify({
+    ts: T0 + 1500, blockHeight: 10, rpm: 60, slips: false,
+    units: { blockHeight: 'constructor', rpm: '__proto__' },
+  }), 600);
+  const snap1 = d.update(state, 0.05, 600);
+  check('Prototype-property units (constructor, __proto__) keep channels and live state finite and raise unit flags',
+    Number.isFinite(snap1.channels.blockHeight.value) && Number.isFinite(snap1.channels.rpm.value)
+    && Number.isFinite(state.q) && Number.isFinite(state.rpm)
+    && hasFlag(snap1, 'blockHeight.unit') && hasFlag(snap1, 'rpm.unit'),
+    `block=${snap1.channels.blockHeight.value}, rpm=${snap1.channels.rpm.value}, q=${state.q}, s.rpm=${state.rpm}`);
+
+  // Whitespace-padded / uppercased prototype names and non-string unit values must not throw or produce NaN
+  const edgeUnits = [
+    { blockHeight: ' constructor ', rpm: '__PROTO__', spp: 'toString' },
+    { blockHeight: 123, rpm: 0, hookload: ['klbf'], torque: { a: 1 }, flow: false },
+  ];
+  let edgeOk = true;
+  let t = 1100;
+  for (const units of edgeUnits) {
+    t += 500;
+    v.ingest(JSON.stringify({ ts: T0 + t, blockHeight: 10, rpm: 60, spp: 5000, hookload: 400, torque: 10, flow: 1000, slips: false, units }), t);
+    const snap = d.update(state, 0.05, t);
+    if (!Number.isFinite(snap.channels.blockHeight.value) || !Number.isFinite(snap.channels.rpm.value)
+      || !Number.isFinite(state.q) || !Number.isFinite(state.rpm)
+      || !hasFlag(snap, 'blockHeight.unit') || !hasFlag(snap, 'rpm.unit')) {
+      edgeOk = false;
+    }
+  }
+  check('Padded/uppercased prototype units and non-string unit values are safely flagged without NaN', edgeOk);
+
+  // Unknown prototype unit on an uninitialized channel must not store NaN
+  const v2 = new TelemetryValidator();
+  v2.ingest(JSON.stringify({ ts: T0 + 1000, blockHeight: 10, rpm: 60, units: { blockHeight: 'constructor', rpm: 'valueOf' } }), 100);
+  const s2 = v2.snapshot(110);
+  check('Prototype-property unit on uninitialized channel never stores NaN',
+    Number.isFinite(s2.channels.blockHeight.value) && Number.isFinite(s2.channels.rpm.value)
+    && hasFlag(s2, 'blockHeight.unit') && hasFlag(s2, 'rpm.unit'));
+
+  // Overflow during unit conversion is rejected and holds the last good value
+  v2.ingest(JSON.stringify({ ts: T0 + 1500, spp: 5000 }), 600);
+  v2.ingest(JSON.stringify({ ts: T0 + 2000, spp: 1e308, units: { spp: 'mpa' } }), 1100);
+  const s3 = v2.snapshot(1110);
+  check('Non-finite value after unit conversion is rejected and holds last good value',
+    s3.channels.spp.value === 5000 && s3.channels.spp.quality === 'held' && hasFlag(s3, 'spp.invalid'));
+
+  // Defense in depth: LiveDriver ignores NaN q/rpm targets from a snapshot
+  const prevQ = state.q;
+  const prevRpm = state.rpm;
+  const fakeDriver = new LiveDriver({
+    snapshot: () => ({
+      link: 'live', ageMs: 0, channels: {}, q: Number.NaN, blockFresh: true,
+      slips: false, slipsSource: 'reported', rpm: Number.NaN, rpmReported: 0,
+      pumpsOn: false, onBottom: false, flags: [], stats: {},
+    }),
+  });
+  fakeDriver.attach(state);
+  fakeDriver.update(state, 0.05, 2000);
+  check('LiveDriver guards against non-finite snapshot q and rpm targets',
+    Number.isFinite(state.q) && Number.isFinite(state.rpm) && state.q === prevQ && state.rpm === prevRpm);
+}
+{
   const v = new TelemetryValidator();
   v.ingest({ ts: T0 + 1, blockHeight: 12, rpm: 80 }, 0);
   v.ingest({ ts: T0 + 200, blockHeight: 'abc', rpm: null }, 200);
