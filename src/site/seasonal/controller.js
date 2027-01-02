@@ -1,9 +1,17 @@
 import * as THREE from 'three';
 import { resolve, fromQuery } from './holidays.js';
 import { SITE_DAYS } from './catalogue.js';
-import { discard } from './kit.js';
 
 const RECHECK_MS = 30000;      // look at the date again this often, so a page left open changes day
+
+/** Take `group` out of the scene and free its geometry (inlined here so ./kit.js stays out of the entry bundle). */
+function discard(group) {
+  group.removeFromParent();
+  group.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+  });
+}
 
 /**
  * Runs the calendar easter eggs. The visitor's local date picks the day; the simulator's own clock
@@ -34,14 +42,18 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
  * Preview: ?egg=<id> or ?egg=off, &egg_date=YYYY-MM-DD (with THH:MM if wanted), and
  * &egg_overlay=<id> to add an overlay day to whatever is on.
  */
-export function createSeasonal({ rig, particles, days, search = '', now = () => new Date(), reducedMotion = () => false }) {
+export function createSeasonal({ rig, particles, days = [], dayLoaders = null, search = '', now = () => new Date(), reducedMotion = () => false }) {
   const modules = new Map(days.map((d) => [d.id, d]));
+  const loaders = new Map(dayLoaders ? Object.entries(dayLoaders) : []);
+  const pending = new Set();
+  const dropped = new Set();
+  const available = (id) => !dropped.has(id) && (modules.has(id) || loaders.has(id));
   const preview = fromQuery(search, { theme: 'egg', date: 'egg_date', overlay: 'egg_overlay' });
   // Only days with an egg compete, so one without cannot hide one that has. The list is fixed here: an egg
   // that breaks later leaves its day empty. A previewed id stays in, so ?egg=<id with no egg> shows nothing.
-  const candidates = SITE_DAYS.filter((h) => modules.has(h.id) || h.id === preview.force);
+  const candidates = SITE_DAYS.filter((h) => available(h.id) || h.id === preview.force);
   // an overlay previewed by itself: ?egg=<overlay id> shows that and no base day
-  const overlayId = (id) => candidates.some((h) => h.id === id && h.kind === 'overlay' && modules.has(id));
+  const overlayId = (id) => candidates.some((h) => h.id === id && h.kind === 'overlay' && available(id));
   const force = overlayId(preview.force) ? 'off' : preview.force;
   const asked = [...preview.withOverlays, preview.force].filter(overlayId);
   const opened = now().getTime();
@@ -72,21 +84,43 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
 
   // an egg that breaks is dropped for the session: it must never take the simulator down with it
   function fail(id, e) {
-    if (!modules.has(id)) return;      // already dropped and reported
-    state.error = `${id}: ${e.message}`;
-    console.warn(`Easter egg stopped (${state.error})`);
+    if (dropped.has(id)) return;      // already dropped and reported
+    dropped.add(id);
     modules.delete(id);
+    loaders.delete(id);
+    pending.delete(id);
+    state.error = `${id}: ${e && e.message ? e.message : e}`;
+    console.warn(`Easter egg stopped (${state.error})`);
     stop(id);
   }
 
   // Wraps a function that site code outside this controller will call. If it throws, the egg is dropped
   // and the caller gets `fallback`, then and on every later call.
   const guardFor = (id) => (fn, fallback) => (...args) => {
-    if (!modules.has(id)) return fallback;
+    if (dropped.has(id) || !modules.has(id)) return fallback;
     try { return fn(...args); } catch (e) { fail(id, e); return fallback; }
   };
 
+  function requestLoad(id) {
+    if (pending.has(id) || !loaders.has(id) || dropped.has(id)) return;
+    pending.add(id);
+    Promise.resolve()
+      .then(() => loaders.get(id)())
+      .then((mod) => {
+        pending.delete(id);
+        if (dropped.has(id)) return;
+        if (!mod || typeof mod.start !== 'function') throw new Error('invalid day module');
+        modules.set(id, mod);
+        loaders.delete(id);
+      })
+      .catch((e) => fail(id, e));
+  }
+
   function start(id) {
+    if (!modules.has(id)) {
+      requestLoad(id);
+      return;
+    }
     const group = new THREE.Group();
     group.name = `Seasonal:${id}`;
     const run = { group, handle: null };
@@ -108,7 +142,7 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
       state.overlayDays = [...new Set([...overlays.map((h) => h.id), ...asked])];
     }
     const allowed = rig.site.enabled && rig.animator.mode !== 'live';
-    const want = allowed ? [state.day, ...state.overlayDays].filter((id) => modules.has(id)) : [];
+    const want = allowed ? [state.day, ...state.overlayDays].filter((id) => available(id)) : [];
     const changed = reducedMotion() !== state.still;
     if (changed) state.still = !state.still;
     for (const id of [...runs.keys()]) if (changed || !want.includes(id)) stop(id);
