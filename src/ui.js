@@ -58,11 +58,15 @@ export function panelLine(animator) {
   return `${name}${sep} ${factorWords(animator.shownFactor)}`;
 }
 
-function slider(label, min, max, step, value, onInput, format = (v) => v.toFixed(1)) {
+function slider(label, min, max, step, value, onInput, format = (v) => v.toFixed(1), id) {
   const row = el('div', 'row');
   const lab = el('label', null, label);
   const input = el('input');
   input.type = 'range';
+  if (id) {
+    input.id = id;
+    lab.htmlFor = id;
+  }
   input.min = min;
   input.max = max;
   input.step = step;
@@ -77,18 +81,37 @@ function slider(label, min, max, step, value, onInput, format = (v) => v.toFixed
   return { row, input, val, format };
 }
 
-function select(label, options, onChange) {
+function select(label, options, onChange, id) {
   const row = el('div', 'row');
-  row.append(el('label', null, label));
+  const lab = el('label', null, label);
   const s = el('select');
+  if (id) {
+    s.id = id;
+    lab.htmlFor = id;
+  }
   for (const o of options) {
     const opt = el('option', null, o.name);
     opt.value = o.id;
     s.append(opt);
   }
   s.addEventListener('change', () => onChange(s.value));
-  row.append(s);
+  row.append(lab, s);
   return { row, select: s };
+}
+
+function textField(label, { value = '', spellcheck = false, id } = {}) {
+  const lab = el('label', 'field-label', label);
+  const input = el('input', 'text');
+  input.type = 'text';
+  input.spellcheck = spellcheck;
+  input.value = value;
+  if (id) {
+    input.id = id;
+    lab.htmlFor = id;
+  }
+  const row = el('div', 'row');
+  row.append(input);
+  return { label: lab, row, input };
 }
 
 function checkbox(label, checked, onChange) {
@@ -114,6 +137,19 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const root = document.getElementById('ui');
   root.innerHTML = '';
   const s = animator.state;
+  const usedIds = new Set();
+  function controlId(label) {
+    const slug = String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'control';
+    const base = `ui-${slug}`;
+    let id = base;
+    let n = 2;
+    while (usedIds.has(id)) id = `${base}-${n++}`;
+    usedIds.add(id);
+    return id;
+  }
+  const uiSlider = (label, min, max, step, value, onInput, format) => slider(label, min, max, step, value, onInput, format, controlId(label));
+  const uiSelect = (label, options, onChange) => select(label, options, onChange, controlId(label));
+  const uiTextField = (label, opts) => textField(label, { ...opts, id: controlId(label) });
 
   const header = el('div', 'panel-header');
   const headTop = el('div', 'head-top');
@@ -176,13 +212,13 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   /* ---------------- Rig controls ---------------- */
   const rigSec = el('div', 'section');
   rigSec.append(el('h2', null, 'Rig Controls'));
-  const mode = select('Mode', MODES, (v) => {
+  const mode = uiSelect('Mode', MODES, (v) => {
     animator.setMode(v);
     sync();
   });
-  const hoist = slider('Hoist position', LAYOUT.hoistMin, LAYOUT.hoistMax, 0.05, animator.hoistTarget, (v) => animator.setHoistTarget(v), (v) => `${v.toFixed(1)} m`);
-  const rpm = slider('RPM set-point', 0, 200, 1, s.rpmSet, (v) => { animator.setRPM(v); return s.rpmSet; }, (v) => `${Math.round(v)} rpm`);
-  const speed = slider('Sim speed', 0.25, 4, 0.25, animator.simSpeed, (v) => { animator.simSpeed = v; return v; }, (v) => `${v.toFixed(2)}×`);
+  const hoist = uiSlider('Hoist position', LAYOUT.hoistMin, LAYOUT.hoistMax, 0.05, animator.hoistTarget, (v) => animator.setHoistTarget(v), (v) => `${v.toFixed(1)} m`);
+  const rpm = uiSlider('RPM set-point', 0, 200, 1, s.rpmSet, (v) => { animator.setRPM(v); return s.rpmSet; }, (v) => `${Math.round(v)} rpm`);
+  const speed = uiSlider('Sim speed', 0.25, 4, 0.25, animator.simSpeed, (v) => { animator.simSpeed = v; return v; }, (v) => `${v.toFixed(2)}×`);
   // Plain words, always shown (no hover on phones): the panel line already includes this setting.
   const speedHint = el('div', 'row-hint', SIM_SPEED_HINT);
   speedHint.id = 'sim-speed-hint';
@@ -214,13 +250,13 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   /* ---------------- View controls ---------------- */
   const viewSec = el('div', 'section');
   viewSec.append(el('h2', null, 'View'));
-  const cam = select('Camera preset', CAMERA_PRESETS, (id) => {
+  const cam = uiSelect('Camera preset', CAMERA_PRESETS, (id) => {
     const p = CAMERA_PRESETS.find((c) => c.id === id);
     if (p) cameraRig.flyTo(p);
   });
   viewSec.append(cam.row);
   const dn = rig.dayNight;
-  const tod = slider('Time of day', 0, 24, 0.25, dn.state.time, (v) => { dn.setTime(v); return v; }, formatTime);
+  const tod = uiSlider('Time of day', 0, 24, 0.25, dn.state.time, (v) => { dn.setTime(v); return v; }, formatTime);
   viewSec.append(tod.row);
   viewSec.append(checkbox('Day / night cycle (24 h in 10 min)', dn.state.auto, (on) => { dn.state.auto = on; }));
   viewSec.append(checkbox('Show structural bracing', true, (on) => { rig.mast.bracing.visible = on; rig.sub.bracing.visible = on; }));
@@ -256,14 +292,14 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const live = rig.live;
   const liveSec = el('div', 'section');
   liveSec.append(el('h2', null, 'Live Telemetry'));
-  const urlInput = el('input', 'text');
-  urlInput.type = 'text';
-  urlInput.spellcheck = false;
   let savedUrl = null;
   try { savedUrl = localStorage.getItem('rigTelemetryUrl'); } catch { /* storage unavailable */ }
-  urlInput.value = savedUrl || 'ws://localhost:8787';
-  const urlRow = el('div', 'row');
-  urlRow.append(urlInput);
+  const urlField = uiTextField('Telemetry feed URL', {
+    value: savedUrl || 'ws://localhost:8787',
+    spellcheck: false,
+  });
+  const urlInput = urlField.input;
+  const urlRow = urlField.row;
   const btnConn = button('Connect', () => {
     if (live.client.state === 'disconnected') {
       const url = urlInput.value.trim();
@@ -276,7 +312,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
     sync();
   });
   urlRow.append(btnConn);
-  liveSec.append(urlRow);
+  liveSec.append(urlField.label, urlRow);
   const liveLine = el('div', 'status-line', 'Not connected. Run "npm run telemetry" for a simulated rig feed, then Connect.');
   liveSec.append(liveLine);
   const tele = el('div', 'tele');

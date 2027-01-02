@@ -246,6 +246,14 @@ button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 
 /* ---------- Live telemetry ---------- */
+.field-label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--text);
+}
+.field-label + .row {
+  margin-top: 0;
+}
 input.text {
   flex: 1;
   min-width: 0;
