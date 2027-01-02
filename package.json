@@ -15,7 +15,7 @@
     "check:effects": "node scripts/effects-check.mjs",
     "check:switches": "node scripts/run-checks.mjs switches",
     "check:elevator": "node scripts/run-checks.mjs elevator",
-    "check:slips": "node --max-old-space-size=2048 scripts/stage71-slips.mjs",
+    "check:slips": "node scripts/stage71-slips.mjs",
     "check:roughneck": "node scripts/stage71-roughneck.mjs",
     "check:hydraulics": "node scripts/stage71-hydraulics.mjs",
     "check:clearance": "node scripts/stage7-clearance.mjs && npm run check:elevator && npm run check:slips && npm run check:roughneck && npm run check:hydraulics",
