@@ -2,7 +2,7 @@
 
 # Textures
 
-> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2026-12-30 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2027-01-01 · **Owner:** @kevyn
 
 The site uses six photo-scanned texture sets, all under the CC0 1.0 public domain dedication. Rig geometry stays in code. The textures give the pad, the red earth, the rig mats and the deck plate their surfaces, and the wear pack gives every painted part its chips, rust and grime.
 
@@ -28,7 +28,7 @@ No texture comes from Google imagery, and none carries a logo, a real company na
 | File | Contents | Encoding |
 |---|---|---|
 | `<set>-albedo.ktx2` | sRGB colour, with large-scale light flattened so the repeat is harder to see | Basis ETC1S |
-| `<set>-nr.ktx2` | R, G: normal X and Y (OpenGL convention). B: roughness. A: occlusion | Basis UASTC, RDO, Zstandard |
+| `<set>-nr.ktx2` | R, G: normal X and Y (OpenGL convention). B: roughness. A: occlusion. Omitted for `earth`, which ships only `earth-albedo.ktx2` | Basis UASTC, RDO, Zstandard |
 | `wear-pack.ktx2` | R: grime. G: rust mask. B: chip height. A: rust tone | Basis UASTC, RDO, Zstandard |
 
 The Basis transcoder that ships with three.js (`three/examples/jsm/libs/basis/`) is bundled by Vite. The repo keeps no copy of it.
@@ -69,7 +69,7 @@ These are the spec 0002 limits, measured on the built files.
 
 | | Desktop | Phone | Limit |
 |---|---|---|---|
-| Texture download, with the Basis transcoder (wasm 527 kB, js 58 kB) | 6.52 MB + 0.59 MB = 7.11 MB | 1.69 MB + 0.59 MB = 2.28 MB | 8 MB and 3 MB |
+| Texture download, with the Basis transcoder (wasm 527 kB, js 58 kB) | 5.15 MB + 0.59 MB = 5.74 MB | 1.32 MB + 0.59 MB = 1.91 MB | 8 MB and 3 MB |
 
 ## See also
 
