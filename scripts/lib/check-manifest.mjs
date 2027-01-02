@@ -94,7 +94,7 @@ export const CHECK_MANIFEST = [
     estimatedSec: 15.6,
   },
 
-  // --- Fast tier (13 scripts from `check`, < 10 s each) ---
+  // --- Fast tier (17 scripts from `check`, < 10 s each) ---
   {
     id: 'stage7-livefeed',
     script: 'scripts/stage7-livefeed.mjs',
@@ -192,12 +192,44 @@ export const CHECK_MANIFEST = [
     estimatedSec: 0.3,
   },
   {
+    id: 'pad-mask-check',
+    script: 'scripts/pad-mask-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.4,
+  },
+  {
+    id: 'ui-check',
+    script: 'scripts/ui-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.3,
+  },
+  {
     id: 'textures-check',
     script: 'scripts/textures-check.mjs',
     args: [],
     tier: 'fast',
     suites: ['check', 'fast'],
     estimatedSec: 0.2,
+  },
+  {
+    id: 'animations-check',
+    script: 'scripts/animations-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.1,
+  },
+  {
+    id: 'telemetry-client-check',
+    script: 'scripts/telemetry-client-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.1,
   },
 
   // --- Secondary suites (not part of default `check`) ---
