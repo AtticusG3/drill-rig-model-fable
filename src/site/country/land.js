@@ -44,14 +44,15 @@ function washoutField(x, z) {
   return mask * (1 - smooth(w * 0.45, w, line));
 }
 function scaldField(x, z) {
-  const big = fbm(x, z, 120, 43, 3);
+  const big = fbm(x, z, 110, 43, 3);
   const lace = fbm(x, z, 14, 42, 2);
-  // scalds are patches out in the paddocks, not on the graded ground round the gate and pad
-  const away = smooth(70, 160, Math.hypot(x - 24, z - 70));
-  return smooth(0.64, 0.73, big + (lace - 0.5) * 0.12) * away;
+  // scalds are patches out in the paddocks, kept off the graded ground round the pad and gate
+  const away = smooth(64, 125, Math.hypot(x - 10, z - 20));
+  return smooth(0.56, 0.66, big + (lace - 0.5) * 0.14) * away;
 }
 function gravelField(x, z) {
-  return smooth(0.63, 0.71, fbm(x, z, 75, 51, 3) + (vnoise(x / 6, z / 6, 52) - 0.5) * 0.08);
+  const away = smooth(58, 95, Math.hypot(x, z));
+  return smooth(0.55, 0.65, fbm(x, z, 72, 51, 3) + (vnoise(x / 6, z / 6, 52) - 0.5) * 0.09) * away;
 }
 
 /**

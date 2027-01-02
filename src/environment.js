@@ -274,7 +274,7 @@ function buildRoad(g) {
   g.add(speed);
 }
 
-/** Fan of dry grass blades on a transparent background (alpha-tested tuft card). */
+/** Radiating spiky spinifex / dry tussock blades on a transparent background (alpha-tested tuft card). */
 function makeTuftTexture() {
   const rnd = mulberry32(2107);
   const w = 128;
@@ -285,16 +285,30 @@ function makeTuftTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, w, h);
   ctx.lineCap = 'round';
-  for (let i = 0; i < 46; i++) {
-    const x0 = w * (0.3 + rnd() * 0.4);
-    const lean = (rnd() - 0.5) * 1.5;
-    const len = h * (0.45 + rnd() * 0.5);
-    const shade = 150 + Math.floor(rnd() * 90);
-    ctx.strokeStyle = `rgb(${shade + 10},${shade},${Math.floor(shade * 0.72)})`;
-    ctx.lineWidth = 2 + rnd() * 2.5;
+  // Darker dense core at the base of the hummock
+  for (let i = 0; i < 24; i++) {
+    const x0 = w * (0.28 + rnd() * 0.44);
+    const lean = (x0 / w - 0.5) * 2.1 + (rnd() - 0.5) * 0.8;
+    const len = h * (0.28 + rnd() * 0.34);
+    const shade = 115 + Math.floor(rnd() * 55);
+    ctx.strokeStyle = `rgb(${shade + 12},${shade + 4},${Math.floor(shade * 0.78)})`;
+    ctx.lineWidth = 2.2 + rnd() * 2.2;
     ctx.beginPath();
     ctx.moveTo(x0, h);
-    ctx.quadraticCurveTo(x0 + lean * len * 0.25, h - len * 0.6, x0 + lean * len * 0.6, h - len);
+    ctx.quadraticCurveTo(x0 + lean * len * 0.35, h - len * 0.65, x0 + lean * len * 0.8, h - len);
+    ctx.stroke();
+  }
+  // Radiating spiky outer spinifex needles fanning outward into a low dome
+  for (let i = 0; i < 58; i++) {
+    const x0 = w * (0.24 + rnd() * 0.52);
+    const fan = (x0 / w - 0.5) * 2.6 + (rnd() - 0.5) * 0.9;
+    const len = h * (0.42 + rnd() * 0.52);
+    const shade = 175 + Math.floor(rnd() * 72);
+    ctx.strokeStyle = `rgb(${Math.min(255, shade + 10)},${shade},${Math.floor(shade * 0.8)})`;
+    ctx.lineWidth = 1.5 + rnd() * 2.0;
+    ctx.beginPath();
+    ctx.moveTo(x0, h);
+    ctx.quadraticCurveTo(x0 + fan * len * 0.32, h - len * 0.62, x0 + fan * len * 0.72, h - len * (0.85 + rnd() * 0.15));
     ctx.stroke();
   }
   const t = new THREE.CanvasTexture(c);
@@ -464,21 +478,30 @@ export function buildEnvironment() {
   sumpMud.position.set(12, 0.61, -20);
   g.add(sumpMud);
 
-  // grass tussocks: three crossed alpha-tested blade cards each, coloured green or straw per instance
+  // spinifex tussocks: three crossed, slightly splayed alpha-tested blade cards with outward-upward normals
   const tuftGeom = new THREE.BufferGeometry();
   {
     const p = [];
     const uvs = [];
     const nrm = [];
     const ix = [];
+    const nv = new THREE.Vector3();
     for (let k = 0; k < 3; k++) {
       const a = (k / 3) * Math.PI;
-      const cx = Math.cos(a) * 0.75;
-      const cz = Math.sin(a) * 0.75;
+      const cx = Math.cos(a) * 0.8;
+      const cz = Math.sin(a) * 0.8;
+      // Slight perpendicular splay so cards catch overhead sunlight as a low hummock
+      const sx = -Math.sin(a) * 0.14;
+      const sz = Math.cos(a) * 0.14;
       const v = p.length / 3;
-      p.push(-cx, 0, -cz, cx, 0, cz, cx, 0.85, cz, -cx, 0.85, -cz);
+      p.push(-cx, 0, -cz, cx, 0, cz, cx + sx, 0.78, cz + sz, -cx + sx, 0.78, -cz + sz);
       uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-      for (let n = 0; n < 4; n++) nrm.push(0, 1, 0);
+      // Outward-and-upward normals give soft volumetric shading across each tussock
+      const verts = [[-cx, 0.35, -cz], [cx, 0.35, cz], [cx + sx, 1.1, cz + sz], [-cx + sx, 1.1, -cz + sz]];
+      for (const [vx, vy, vz] of verts) {
+        nv.set(vx * 0.45, vy, vz * 0.45).normalize();
+        nrm.push(nv.x, nv.y, nv.z);
+      }
       ix.push(v, v + 1, v + 2, v, v + 2, v + 3, v, v + 2, v + 1, v, v + 3, v + 2);
     }
     tuftGeom.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
@@ -486,7 +509,7 @@ export function buildEnvironment() {
     tuftGeom.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
     tuftGeom.setIndex(ix);
   }
-  const grassMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeTuftTexture(), alphaTest: 0.45, roughness: 1 }));
+  const grassMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, map: makeTuftTexture(), alphaTest: 0.42, roughness: 0.96 }));
 
   /* ---- Trees, shrubs, grass, termite mounds, rocks and fallen branches (src/site/country/plants.js) ---- */
   const plants = buildPlants({ nearMargin: NEAR_SHADOW_MARGIN, grassMaterial: grassMat, grassGeometry: tuftGeom });

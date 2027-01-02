@@ -2,7 +2,7 @@
 
 # The country around the rig
 
-> **Type:** Reference · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** owner, developers and agents · **Last reviewed:** 2027-01-02 · **Owner:** @kevyn
 
 The scene is set on a fictional cattle station near Alpha, in the Desert Uplands of central western Queensland. This page lists what the country is made of, the sizes and colours used, and where each choice came from. The code is in `src/site/country/`.
 
@@ -11,17 +11,17 @@ The scene is set on a fictional cattle station near Alpha, in the Desert Uplands
 - The pad, the access road and gate, both truck routes and the stock bore sit on the same ground as before. The new relief fades to nothing over them, so their heights are unchanged (`reliefWeight` in `src/site/terrain.js`). The horse and cattle paddocks do take the new relief, and the animals follow it.
 - Trees, shrubs, mounds, rocks and branches stay off the strip of horse paddock used by the Melbourne Cup race (`onRaceLanes` in `src/site/country/plants.js`).
 - Plants and rocks cast shadows only within 60 m of the pad edge, as before (stage 4, S4-08). Far copies use simpler shapes.
-- Geometry is made in code. No new textures. The ground reuses the shared earth texture for grain and adds noise in world space, so it does not repeat.
+- Geometry and foliage textures are made in code (no external downloads). Leafy trees and shrubs split into opaque woody trunks/limbs and instanced alpha-tested leaf-cluster cards using a seeded 256×256 procedural `CanvasTexture` and spherical outward normals. The ground reuses the shared earth texture for grain, adds world-space noise so it does not repeat, and varies roughness across dusty red soil, baked claypan scalds and ironstone gibber lag.
 - The station is fictional. It follows the general pattern of a central Queensland homestead and copies no real property, road or rail line.
 
 ## Ground
 
 | Ground | Colour (sRGB) | Where |
 |---|---|---|
-| Red-orange soil | `#b85a33`, duller `#9c5a3c` | Everywhere, with mottling |
-| Dry grass over soil, seen from a distance | straw `#a88a5c`, green-gold `#7f7f48` | Where the grass cover is thick |
-| Scald, bare crusted ground | `#cf9a76` | Patches with lacy edges |
-| Ironstone gravel lag | `#7e4430` | Patches, with dark rocks on them |
+| Red-orange soil | `#ae5c3a`, duller `#915940` | Everywhere, with mottling |
+| Dry grass over soil, seen from a distance | straw `#b3976b`, muted olive `#7d804c` | Where the grass cover is thick |
+| Scald, bare crusted claypan | `#d8bfa0` | Patches with lacy edges and smoother sun-baked roughness |
+| Ironstone gibber lag | `#5c372a` | Patches, with dark rocks and fine pebble speckle |
 | Washout bank, crumbling laterite | `#b2552e`, undercut `#7a3a22` | Along washouts |
 | Pale sandy wash | `#e0b590` | Washout bottoms |
 | Creek bed | `#ab8e74` | The dry creek |
@@ -46,7 +46,7 @@ Trees are open and irregular, clumped in streaks along the drainage grain, thick
 
 ## Grass
 
-Separate tussocks, mixed green and straw, knee-high where the cover is thick and short and thin on eroded ground. Scalds, washout bottoms, the creek bed and the station yards have little or none.
+Separate spinifex and dry tussocks in dry-straw, golden-ochre and muted olive, grouped into natural drifts, fuller where the cover is thick and low and sparse on eroded or stony ground. Scalds, washout bottoms, the creek bed and the station yards have little or none.
 
 ## Termite mounds
 

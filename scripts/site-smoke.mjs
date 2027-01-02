@@ -127,7 +127,7 @@ let shadowFail = 0;
     // the pad windrow is one continuous mesh (src/site/padWindrow.js), not instanced lumps
     if (o.isMesh && o.name === 'PadWindrow' && o.receiveShadow && o.castShadow) bermOk = true;
     if (!o.isInstancedMesh) return;
-    if (o.material && o.material.alphaTest > 0 && o.castShadow) grassShadow++;
+    if ((o.name === 'GrassNear' || o.name === 'GrassFar') && o.castShadow) grassShadow++;
     if (o.material === MATERIALS.rigMat && o.castShadow) matsOk = true;
   });
   const keepOk = grassShadow === 0 && bermOk && matsOk;

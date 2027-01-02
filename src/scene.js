@@ -96,8 +96,8 @@ export function createScene(container) {
   container.appendChild(labelRenderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xdccbb6);
-  scene.fog = new THREE.Fog(0xdccbb6, 280, 1250);     // warm dust haze matched to the sky horizon
+  scene.background = new THREE.Color(0xe0ceb8);
+  scene.fog = new THREE.Fog(0xe0ceb8, 180, 980);     // warm dust haze matched to the sky horizon
 
   // Image-based lighting baked from the procedural sky (blue above, red earth below)
   // so steel reflects the real surroundings. Call once the sky exists.

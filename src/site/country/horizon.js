@@ -67,8 +67,9 @@ function skylineMaterial(fogShare, key) {
 
 export function buildHorizon() {
   const meshes = [];
-  const rangeMat = skylineMaterial(0.9, 'country-skyline-ranges');
-  const mat = skylineMaterial(0.88, 'country-skyline-trees');
+  const rangeMat = skylineMaterial(0.92, 'country-skyline-ranges');
+  const farTreeMat = skylineMaterial(0.86, 'country-skyline-trees');
+  const nearTreeMat = skylineMaterial(0.76, 'country-skyline-trees-near');
 
   // Ranges: low and long. West (the Divide) is nearer and a little higher; east is a faint line.
   // Angle 0 is +x (east), so west is about pi. Heights in metres at 1150 m read as about 0.5 to 1.5
@@ -93,7 +94,7 @@ export function buildHorizon() {
     // a low continuous scrub line under the gaps, so the ground's far edge never shows against the haze
     return 3.5 + open * (4 + big * 10 + (leaf - 0.5) * 8);
   };
-  const trees = new THREE.Mesh(ringStrip(1100, 2400, crowns, 0x58603f, 0x6c7448, -3, 20, 4), mat);
+  const trees = new THREE.Mesh(ringStrip(1100, 2400, crowns, 0x58603f, 0x6c7448, -3, 20, 4), farTreeMat);
   trees.name = 'HorizonTreeLine';
   meshes.push(trees);
   // a nearer, sparser line to break the edge and give depth
@@ -102,7 +103,7 @@ export function buildHorizon() {
     const on = THREE.MathUtils.smoothstep(g, 0.5, 0.58);
     return on * (6 + 10 * fbm(Math.cos(a) * 600, Math.sin(a) * 600, 4, 422, 2));
   };
-  const trees2 = new THREE.Mesh(ringStrip(1000, 2600, near, 0x4c5636, 0x646d42, -3, 30, 5), mat);
+  const trees2 = new THREE.Mesh(ringStrip(1000, 2600, near, 0x4c5636, 0x646d42, -3, 30, 5), nearTreeMat);
   trees2.name = 'HorizonTreeLineNear';
   meshes.push(trees2);
 
