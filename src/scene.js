@@ -185,7 +185,7 @@ export function createScene(container) {
     resize();
   }
   window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+  window.screen?.orientation?.addEventListener?.('change', () => setTimeout(resize, 250));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
   return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale };
