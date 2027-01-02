@@ -107,6 +107,21 @@ function button(label, onClick, cls = 'btn') {
   return b;
 }
 
+function attachHint(control, id, text, cls = 'row-hint') {
+  const hint = el('div', cls, text);
+  hint.id = id;
+  control.setAttribute('aria-describedby', id);
+  return hint;
+}
+
+function setTeleValue(span, valueText, quality, badgeText = null) {
+  span.className = `q-${quality}`;
+  span.textContent = valueText;
+  if (badgeText) {
+    span.append(document.createTextNode(' '), el('span', 'q-badge', `(${badgeText})`));
+  }
+}
+
 /**
  * Dark control-room panel: rig controls, view controls, diagnostics.
  */
@@ -184,22 +199,20 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const rpm = slider('RPM set-point', 0, 200, 1, s.rpmSet, (v) => { animator.setRPM(v); return s.rpmSet; }, (v) => `${Math.round(v)} rpm`);
   const speed = slider('Sim speed', 0.25, 4, 0.25, animator.simSpeed, (v) => { animator.simSpeed = v; return v; }, (v) => `${v.toFixed(2)}×`);
   // Plain words, always shown (no hover on phones): the panel line already includes this setting.
-  const speedHint = el('div', 'row-hint', SIM_SPEED_HINT);
-  speedHint.id = 'sim-speed-hint';
-  speed.input.setAttribute('aria-describedby', speedHint.id);
+  const speedHint = attachHint(speed.input, 'sim-speed-hint', SIM_SPEED_HINT);
   rigSec.append(mode.row, hoist.row, rpm.row, speed.row, speedHint);
 
   const btnRot = button('Start rotation', () => { animator.toggleRotation(); sync(); });
   const btnPipe = button('Build stands', () => { animator.startTransfer(); sync(); });
   const btnTripIn = button('Trip in', () => { animator.setMode('tripIn'); sync(); });
-  btnTripIn.title = 'Run racked stands back to bottom on the trip tank';
+  const tripInHint = attachHint(btnTripIn, 'trip-in-hint', 'Trip in: run racked stands back to bottom on the trip tank.');
   const btnPause = button('Pause', () => { animator.paused = !animator.paused; sync(); });
   const btnReset = button('Reset', () => { animator.reset(); sync(); });
   const btns = el('div', 'btn-row');
   btns.append(btnRot, btnPipe, btnTripIn);
   const btns2 = el('div', 'btn-row');
   btns2.append(btnPause, btnReset);
-  rigSec.append(btns, btns2);
+  rigSec.append(btns, tripInHint, btns2);
   const opLine = el('div', 'status-line op', '');
   rigSec.append(opLine);
   const status = el('div', 'status-line', 'Ready.');
@@ -283,7 +296,8 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const teleRows = {};
   for (const [key, label] of [['blockHeight', 'Block height'], ['rpm', 'String RPM'], ['slips', 'Slips'], ['hookload', 'Hookload'], ['wob', 'Weight on bit'], ['torque', 'Torque'], ['spp', 'Standpipe pressure'], ['flow', 'Flow in'], ['bitDepth', 'Bit depth'], ['holeDepth', 'Hole depth']]) {
     const row = el('div', 'row');
-    const v = el('span', 'q-missing', '–');
+    const v = el('span');
+    setTeleValue(v, '–', 'missing', 'missing');
     row.append(el('span', null, label), v);
     teleRows[key] = v;
     tele.append(row);
@@ -322,14 +336,20 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
     liveLine.className = `status-line ${cls}`;
     for (const [key, span] of Object.entries(teleRows)) {
       if (key === 'slips') {
-        span.textContent = snap.link === 'none' ? '–' : `${snap.slips ? 'SET' : 'out'}${snap.slipsSource === 'reported' ? '' : ` (${snap.slipsSource})`}`;
-        span.className = snap.link === 'none' ? 'q-missing' : snap.slipsSource === 'reported' ? 'q-good' : snap.slipsSource === 'inferred' ? 'q-clamped' : 'q-held';
+        if (snap.link === 'none') {
+          setTeleValue(span, '–', 'missing', 'missing');
+        } else {
+          const quality = snap.slipsSource === 'reported' ? 'good' : snap.slipsSource === 'inferred' ? 'clamped' : 'held';
+          setTeleValue(span, snap.slips ? 'SET' : 'out', quality, snap.slipsSource === 'reported' ? null : snap.slipsSource);
+        }
         continue;
       }
       const ch = snap.channels[key];
-      span.textContent = ch.value === null ? '–' : `${ch.value.toFixed(ch.digits)} ${ch.unit}`;
-      span.className = `q-${ch.quality}`;
-      span.title = ch.note || ch.quality;
+      if (ch.value === null) {
+        setTeleValue(span, '–', ch.quality || 'missing', ch.quality || 'missing');
+      } else {
+        setTeleValue(span, `${ch.value.toFixed(ch.digits)} ${ch.unit}`, ch.quality, ch.quality === 'good' ? null : ch.quality);
+      }
     }
     const flags = [...snap.flags, ...live.driver.activeFlags(now)].slice(0, 6);
     flagBox.innerHTML = '';
@@ -382,7 +402,15 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   flyBox.id = 'fly';
   const flyBtn = button('Fly', () => { if (fly.active && !fly.leaving) fly.leave(); else fly.enter(); });
   flyBtn.setAttribute('aria-pressed', 'false');
-  flyBtn.title = 'Look anywhere, including straight up, and fly around the site';
+  const flyHint = attachHint(flyBtn, 'fly-hint', 'Look anywhere, including straight up, and fly around the site', 'fly-hint');
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (document.activeElement === flyBtn || flyBox.matches(':hover')) {
+      flyBox.classList.add('hint-dismissed');
+    }
+  });
+  flyBtn.addEventListener('blur', () => flyBox.classList.remove('hint-dismissed'));
+  flyBox.addEventListener('mouseleave', () => flyBox.classList.remove('hint-dismissed'));
   const pad = el('div', 'fly-pad');
   pad.hidden = true;
   if (IS_TOUCH) {
@@ -400,7 +428,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
       pad.append(b);
     }
   }
-  flyBox.append(pad, flyBtn);
+  flyBox.append(pad, flyBtn, flyHint);
   document.body.append(flyBox);
   // keep the buttons above the bottom sheet, whatever height its text gives it
   const placeFly = () => flyBox.style.setProperty('--sheet', `${portraitSheet.matches ? Math.round(root.getBoundingClientRect().height) : 0}px`);
