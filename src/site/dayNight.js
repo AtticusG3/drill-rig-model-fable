@@ -9,7 +9,7 @@ const C = (hex) => new THREE.Color(hex);
 const KEY = {
   zenithDay: C(0x1f5cb5), zenithNight: C(0x03060d), zenithDusk: C(0x2b3c72),
   horizonDay: C(0x9cc4e8), horizonNight: C(0x0a111e), horizonDusk: C(0xf0a06a),
-  hazeDay: C(0xe2cdb4), hazeNight: C(0x090d15), hazeDusk: C(0xf2955a),
+  hazeDay: C(0xe0ceb8), hazeNight: C(0x05070c), hazeDusk: C(0xeb9258),
   groundDay: C(0xb8724e), groundNight: C(0x070605),
   envGroundDay: C(0x7d6a5f),
   sunHigh: C(0xfff0d8), sunLow: C(0xff8a4a), moon: C(0x9db4e0),
@@ -118,6 +118,14 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     skyMat.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.groundDay, day);
     envSky.material.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.envGroundDay, day);
     fogColor.copy(skyMat.uniforms.haze.value);
+    if (scene.fog && scene.fog.isFog) {
+      // Pull aerial haze closer by day and low sun so mid-ground scrub and ranges separate cleanly;
+      // push fog far back at night with dark hazeNight so off-pad ground stays <= 3% luminance (V9).
+      const dayNear = THREE.MathUtils.lerp(180, 155, dusk * 0.7);
+      const dayFar = THREE.MathUtils.lerp(980, 880, dusk * 0.7);
+      scene.fog.near = THREE.MathUtils.lerp(340, dayNear, day);
+      scene.fog.far = THREE.MathUtils.lerp(1400, dayFar, day);
+    }
     if (scene.background && scene.background.isColor) scene.background.copy(fogColor);
 
     /* ---- sun by day, moon by night (one shadow-casting light) ---- */

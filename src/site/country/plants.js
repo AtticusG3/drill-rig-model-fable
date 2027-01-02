@@ -42,9 +42,9 @@ function keepClear(x, z, margin) {
 /*  Species. h: height range m. Placement weights by ground.          */
 /* ------------------------------------------------------------------ */
 // Colours are sRGB, read from the owner's photos and checked against the descriptions in the sources.
-const IRONBARK = { bark: 0x2f2a26, upper: 0x3a3430, base: 0x262220, leaf: 0x8e9a6c, open: 0.6, crown: 0.4, slender: 1.1 };      // Eucalyptus melanophloia: near-black furrowed bark, silvery grey-green crown
-const POPLAR_BOX = { bark: 0x77706a, upper: 0x9c978f, base: 0x625b54, leaf: 0x768c48, open: 0.3, crown: 0.55, clumps: 18 };      // Eucalyptus populnea: grey fibrous box bark, glossy bright green crown
-const CREEK_GUM = { bark: 0xd8d4ca, upper: 0xe2dfd6, base: 0x8a7e6e, leaf: 0x7a9068, open: 0.55, crown: 0.6, lean: 0.22, slender: 1.25, clumps: 16 };   // Eucalyptus camaldulensis: smooth white to grey, multi-stemmed, leaning
+const IRONBARK = { bark: 0x2f2a26, upper: 0x3a3430, base: 0x262220, leaf: 0x8e9a6c, open: 0.6, crown: 0.4, slender: 1.1, cells: [0, 1] };      // Eucalyptus melanophloia: near-black furrowed bark, silvery grey-green crown
+const POPLAR_BOX = { bark: 0x77706a, upper: 0x9c978f, base: 0x625b54, leaf: 0x768c48, open: 0.3, crown: 0.55, clumps: 18, cells: [0, 1, 2] }; // Eucalyptus populnea: grey fibrous box bark, glossy bright green crown
+const CREEK_GUM = { bark: 0xd8d4ca, upper: 0xe2dfd6, base: 0x8a7e6e, leaf: 0x7a9068, open: 0.55, crown: 0.6, lean: 0.22, slender: 1.25, clumps: 16, cells: [0, 1] };   // Eucalyptus camaldulensis: smooth white to grey, multi-stemmed, leaning
 
 /** Build a shape at full detail for near copies, or in its simple distant version. */
 const lod = (make) => (low) => (low ? lowDetail(make) : make());
@@ -84,15 +84,19 @@ function kinds() {
 /**
  * Instances of one kind, gathered as (variant, near or far) buckets, then built into instanced
  * meshes. Near instances are within `nearMargin` of the pad edge and cast shadows; far ones do not
- * and use the low detail shape.
+ * and use the low detail shape. Split shapes ({ wood, leaf }) build paired opaque-wood and
+ * alpha-tested-leaf instanced meshes sharing the same transforms.
  */
 class Batches {
-  constructor(name, kind, material, nearMargin, shadowKind) {
+  constructor(name, kind, material, nearMargin, shadowKind, { leafMaterial = null, leafShadowKind = shadowKind, tintWood = true } = {}) {
     this.name = name;
     this.kind = kind;
     this.material = material;
+    this.leafMaterial = leafMaterial;
     this.nearMargin = nearMargin;
     this.shadowKind = shadowKind;
+    this.leafShadowKind = leafShadowKind;
+    this.tintWood = tintWood;
     this.items = [];
   }
   add(variant, x, y, z, rotY, sx, sy, sz, colour, tilt = 0, tiltDir = 0) {
@@ -102,6 +106,24 @@ class Batches {
     if (this.kind.farAs && !insidePad(x, z, this.nearMargin)) v = this.kind.farAs[v];
     this.items.push({ variant: v, x, y, z, rotY, sx, sy, sz, colour: colour.clone(), tilt, tiltDir });
   }
+  _makeMesh(geom, mat, list, name, near, shadowKind, tint) {
+    const mesh = new THREE.InstancedMesh(geom, mat, list.length);
+    const neutral = new THREE.Color(1, 1, 1);
+    list.forEach((it, i) => {
+      _e.set(Math.cos(it.tiltDir) * it.tilt, it.rotY, Math.sin(it.tiltDir) * it.tilt, 'YXZ');
+      _q.setFromEuler(_e);
+      mesh.setMatrixAt(i, _m.compose(_p.set(it.x, it.y, it.z), _q, _s.set(it.sx, it.sy, it.sz)));
+      mesh.setColorAt(i, tint ? it.colour : neutral);
+    });
+    mesh.castShadow = near && this.kind.shadow;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.name = name;
+    mesh.userData.shadowKind = shadowKind;
+    mesh.userData.nearShadow = near && this.kind.shadow;
+    mesh.computeBoundingSphere();
+    return mesh;
+  }
   build() {
     const out = [];
     const nv = this.kind.variants.length;
@@ -109,26 +131,148 @@ class Batches {
       for (let v = 0; v < nv; v++) {
         const list = this.items.filter((it) => it.variant === v && insidePad(it.x, it.z, this.nearMargin) === near);
         if (!list.length) continue;
-        const geom = this.kind.variants[v](!near);
-        const mesh = new THREE.InstancedMesh(geom, this.material, list.length);
-        list.forEach((it, i) => {
-          _e.set(Math.cos(it.tiltDir) * it.tilt, it.rotY, Math.sin(it.tiltDir) * it.tilt, 'YXZ');
-          _q.setFromEuler(_e);
-          mesh.setMatrixAt(i, _m.compose(_p.set(it.x, it.y, it.z), _q, _s.set(it.sx, it.sy, it.sz)));
-          mesh.setColorAt(i, it.colour);
-        });
-        mesh.castShadow = near && this.kind.shadow;
-        mesh.receiveShadow = true;
-        mesh.frustumCulled = false;
-        mesh.name = `${this.name}${near ? 'Near' : 'Far'}${v}`;
-        mesh.userData.shadowKind = this.shadowKind;
-        mesh.userData.nearShadow = near && this.kind.shadow;
-        mesh.computeBoundingSphere();
-        out.push(mesh);
+        const shape = this.kind.variants[v](!near);
+        const tag = `${near ? 'Near' : 'Far'}${v}`;
+        if (shape && shape.wood && shape.leaf && this.leafMaterial) {
+          out.push(this._makeMesh(shape.wood, this.material, list, `${this.name}Wood${tag}`, near, this.shadowKind, this.tintWood));
+          out.push(this._makeMesh(shape.leaf, this.leafMaterial, list, `${this.name}Leaf${tag}`, near, this.leafShadowKind, true));
+        } else {
+          out.push(this._makeMesh(shape, this.material, list, `${this.name}${tag}`, near, this.shadowKind, true));
+        }
       }
     }
     return out;
   }
+}
+
+/**
+ * Seeded procedural 256x256 foliage-card atlas (2x2 quadrants, crisp alpha cutouts):
+ *   top-left (cell 0) & top-right (cell 1): drooping lanceolate eucalypt leaf sprigs
+ *   bottom-left (cell 2): fuller gum / bottle-tree leaf cluster
+ *   bottom-right (cell 3): fine shrub / acacia / cypress-regrowth foliage
+ * Painted in high-value neutral tones so species vertex colours and instance tints multiply cleanly.
+ */
+function makeLeafCardTexture() {
+  const rnd = mulberry32(2112);
+  const size = 256;
+  const half = size / 2;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  ctx.lineCap = 'round';
+
+  const drawLanceolateLeaf = (x, y, len, wid, ang, shade) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    // Slight sickle curve characteristic of drooping eucalypt leaves
+    const bend = (rnd() - 0.5) * wid * 1.1;
+    ctx.fillStyle = `rgb(${shade},${Math.min(255, shade + 6)},${Math.max(0, shade - 8)})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(wid + bend, len * 0.38, bend * 0.6, len);
+    ctx.quadraticCurveTo(-wid + bend, len * 0.38, 0, 0);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Cells 0 & 1: open drooping lanceolate eucalypt sprigs (top row in WebGL UV: y = 0..128)
+  for (let cell = 0; cell < 2; cell++) {
+    const ox = cell * half;
+    const oy = 0;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox + 2, oy + 2, half - 4, half - 4);
+    ctx.clip();
+    // Fine branching twigs radiating from upper-centre
+    const cx = ox + half * (0.46 + rnd() * 0.08);
+    const cy = oy + half * 0.2;
+    const twigs = 5;
+    for (let t = 0; t < twigs; t++) {
+      const a = Math.PI * 0.22 + (t / (twigs - 1)) * Math.PI * 0.56 + (rnd() - 0.5) * 0.16;
+      const tLen = half * (0.48 + rnd() * 0.24);
+      const ex = cx + Math.cos(a) * tLen;
+      const ey = cy + Math.sin(a) * tLen;
+      ctx.strokeStyle = 'rgb(142,136,124)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo((cx + ex) * 0.5, (cy + ey) * 0.5 - 6, ex, ey);
+      ctx.stroke();
+
+      // Hanging lanceolate leaves along each twig
+      const nLeaves = 6 + Math.floor(rnd() * 3);
+      for (let k = 0; k < nLeaves; k++) {
+        const f = 0.2 + (k / (nLeaves - 1)) * 0.82;
+        const lx = cx + (ex - cx) * f + (rnd() - 0.5) * 7;
+        const ly = cy + (ey - cy) * f + (rnd() - 0.5) * 6;
+        // Leaves hang mostly downward with natural splay
+        const lAng = (rnd() - 0.5) * 0.95 + (lx - cx) * 0.008;
+        const lLen = 19 + rnd() * 14;
+        const lWid = 4.2 + rnd() * 2.4;
+        const shade = 196 + Math.floor(rnd() * 54);
+        drawLanceolateLeaf(lx, ly, lLen, lWid, lAng, shade);
+      }
+    }
+    // Extra outer hanging sprigs for perforated silhouette
+    for (let k = 0; k < 14; k++) {
+      const a = rnd() * Math.PI * 2;
+      const r = 14 + rnd() * 36;
+      const lx = ox + half * 0.5 + Math.cos(a) * r;
+      const ly = oy + half * 0.44 + Math.sin(a) * r * 0.82;
+      drawLanceolateLeaf(lx, ly, 16 + rnd() * 12, 3.8 + rnd() * 2.2, (rnd() - 0.5) * 1.1, 188 + Math.floor(rnd() * 62));
+    }
+    ctx.restore();
+  }
+
+  // Cell 2 (bottom-left: x = 0..128, y = 128..256): fuller gum / bottle-tree cluster
+  {
+    const ox = 0;
+    const oy = half;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox + 2, oy + 2, half - 4, half - 4);
+    ctx.clip();
+    const cx = ox + half * 0.5;
+    const cy = oy + half * 0.46;
+    for (let k = 0; k < 46; k++) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.pow(rnd(), 0.7) * 42;
+      const lx = cx + Math.cos(a) * r;
+      const ly = cy + Math.sin(a) * r * 0.85;
+      const lAng = (rnd() - 0.5) * 1.4 + Math.cos(a) * 0.35;
+      drawLanceolateLeaf(lx, ly, 16 + rnd() * 11, 4.6 + rnd() * 2.4, lAng, 186 + Math.floor(rnd() * 64));
+    }
+    ctx.restore();
+  }
+
+  // Cell 3 (bottom-right: x = 128..256, y = 128..256): fine shrub / acacia / regrowth foliage
+  {
+    const ox = half;
+    const oy = half;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox + 2, oy + 2, half - 4, half - 4);
+    ctx.clip();
+    const cx = ox + half * 0.5;
+    const cy = oy + half * 0.5;
+    for (let k = 0; k < 64; k++) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.pow(rnd(), 0.75) * 44;
+      const lx = cx + Math.cos(a) * r;
+      const ly = cy + Math.sin(a) * r;
+      const lAng = a - Math.PI * 0.5 + (rnd() - 0.5) * 0.9;
+      drawLanceolateLeaf(lx, ly, 11 + rnd() * 9, 3.0 + rnd() * 1.8, lAng, 182 + Math.floor(rnd() * 68));
+    }
+    ctx.restore();
+  }
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
 }
 
 /**
@@ -187,17 +331,30 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
   const K = kinds();
   const rnd = mulberry32(5150);
   const woodMat = registerMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
-  const leafMat = registerMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  const leafCardTex = makeLeafCardTexture();
+  const leafCardMat = registerMaterial(new THREE.MeshStandardMaterial({
+    vertexColors: true, map: leafCardTex, alphaTest: 0.38, roughness: 0.88, metalness: 0,
+  }));
+  const opaquePlantMat = registerMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 }));
   const moundMat = registerMaterial(makeMoundMaterial());
   const rockMat = registerMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, flatShading: true }));
 
-  // Trees mix bark and leaf in one geometry and use the flat shaded leaf material. The shadow
-  // kinds are the ones the far-shadow check in scripts/site-smoke.mjs counts: dead trees are bare
-  // trunks and limbs, so they report as tree trunks.
+  // Leafy trees and shrubs split into opaque woody trunks/limbs and alpha-tested leaf-cluster cards.
+  // The shadow kinds match scripts/site-smoke.mjs: trunks report as TreeTrunks, canopies as TreeCanopy,
+  // and shrubs as Scrub.
   const batch = {};
-  for (const k of ['ironbark', 'poplarBox', 'creekGum', 'bottleTree']) batch[k] = new Batches(`Tree_${k}`, K[k], leafMat, nearMargin, 'TreeCanopy');
+  for (const k of ['ironbark', 'poplarBox', 'creekGum', 'bottleTree']) {
+    batch[k] = new Batches(`Tree_${k}`, K[k], woodMat, nearMargin, 'TreeTrunks', {
+      leafMaterial: leafCardMat, leafShadowKind: 'TreeCanopy', tintWood: false,
+    });
+  }
   batch.deadTree = new Batches('Tree_deadTree', K.deadTree, woodMat, nearMargin, 'TreeTrunks');
-  for (const k of ['sapling', 'wattle', 'pear']) batch[k] = new Batches(`Shrub_${k}`, K[k], leafMat, nearMargin, 'Scrub');
+  for (const k of ['sapling', 'wattle']) {
+    batch[k] = new Batches(`Shrub_${k}`, K[k], woodMat, nearMargin, 'Scrub', {
+      leafMaterial: leafCardMat, leafShadowKind: 'Scrub', tintWood: false,
+    });
+  }
+  batch.pear = new Batches('Shrub_pear', K.pear, opaquePlantMat, nearMargin, 'Scrub');
   batch.mound = new Batches('TermiteMound', K.mound, moundMat, nearMargin, 'TermiteMounds');
   batch.rock = new Batches('Rock', K.rock, rockMat, nearMargin, 'Rocks');
   batch.branch = new Batches('FallenBranch', K.branch, woodMat, nearMargin, 'Rocks');
@@ -384,23 +541,35 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     batch.branch.add(Math.floor(rnd() * 8), x, terrainHeight(x, z), z, rnd() * 6.28, len, len * 0.9, len, _c.copy(white).offsetHSL(0, 0, (rnd() - 0.5) * 0.1));
   }
 
-  /* ---- grass: separate green and straw tussocks, patchy on eroded ground ---- */
+  /* ---- spinifex & dry tussock grass: dry-straw, golden-ochre and muted olive in natural drifts ---- */
   const grass = { near: [], far: [] };
-  const straw = new THREE.Color(0xd4bf8e);
-  const greenC = new THREE.Color(0xa0ad62);
-  const greenDark = new THREE.Color(0x6f8a45);
+  const straw = new THREE.Color(0xcfb886);
+  const ochre = new THREE.Color(0xc2985a);
+  const olive = new THREE.Color(0x7d8452);
+  const oliveDark = new THREE.Color(0x5e6940);
   for (let i = 0; i < 90000 && grass.near.length + grass.far.length < 8000; i++) {
     const [x, z] = ring(57, 460, 1.3);
     if (keepClear(x, z, 2)) continue;
     const L = landInfo(x, z);
+    // Group spinifex into irregular natural drifts, leaving bare claypan/gibber/red-soil gaps
+    const drift = THREE.MathUtils.smoothstep(fbm(x, z, 26, 317, 2), 0.34, 0.68);
     // fade out with distance rather than stopping at a line
     const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 300, 460);
-    if (rnd() > (L.cover * 0.95 + L.creekBank * 0.3) * (1 - far)) continue;
-    const isGreen = rnd() < 0.18 + L.green * 0.55;
-    _c.copy(isGreen ? (rnd() < 0.5 ? greenC : greenDark) : straw).offsetHSL((rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.14);
-    // tussocks are knee-high where the cover is thick, short and thin on eroded ground
-    const sc = (0.35 + rnd() * 0.45) * (0.55 + L.cover * 0.75);
-    const item = { x, y: terrainHeight(x, z) - 0.03, z, r: rnd() * Math.PI, sx: sc * 1.4, sy: sc * (1.2 + rnd() * 0.5), c: _c.clone() };
+    if (rnd() > (L.cover * (0.35 + 0.85 * drift) + L.creekBank * 0.35) * (1 - far)) continue;
+    // Dominantly dry-straw and golden-ochre on open ground; muted olive in drainage drifts & near creek
+    const oliveChance = 0.08 + L.green * 0.24 + L.creekNear * 0.25;
+    const tonePick = rnd();
+    if (tonePick < oliveChance) {
+      _c.copy(rnd() < 0.6 ? olive : oliveDark);
+    } else if (tonePick < oliveChance + (1 - oliveChance) * 0.48) {
+      _c.copy(ochre);
+    } else {
+      _c.copy(straw);
+    }
+    _c.offsetHSL((rnd() - 0.5) * 0.025, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.14);
+    // Spinifex forms low, broad spiky hummocks; taller where cover is thick, compact on stony ground
+    const sc = (0.36 + rnd() * 0.46) * (0.55 + L.cover * 0.72);
+    const item = { x, y: terrainHeight(x, z) - 0.03, z, r: rnd() * Math.PI, sx: sc * (1.35 + rnd() * 0.55), sy: sc * (0.72 + rnd() * 0.48), c: _c.clone() };
     (insidePad(x, z, nearMargin) ? grass.near : grass.far).push(item);
   }
   const grassMeshes = [];
