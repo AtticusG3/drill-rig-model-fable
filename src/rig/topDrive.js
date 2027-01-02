@@ -151,8 +151,8 @@ export function buildHoistingAssembly(mast) {
     return m;
   });
   // The elevator is drawn from the shared shape (src/sim/elevatorShape.js): one mesh per primitive,
-  // built once from the primitive's fixed sizes and moved every frame by the primitive's frame. The
-  // meshes sit in world space in this group, which stays at the origin.
+  // built once from the primitive's fixed sizes and moved when articulation changes. The meshes sit
+  // in hoist-local Y (q = 0) inside this group, which translates vertically by q under linkGroup.
   const elevator = new THREE.Group();
   elevator.name = 'Elevator';
   linkGroup.add(elevator);
@@ -174,9 +174,10 @@ export function buildHoistingAssembly(mast) {
   }
   function placeGroups(shape) { placeGroupMeshes(shape, elevatorBuilt); }
 
-  /* ---------------- Elevator door and link tilt hydraulics (world space) ---------------- */
+  /* ---------------- Elevator door and link tilt hydraulics (hoist-local Y) ---------------- */
   // From the shared shape (src/sim/hydraulicsShape.js): one mesh per rigid group and material, built
-  // once and only moved; the hoses rewrite their vertices each frame in one chain.
+  // once and moved when articulation changes; hoses rewrite vertices only on articulation changes,
+  // and the group translates vertically by q under linkGroup.
   const hydraulics = new THREE.Group();
   hydraulics.name = 'Hydraulics';
   linkGroup.add(hydraulics);
@@ -229,13 +230,16 @@ export function buildHoistingAssembly(mast) {
   const _w = new THREE.Vector3();
   const _E = new THREE.Vector3();
   const _up = new THREE.Vector3();
+  const _upArr = [0, 1, 0];
   const _m = new THREE.Matrix4();
   let lastQ = NaN;
-  // inputs of the shared elevator shape, filled from the rig state on every update
-  const st = { q: 20, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: YAW_WELL };
-  // the values the elevator, links and hydraulics were last drawn for (q, linkTilt, elevator,
-  // handlerYaw, elevatorUp x, y, z); NaN never equals anything, so the first update always draws
-  const poseKey = [NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+  const linkBaseY = [0, 0];
+  // inputs of the shared elevator shape, filled from the rig state on every update (q stays 0 so
+  // shapes are built in hoist-local Y and vertical travel only shifts group/link Y positions)
+  const st = { q: 0, linkTilt: 0, elevator: 0, elevatorUp: [0, 1, 0], handlerYaw: YAW_WELL };
+  // the articulation values the elevator, links and hydraulics were last drawn for (linkTilt,
+  // elevator, handlerYaw, elevatorUp x, y, z); NaN never equals anything, so the first update draws
+  const poseKey = [NaN, NaN, NaN, NaN, NaN, NaN];
 
   const api = {
     group,
@@ -259,7 +263,8 @@ export function buildHoistingAssembly(mast) {
      * it the elevator hangs in line with the links and the handler keeps its last turn.
      */
     update(q, quillAngle, tilt, elevatorClosed, pose = null) {
-      if (q !== lastQ) {
+      const qChanged = q !== lastQ;
+      if (qChanged) {
         const dq = Number.isNaN(lastQ) ? 0 : q - lastQ;
         lastQ = q;
         group.position.set(0, q, 0);
@@ -277,31 +282,44 @@ export function buildHoistingAssembly(mast) {
         _w.copy(serviceLoopLocal);
         body.localToWorld(_w);
         serviceLoop.update(mast.serviceLoopAnchor, _w);
+        elevator.position.y = q;
+        hydraulics.position.y = q;
       }
       rotating.rotation.y = -quillAngle;      // positive is to the right, clockwise from above
 
-      // elevator pose: the shared shape's inputs, from the rig state when given
-      st.q = q;
+      // elevator pose: the shared shape's inputs, from the rig state when given (evaluated at q = 0)
+      st.q = 0;
       st.linkTilt = tilt;
       st.elevator = elevatorClosed;
       if (pose && pose.elevatorUp) st.elevatorUp = pose.elevatorUp;
       else {
-        elevatorPoint(q, tilt, _E);
-        st.elevatorUp = _up.set(0, q + L.linkPivotLocal - _E.y, -_E.z).normalize().toArray();
+        elevatorPoint(0, tilt, _E);
+        _up.set(0, L.linkPivotLocal - _E.y, -_E.z).normalize().toArray(_upArr);
+        st.elevatorUp = _upArr;
       }
       if (pose && Number.isFinite(pose.handlerYaw)) st.handlerYaw = pose.handlerYaw;
       handlerGroup.rotation.y = st.handlerYaw;
-      // the elevator, links and hydraulics read only q, linkTilt, elevator, elevatorUp and handlerYaw:
-      // rebuild their shapes only when one of those changes, so a still frame makes no garbage
+      // the elevator, links and hydraulics shapes depend only on linkTilt, elevator, elevatorUp and
+      // handlerYaw (vertical travel q is applied via position.y): rebuild only when articulation changes
       const k = poseKey, u = st.elevatorUp;
-      if (k[0] === st.q && k[1] === st.linkTilt && k[2] === st.elevator && k[3] === st.handlerYaw && k[4] === u[0] && k[5] === u[1] && k[6] === u[2] && elevatorMeshes.length) return;
-      k[0] = st.q; k[1] = st.linkTilt; k[2] = st.elevator; k[3] = st.handlerYaw; k[4] = u[0]; k[5] = u[1]; k[6] = u[2];
-      const shape = elevatorShape(st);
-      if (!elevatorMeshes.length) buildElevator(shape);
-      placeGroups(shape);
-      // links from the handler's link ears to the elevator's link ears
-      for (const { sx, top, bottom } of linkEnds(st, shape.frame)) updateBeam(links[sx < 0 ? 0 : 1], top, bottom, LINK_RADIUS);
-      placeHydraulics(hydraulicsShape(st));
+      const poseChanged = !(k[0] === st.linkTilt && k[1] === st.elevator && k[2] === st.handlerYaw && k[3] === u[0] && k[4] === u[1] && k[5] === u[2] && elevatorMeshes.length);
+      if (poseChanged) {
+        k[0] = st.linkTilt; k[1] = st.elevator; k[2] = st.handlerYaw; k[3] = u[0]; k[4] = u[1]; k[5] = u[2];
+        const shape = elevatorShape(st);
+        if (!elevatorMeshes.length) buildElevator(shape);
+        placeGroups(shape);
+        // links from the handler's link ears to the elevator's link ears (at q = 0, then shifted by q)
+        for (const { sx, top, bottom } of linkEnds(st, shape.frame)) {
+          const i = sx < 0 ? 0 : 1;
+          updateBeam(links[i], top, bottom, LINK_RADIUS);
+          linkBaseY[i] = links[i].position.y;
+        }
+        placeHydraulics(hydraulicsShape(st));
+      }
+      if (qChanged || poseChanged) {
+        links[0].position.y = linkBaseY[0] + q;
+        links[1].position.y = linkBaseY[1] + q;
+      }
     },
 
     /**
