@@ -6,6 +6,8 @@
  */
 import * as THREE from 'three';
 import { registerMaterial, MATERIALS, makeNoiseTexture } from '../../materials.js';
+import { IS_TOUCH } from '../../scene.js';
+import { FINISH_TEXTURES, NOISE_SIZE } from '../../finish/textures.js';
 import { terrainHeight } from '../terrain.js';
 import { landInfo, soilTint } from './land.js';
 import { fbm, vnoise } from './noise.js';
@@ -91,35 +93,52 @@ function groundColour(x, z, out) {
 
 /** Earth material: shared earth texture for grain (brightness only), world noise against repeats. */
 function makeEarthMaterial() {
+  // procedural noise maps do not need 8x anisotropic filtering: bumpMap is sampled 3x per pixel
+  // by dHdxy_fwd() and earth.map is only used by CountryGround (matches finish/textures.js tiers)
+  const earthMap = MATERIALS.earth.map;
+  if (earthMap) earthMap.anisotropy = IS_TOUCH ? 1 : 2;
+  const bumpMap = makeNoiseTexture({ base: '#808080', variation: 120, repeat: 90, seed: 2105 });
+  bumpMap.anisotropy = 1;
   const m = new THREE.MeshStandardMaterial({
-    map: MATERIALS.earth.map, roughness: 1, metalness: 0, vertexColors: true,
-    bumpMap: makeNoiseTexture({ base: '#808080', variation: 120, repeat: 90, seed: 2105 }), bumpScale: 0.5,
+    map: earthMap, roughness: 1, metalness: 0, vertexColors: true,
+    bumpMap, bumpScale: 0.5,
   });
+  const invNoise = (1 / NOISE_SIZE).toFixed(8);
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uCountryNoise = FINISH_TEXTURES.noise;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vCountryPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCountryPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec3 vCountryPos;
-float cHash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 15731.743); }
-float cNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), f.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}`)
+uniform sampler2D uCountryNoise;
+varying vec3 vCountryPos;`)
       .replace('#include <map_fragment>', `
+float countryDist = length(vCountryPos - cameraPosition);
 #ifdef USE_MAP
-  vec3 tex = texture2D(map, vMapUv).rgb;
-  float lum = dot(tex, vec3(0.299, 0.587, 0.114));
-  // the earth texture's mean brightness in linear light is about 0.18
-  float grain = clamp(1.0 + (lum - 0.18) * 2.2, 0.7, 1.3);
-  vec2 wp = vCountryPos.xz;
-  float n = cNoise(wp * 0.31) * 0.55 + cNoise(wp * 1.3 + 7.0) * 0.3 + cNoise(wp * 4.1 - 3.0) * 0.15;
-  float fadeN = 1.0 - smoothstep(60.0, 420.0, length(vCountryPos - cameraPosition));
-  diffuseColor.rgb *= mix(1.0, grain * (0.84 + 0.32 * n), fadeN);
+  float fadeN = 1.0 - smoothstep(60.0, 420.0, countryDist);
+  if (fadeN > 0.001) {
+    vec3 tex = texture2D(map, vMapUv).rgb;
+    float lum = dot(tex, vec3(0.299, 0.587, 0.114));
+    // the earth texture's mean brightness in linear light is about 0.18
+    float grain = clamp(1.0 + (lum - 0.18) * 2.2, 0.7, 1.3);
+    vec2 wp = vCountryPos.xz;
+    float n = texture2D(uCountryNoise, wp * ${(0.31 / NOISE_SIZE).toFixed(8)}).r * 0.55
+            + texture2D(uCountryNoise, (wp * 1.3 + 7.0) * ${invNoise}).r * 0.3
+            + texture2D(uCountryNoise, (wp * 4.1 - 3.0) * ${invNoise}).r * 0.15;
+    diffuseColor.rgb *= mix(1.0, grain * (0.84 + 0.32 * n), fadeN);
+  }
+#endif`)
+      .replace('#include <normal_fragment_maps>', `
+#ifdef USE_BUMPMAP
+  // bump texels are ~3.9 cm wide and mipmap to flat grey past ~90 m; fade out and skip dHdxy_fwd()
+  float bumpFade = 1.0 - smoothstep(90.0, 160.0, countryDist);
+  if (bumpFade > 0.001) {
+    normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() * bumpFade, faceDirection );
+  }
 #endif`);
   };
-  m.customProgramCacheKey = () => 'country-earth-1';
+  m.customProgramCacheKey = () => 'country-earth-2';
   return registerMaterial(m);
 }
 
