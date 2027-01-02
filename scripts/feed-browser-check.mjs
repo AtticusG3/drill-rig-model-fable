@@ -170,6 +170,134 @@ try {
   }
   const stale = await page.evaluate(() => { window.rig.live.validator.configure({ staleAfterMs: 4321 }); return window.rig.live.validator.config.staleAfterMs; });
   check('Console route rig.live.validator.configure({ staleAfterMs: 4321 }) still works', stale === 4321, `staleAfterMs ${stale}`);
+
+  // Accessibility checks: button hints (no title, valid aria-describedby) and WCAG 1.4.13 fly-hint
+  const hints = await page.evaluate(() => {
+    const tripBtn = [...document.querySelectorAll('#ui button')].find((b) => b.textContent.trim() === 'Trip in');
+    const flyBtn = document.querySelector('#fly > button.btn');
+    const describe = (btn) => {
+      if (!btn) return null;
+      const id = btn.getAttribute('aria-describedby');
+      const target = id ? document.getElementById(id) : null;
+      return {
+        hasTitle: btn.hasAttribute('title'),
+        describedBy: id,
+        targetText: target ? target.textContent.trim() : '',
+        targetVisible: target ? getComputedStyle(target).display !== 'none' : false,
+      };
+    };
+    return { trip: describe(tripBtn), fly: describe(flyBtn) };
+  });
+  check('Trip in button has no title and exposes visible aria-describedby target',
+    hints.trip && !hints.trip.hasTitle && hints.trip.describedBy === 'trip-in-hint' && hints.trip.targetText.length > 0 && hints.trip.targetVisible,
+    JSON.stringify(hints.trip));
+  check('Fly button has no title and exposes valid aria-describedby target',
+    hints.fly && !hints.fly.hasTitle && hints.fly.describedBy === 'fly-hint' && hints.fly.targetText.length > 0,
+    JSON.stringify(hints.fly));
+
+  const flyBtnBox = await page.evaluate(() => {
+    const r = document.querySelector('#fly > button.btn').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(flyBtnBox.x, flyBtnBox.y);
+  const flyHover = await page.evaluate(() => {
+    const hint = document.getElementById('fly-hint');
+    const r = hint.getBoundingClientRect();
+    return { open: getComputedStyle(hint).display !== 'none', x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  });
+  await page.mouse.move(flyHover.x, flyHover.y, { steps: 5 });
+  const flyHintHoverOpen = await page.evaluate(() => getComputedStyle(document.getElementById('fly-hint')).display !== 'none');
+  await page.mouse.move(0, 0);
+  const flyAfterLeave = await page.evaluate(() => getComputedStyle(document.getElementById('fly-hint')).display === 'none');
+  check('Fly hint appears on hover, stays open when hovered, and hides on pointer leave',
+    flyHover.open && flyHintHoverOpen && flyAfterLeave,
+    `hoverBtn=${flyHover.open}, hoverHint=${flyHintHoverOpen}, afterLeave=${flyAfterLeave}`);
+
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => document.querySelector('#fly > button.btn').focus());
+  const flyFocusOpen = await page.evaluate(() => {
+    const btn = document.querySelector('#fly > button.btn');
+    const hint = document.getElementById('fly-hint');
+    return { focusVisible: btn.matches(':focus-visible'), visible: getComputedStyle(hint).display !== 'none' };
+  });
+  await page.keyboard.press('Escape');
+  const flyAfterEsc = await page.evaluate(() => {
+    const btn = document.querySelector('#fly > button.btn');
+    const hint = document.getElementById('fly-hint');
+    return { hidden: getComputedStyle(hint).display === 'none', focusKept: document.activeElement === btn };
+  });
+  check('Fly hint appears on keyboard focus-visible and Escape dismisses it without moving focus',
+    flyFocusOpen.focusVisible && flyFocusOpen.visible && flyAfterEsc.hidden && flyAfterEsc.focusKept,
+    `focus=${JSON.stringify(flyFocusOpen)}, afterEsc=${JSON.stringify(flyAfterEsc)}`);
+
+  // Accessibility checks: telemetry quality text badges (WCAG 1.4.1) and no title attribute
+  const badges = await page.evaluate(() => {
+    const v = window.rig.live.validator;
+    const ui = window.rigApp.ui;
+    const readRows = () => Object.fromEntries([...document.querySelectorAll('#ui .tele .row')].map((r) => {
+      const label = r.children[0].textContent.trim();
+      const val = r.children[1];
+      const badge = val.querySelector('.q-badge');
+      return [label, {
+        text: val.textContent.trim(),
+        cls: val.className,
+        badge: badge ? badge.textContent.trim() : null,
+        hasTitle: val.hasAttribute('title'),
+      }];
+    }));
+
+    // Pause live client so no further WS frames interfere while checking validator states
+    window.rig.live.client.disconnect();
+    window.rig.animator.setMode('idle');
+    v.reset();
+    let t = performance.now() + 10000;
+    ui.update(0.016, t);
+    const missing = readRows();
+
+    v.ingest({ blockHeight: 15, rpm: 120, slips: false, hookload: 720, wob: 100, spp: 17500, flow: 2300 }, t);
+    t += 500;
+    ui.update(0.016, t);
+    const mixed = readRows();
+
+    // Held rpm (non-numeric while fresh)
+    v.ingest({ rpm: 'bad' }, t);
+    t += 500;
+    ui.update(0.016, t);
+    const held = readRows();
+
+    // Clamped blockHeight (above crown-saver oper max) and stale wob (after channelStaleMs)
+    v.ingest({ blockHeight: 39, flow: 2300 }, t + 7000);
+    t += 7500;
+    ui.update(0.016, t);
+    const states = readRows();
+
+    // Inferred slips (no slips reported, hookload carries string)
+    v.reset();
+    v.ingest({ blockHeight: 15, hookload: 720 }, t);
+    t += 500;
+    ui.update(0.016, t);
+    const inferred = readRows();
+
+    return { missing, mixed, held, states, inferred };
+  });
+  const noTitles = [badges.missing, badges.mixed, badges.held, badges.states, badges.inferred]
+    .every((m) => Object.values(m).every((r) => !r.hasTitle));
+  check('Telemetry rows have no title attributes', noTitles);
+  check('Missing telemetry channels and slips render "– (missing)" badge',
+    badges.missing['Block height'].text === '– (missing)' && badges.missing['Block height'].badge === '(missing)'
+    && badges.missing.Slips.text === '– (missing)' && badges.missing.Slips.badge === '(missing)',
+    `block=${JSON.stringify(badges.missing['Block height'])}, slips=${JSON.stringify(badges.missing.Slips)}`);
+  check('Good telemetry channels render plain value with no badge, while missing channels show (missing)',
+    badges.mixed['Block height'].cls === 'q-good' && badges.mixed['Block height'].badge === null && badges.mixed['Block height'].text === '15.00 m'
+    && badges.mixed.Torque.cls === 'q-missing' && badges.mixed.Torque.badge === '(missing)' && badges.mixed.Torque.text === '– (missing)',
+    `block=${JSON.stringify(badges.mixed['Block height'])}, torque=${JSON.stringify(badges.mixed.Torque)}`);
+  check('Non-good telemetry states (clamped, held, stale, inferred) render explicit text badges',
+    badges.states['Block height'].cls === 'q-clamped' && badges.states['Block height'].badge === '(clamped)'
+    && badges.held['String RPM'].cls === 'q-held' && badges.held['String RPM'].badge === '(held)'
+    && badges.states['Weight on bit'].cls === 'q-stale' && badges.states['Weight on bit'].badge === '(stale)'
+    && badges.inferred.Slips.cls === 'q-clamped' && badges.inferred.Slips.badge === '(inferred)',
+    `clamped=${badges.states['Block height'].text} | held=${badges.held['String RPM'].text} | stale=${badges.states['Weight on bit'].text} | slips=${badges.inferred.Slips.text}`);
+
   const xssAtEnd = await page.evaluate(() => window.__xss ?? null);
   check('No feed script ran by the end of the run', xssAtEnd === null, `window.__xss = ${JSON.stringify(xssAtEnd)}`);
   check('No uncaught page errors from load to the end of the run', pageErrors.length === 0, pageErrors.join(' | '));
