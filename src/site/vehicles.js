@@ -3,7 +3,8 @@ import { MATERIALS, registerMaterial } from '../materials.js';
 import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, cylZ, beamBetween, v3 } from '../geometry.js';
 import { makeSign } from './signs.js';
-import { terrainHeight, roadCenterX, GATE_Z, WIND, mulberry32 } from './terrain.js';
+import { terrainHeight, GATE_Z, WIND, mulberry32 } from './terrain.js';
+import { buildRoadRoute, pointAtRoute } from './route.js';
 
 const paint = (color, roughness = 0.5, metalness = 0.15) => registerMaterial(new THREE.MeshStandardMaterial({ color, roughness, metalness }));
 const M = {
@@ -138,54 +139,37 @@ const PAD_ROUTES = {
 };
 
 function buildRoute(kind) {
-  const pts = [];
-  for (let z = ROUTE_START_Z; z > GATE_Z + 10; z -= 14) pts.push(v3(roadCenterX(z) - LANE, 0, z));
-  for (const [x, z] of PAD_ROUTES[kind]) pts.push(v3(x, 0, z));
-  for (let z = GATE_Z + 14; z <= ROUTE_START_Z; z += 14) pts.push(v3(roadCenterX(z) + LANE, 0, z));
-  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-  curve.arcLengthDivisions = pts.length * 60;
-  const length = curve.getLength();
-  const n = Math.ceil(length / DS);
-  const samples = curve.getSpacedPoints(n);
-  const ds = length / n;
-
-  // speed limit per sample: road speed, pad speed, cornering limit, then a braking pass
-  const vmax = new Float32Array(n + 1);
-  for (let i = 0; i <= n; i++) {
-    const a = samples[Math.max(0, i - 6)];
-    const b = samples[i];
-    const c = samples[Math.min(n, i + 6)];
-    const h1 = Math.atan2(b.x - a.x, b.z - a.z);
-    const h2 = Math.atan2(c.x - b.x, c.z - b.z);
-    let dh = Math.abs(h2 - h1);
-    if (dh > Math.PI) dh = 2 * Math.PI - dh;
-    const kappa = dh / (6 * ds);
-    const base = THREE.MathUtils.lerp(5.5, 13, THREE.MathUtils.smoothstep(b.z, GATE_Z + 25, GATE_Z + 90));
-    vmax[i] = Math.max(2.2, Math.min(base, kappa > 1e-4 ? Math.sqrt(1.5 / kappa) : 99));
-  }
   const stops = [];
-  if (kind === 'fuel') {
-    let best = 0;
-    let bestD = Infinity;
-    for (let i = 0; i <= n; i++) {
-      const d = samples[i].distanceTo(FUEL_STOP);
-      if (d < bestD - 1e-6) { bestD = d; best = i; }
-      if (bestD < 0.5 && d > 3) break;      // first pass only
-    }
-    stops.push({ index: best, hold: 16 });
-    vmax[best] = 0.35;
-  }
-  for (let i = n - 1; i >= 0; i--) vmax[i] = Math.min(vmax[i], Math.sqrt(vmax[i + 1] * vmax[i + 1] + 2 * 1.8 * ds));
-  return { kind, samples, n, ds, length, vmax, stops };
+  const route = buildRoadRoute({
+    startZ: ROUTE_START_Z,
+    inboundEndZ: GATE_Z + 10,
+    outboundStartZ: GATE_Z + 14,
+    stepZ: 14,
+    lane: LANE,
+    middlePoints: PAD_ROUTES[kind],
+    sampleSpacing: DS,
+    divisionsPerPoint: 60,
+    baseSpeed: (b) => THREE.MathUtils.lerp(5.5, 13, THREE.MathUtils.smoothstep(b.z, GATE_Z + 25, GATE_Z + 90)),
+    minSpeed: 2.2,
+    cornerAccel: 1.5,
+    brakeDecel: 1.8,
+    beforeBrake: kind === 'fuel' ? ({ samples, n, vmax }) => {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i <= n; i++) {
+        const d = samples[i].distanceTo(FUEL_STOP);
+        if (d < bestD - 1e-6) { bestD = d; best = i; }
+        if (bestD < 0.5 && d > 3) break;      // first pass only
+      }
+      stops.push({ index: best, hold: 16 });
+      vmax[best] = 0.35;
+    } : undefined,
+  });
+  return { kind, ...route, stops };
 }
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
-function pointAt(route, s, out) {
-  const f = THREE.MathUtils.clamp(s / route.ds, 0, route.n - 1e-6);
-  const i = Math.floor(f);
-  return out.copy(route.samples[i]).lerp(route.samples[i + 1], f - i);
-}
 
 /**
  * Minimum plan clearance between the truck body swept along the on-pad part of a
@@ -347,7 +331,7 @@ export function buildTraffic(particles) {
     let s = 0;
     if (near) {
       // begin part-way down the road so the arrival is quick
-      while (s < route.length && pointAt(route, s, _a).z > 215) s += 5;
+      while (s < route.length && pointAtRoute(route, s, _a).z > 215) s += 5;
       if (state.roadUser && !state.roadUser.clear(_a)) s = 0;      // someone is there: come from the far end
     }
     state.active = { truck, route, s, v: route.vmax[Math.floor(s / route.ds)], hold: 0, stopIdx: 0, lastWet: -1e9, spin: 0 };
@@ -367,8 +351,8 @@ export function buildTraffic(particles) {
   const _rear = new THREE.Vector3();
   function place(a, dt, t) {
     const { truck, route } = a;
-    pointAt(route, a.s + 3.1, _front);
-    pointAt(route, a.s - 2.6, _rear);
+    pointAtRoute(route, a.s + 3.1, _front);
+    pointAtRoute(route, a.s - 2.6, _rear);
     const heading = Math.atan2(_front.x - _rear.x, _front.z - _rear.z);
     const g = truck.group;
     g.position.set((_front.x + _rear.x) / 2, 0, (_front.z + _rear.z) / 2);
