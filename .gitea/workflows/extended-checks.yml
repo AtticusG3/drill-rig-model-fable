@@ -1,0 +1,55 @@
+name: extended-checks
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extended-checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  extended:
+    name: extended (${{ matrix.name }})
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: eggs
+            script: check:eggs
+          - name: clearance
+            script: check:clearance
+          - name: switches
+            script: check:switches
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
+      - name: Run ${{ matrix.script }}
+        shell: bash
+        env:
+          SUITE_NAME: ${{ matrix.name }}
+          SUITE_SCRIPT: ${{ matrix.script }}
+        run: |
+          set -euo pipefail
+          mkdir -p .stage/extended
+          npm run "$SUITE_SCRIPT" 2>&1 | tee ".stage/extended/${SUITE_NAME}.log"
+      - name: Upload ${{ matrix.name }} logs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: extended-checks-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .stage/extended/${{ matrix.name }}.log
+          if-no-files-found: ignore

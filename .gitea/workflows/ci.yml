@@ -33,3 +33,77 @@ jobs:
         run: npm run smoke
       - name: Build
         run: npm run build
+
+  changes:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 5
+    outputs:
+      browser: ${{ steps.filter.outputs.browser }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect browser-relevant changes
+        id: filter
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_BASE_REF:-}" ] && git rev-parse --verify "origin/${GITHUB_BASE_REF}" >/dev/null 2>&1; then
+            diff_range="origin/${GITHUB_BASE_REF}...HEAD"
+          elif [ -n "${PR_BASE_SHA:-}" ] && git rev-parse --verify "${PR_BASE_SHA}" >/dev/null 2>&1; then
+            diff_range="${PR_BASE_SHA}...HEAD"
+          else
+            diff_range="HEAD~1...HEAD"
+          fi
+          changed=false
+          while IFS= read -r file; do
+            case "$file" in
+              src/telemetry/*|src/ui.js|src/main.js|src/styles.css|index.html|scripts/feed-browser-check.mjs|scripts/stage7-browser-check.mjs)
+                changed=true
+                echo "Matched browser check path: $file"
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$diff_range")
+          echo "browser=${changed}" >> "$GITHUB_OUTPUT"
+
+  browser-checks:
+    needs: changes
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !cancelled() && !startsWith(github.head_ref, 'gh-pr/') && (github.event_name != 'pull_request' || (needs.changes.result == 'success' && needs.changes.outputs.browser == 'true')) }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright Chromium and system dependencies
+        if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: npx playwright-core install --with-deps chromium
+      - name: Feed safety and panel browser checks
+        run: npm run check:browser
+      - name: Upload browser check outputs on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: browser-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .stage/7/browser
+          if-no-files-found: ignore
+

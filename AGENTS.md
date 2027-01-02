@@ -20,12 +20,21 @@ covers the architecture, world layout, procedures and telemetry format.
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
 | Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
 | Build | `npm run build` | Output goes to `dist/` |
-| Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
+| Feed safety and panel browser checks | `npm run check:browser` | Runs in `ci.yml` on pushes to `main`, `workflow_dispatch`, and PRs touching telemetry, UI or browser check files. Needs Chromium locally, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
+| Seasonal easter-egg checks | `npm run check:eggs` | Runs all seasonal day modules in Node. Runs nightly on `main` and on `workflow_dispatch` in `extended-checks.yml` |
+| Clearance and mechanism checks | `npm run check:clearance` | Slow headless clearance, elevator, slips (`--max-old-space-size=2048`), roughneck and hydraulics suite. Runs nightly on `main` and on `workflow_dispatch` in `extended-checks.yml` |
+| Mode-switch and live-feed suite | `npm run check:switches` | Slow seeded mode-switch and 200-case live-feed suite. Runs nightly on `main` and on `workflow_dispatch` in `extended-checks.yml` |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
-`check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
-or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
-in the PR what you looked at.
+`check`, `smoke` and `build` must pass before you push. CI runs them in `.gitea/workflows/ci.yml`
+(`checks` job) on every push to `main` and every pull request. The `browser-checks` job in `ci.yml`
+runs `check:browser` on pushes to `main`, manual dispatch, and pull requests touching
+`src/telemetry/**`, `src/ui.js`, `src/main.js`, `src/styles.css`, `index.html`,
+`scripts/feed-browser-check.mjs`, or `scripts/stage7-browser-check.mjs`. Nightly scheduled runs on
+`main` and manual dispatches of `.gitea/workflows/extended-checks.yml` run `check:eggs`,
+`check:clearance` and `check:switches` in parallel (`scripts/stage4-check.mjs` remains manual-only).
+There is no linter or typecheck. The smoke test does not render anything, so check visual changes
+in a browser and say in the PR what you looked at.
 
 ## Code rules
 
