@@ -19,10 +19,16 @@ export function buildInsects(group, rnd) {
   geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geom.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 80);
   const mat = new THREE.PointsMaterial({ color: 0xfff4d8, size: 0.06, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, fog: true });
-  // round and soft at the edge: a plain point is drawn as a hard square
+  // round and soft at the edge: a plain point is drawn as a hard square. They fade out from 25 to 60 m
+  // away, where an insect is too small to see and a one pixel dot would read as a spark
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\n  diffuseColor.a *= 1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5));');
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying float vNear;\nvoid main() {')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\n  vNear = 1.0 - smoothstep(25.0, 60.0, -mvPosition.z);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'varying float vNear;\nvoid main() {')
+      .replace('#include <color_fragment>',
+        '#include <color_fragment>\n  diffuseColor.a *= vNear * (1.0 - smoothstep(0.2, 0.5, length(gl_PointCoord - 0.5)));');
   };
   const pts = new THREE.Points(geom, mat);
   pts.name = 'LampInsects';

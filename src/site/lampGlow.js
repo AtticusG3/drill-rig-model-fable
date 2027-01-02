@@ -8,6 +8,7 @@ import { floodlightHeads } from '../rig/auxiliary.js';
  */
 const GLOW_SIZE = 3.2;      // metres across
 const MIN_PIXELS = 7;       // so a far head still reads as one lamp, not a few broken specks
+const PULL = 0.6;           // metres the sprite is drawn nearer the camera, clear of its own housing
 
 export function createLampGlow(uScale = { value: 800 }) {
   const heads = floodlightHeads();
@@ -31,8 +32,11 @@ export function createLampGlow(uScale = { value: 800 }) {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vec4 mv = viewMatrix * wp;
         float facing = dot(normalize(cameraPosition - wp.xyz), aDir);
-        vGlow = uOn * smoothstep(0.0, 0.9, facing);
+        vGlow = uOn * smoothstep(0.0, 0.5, facing);
         gl_PointSize = vGlow > 0.0 ? max(${MIN_PIXELS.toFixed(1)}, ${GLOW_SIZE.toFixed(1)} * uScale / max(1.0, -mv.z)) : 0.0;
+        // a sprite has one depth, so draw it a little nearer along the line of sight: otherwise the
+        // housing corners that lean towards the camera cut black wedges out of it
+        mv.xyz *= 1.0 - min(0.5, ${PULL.toFixed(1)} / max(0.001, length(mv.xyz)));
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
