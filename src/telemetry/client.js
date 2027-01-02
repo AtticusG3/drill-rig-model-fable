@@ -21,6 +21,7 @@ export class TelemetryClient {
 
   connect(url) {
     this.disconnect();
+    this.validator.reset();
     this.url = url;
     this.wanted = true;
     this.retryMs = 1000;

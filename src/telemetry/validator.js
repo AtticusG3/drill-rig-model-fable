@@ -27,7 +27,8 @@ const UNITS = unitTable({
   rate: unitTable({ 'm/h': 1, 'm/hr': 1, 'ft/h': 0.3048, 'ft/hr': 0.3048 }),                              // m/h
 });
 const IMPERIAL = unitTable({ length: 'ft', force: 'klbf', torque: 'kft.lbf', pressure: 'psi', flow: 'gpm', speed: 'rpm', rate: 'ft/h' });
-const normUnit = (u) => (typeof u === 'string' ? u.trim().toLowerCase().replace(/[\s]/g, '').replace(/[·*-]/g, '.').replace('³', '3') : '');
+const normUnit = (u) => (typeof u === 'string' && u.length <= 64 ? u.trim().toLowerCase().replace(/[\s]/g, '').replace(/[·*-]/g, '.').replace('³', '3') : '');
+const MAX_UNKNOWN_KEYS = 64;
 
 const BLOCK_MIN = L.hoistMin - L.rotaryTopY;     // drilled down: saver sub 0.9 m above the rotary table
 const BLOCK_MAX = L.hoistMax - L.rotaryTopY;     // crown-saver limit
@@ -212,7 +213,10 @@ export class TelemetryValidator {
       const nk = keyNorm(key);
       if (TS_ALIASES.includes(nk) || nk === 'units' || nk === 'unitsystem' || nk === 'config' || nk === 'data' || nk === 'values') continue;
       const name = ALIAS.get(nk);
-      if (!name) { this.unknownKeys.add(key); continue; }
+      if (!name) {
+        if (this.unknownKeys.size < MAX_UNKNOWN_KEYS) this.unknownKeys.add(clip(key, 32));
+        continue;
+      }
       if (seen.has(name)) continue;           // two aliases of one channel in a message: first wins
       seen.add(name);
       if (name === 'slips') { if (this.acceptSlips(rawVal, now)) good++; continue; }
