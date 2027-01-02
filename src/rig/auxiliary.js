@@ -54,12 +54,12 @@ function floodlight() {
   for (const sx of [-1, 1]) body.add(box(0.035, h - 0.07, 0.05, MATERIALS.motorGrey, sx * (w / 2 - 0.0175), 0, 0.07));
   for (const lx of [-0.21, -0.07, 0.07, 0.21]) for (const ly of [-0.09, 0.09]) body.add(cylZ(0.056, 0.03, MATERIALS.lightFixture, 12, lx, ly, 0.06));
   g.add(body);
-  // U bracket, bolted through both sides of the housing at the pivot
+  // U bracket: arms flat against the housing, a pivot pin through each, and a base sitting on the lamp bar
   for (const sx of [-1, 1]) {
-    g.add(box(0.02, 0.36, 0.06, MATERIALS.galvanised, sx * (w / 2 + 0.02), -0.15, 0));
-    g.add(box(0.03, 0.07, 0.07, MATERIALS.galvanised, sx * (w / 2 + 0.04), 0, 0));
+    g.add(box(0.02, 0.36, 0.06, MATERIALS.galvanised, sx * (w / 2 + 0.01), -0.15, 0));
+    g.add(box(0.05, 0.07, 0.07, MATERIALS.galvanised, sx * (w / 2 + 0.01), 0, 0));
   }
-  g.add(box(w + 0.06, 0.02, 0.06, MATERIALS.galvanised, 0, -0.335, 0));
+  g.add(box(w + 0.06, 0.02, 0.06, MATERIALS.galvanised, 0, -0.34, 0));
   return g;
 }
 
