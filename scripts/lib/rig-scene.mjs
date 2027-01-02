@@ -50,11 +50,12 @@ export function buildRigScene() {
   const wildlife = buildWildlife(particles);
   scene.add(env.group, rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group, wildlife.group, particles.points);
   const site = { enabled: true, time: 0 };
+  const envSky = makeSkyEnvScene();
   const dayNight = createDayNight({
     scene, renderer: { toneMappingExposure: 1 }, sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), ambient: new THREE.AmbientLight(),
-    skyMat: env.skyMat, envSky: makeSkyEnvScene(), bakeEnvironment() {}, particles, wildlife,
+    skyMat: env.skyMat, envSky, bakeEnvironment() {}, particles, wildlife,
   });
-  const rig = { scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group] };
+  const rig = { scene, envSky, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group] };
   const animator = new RigAnimator(rig);
   rig.animator = animator;
   animator.live = new LiveDriver(new TelemetryValidator());
@@ -73,5 +74,56 @@ export function buildRigScene() {
     if (rig.seasonal) rig.seasonal.update(dt);
   };
   rig.particles = particles;
+  rig.dispose = () => disposeRigScene(rig);
   return rig;
+}
+
+/** Disposes geometries, materials, and textures in a rig scene and detaches all children. */
+export function disposeRigScene(rig) {
+  if (!rig) return;
+  const disposed = new Set();
+  const disposeTexture = (t) => {
+    if (!t || !t.isTexture || disposed.has(t)) return;
+    disposed.add(t);
+    if (typeof t.dispose === 'function') t.dispose();
+  };
+  const disposeMaterial = (m) => {
+    if (!m || disposed.has(m)) return;
+    disposed.add(m);
+    for (const v of Object.values(m)) {
+      if (v && v.isTexture) disposeTexture(v);
+      else if (v && typeof v === 'object' && v.value && v.value.isTexture) disposeTexture(v.value);
+    }
+    if (m.uniforms) {
+      for (const u of Object.values(m.uniforms)) {
+        if (u && u.value && u.value.isTexture) disposeTexture(u.value);
+      }
+    }
+    if (typeof m.dispose === 'function') m.dispose();
+  };
+  const disposeRoot = (root) => {
+    if (!root || typeof root.traverse !== 'function') return;
+    const nodes = [];
+    root.traverse((o) => {
+      nodes.push(o);
+      if (o.geometry && !disposed.has(o.geometry)) {
+        disposed.add(o.geometry);
+        if (typeof o.geometry.dispose === 'function') o.geometry.dispose();
+      }
+      if (o.material) {
+        if (Array.isArray(o.material)) o.material.forEach(disposeMaterial);
+        else disposeMaterial(o.material);
+      }
+    });
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      if (nodes[i].children && nodes[i].children.length) nodes[i].clear();
+    }
+  };
+  if (rig.scene) {
+    disposeTexture(rig.scene.background);
+    disposeTexture(rig.scene.environment);
+    disposeRoot(rig.scene);
+  }
+  if (rig.envSky?.scene) disposeRoot(rig.envSky.scene);
+  if (rig.envSky?.material) disposeMaterial(rig.envSky.material);
 }

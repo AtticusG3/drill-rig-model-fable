@@ -30,6 +30,28 @@ const NEAR_WELL = 1.0;        // m, roughneck measured when a part of it is this
 const STEP = 0.008;           // m, surface sample spacing
 const MOVING = new Set(['segment', 'die', 'handle', 'arm', 'rod']);   // slip parts that ride with the segments
 
+/** Bounded LRU map backed by Map insertion order so hot poses stay cached while total entries stay capped. */
+function makeLRU(max) {
+  const m = new Map();
+  return {
+    get(k) {
+      if (!m.has(k)) return undefined;
+      const v = m.get(k);
+      m.delete(k);
+      m.set(k, v);
+      return v;
+    },
+    set(k, v) {
+      if (m.has(k)) m.delete(k);
+      else if (m.size >= max) m.delete(m.keys().next().value);
+      m.set(k, v);
+      return v;
+    },
+    get size() { return m.size; },
+    clear() { m.clear(); },
+  };
+}
+
 /* ---------------- handled pipe as makeTubular draws it (scripts/lib/stage71-runs.mjs) ---------------- */
 const _c1 = V(), _c2 = V(), _c0 = V(0, 8.3, 0), _ab = V(), _ap = V(), _q = V();
 /** Handled pipe near the slips: stand, single, build and the string above the rotary table. */
@@ -151,15 +173,15 @@ globalThis.window = globalThis.window || { innerWidth: 1600, innerHeight: 900, d
 const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
 const { collectBoxes } = await import('../src/validation.js');
 const floor = buildFloorEquipment();
-const rnCache = new Map();
+const rnCache = makeLRU(2000);
 /** World boxes of the roughneck parts near the well centre, for a roughneck pose (empty when away). */
 function roughneckBoxes(s) {
   const key = `${fmt(s.roughneck, 4)}|${fmt(s.roughneckSwing || 0, 4)}`;
-  if (rnCache.has(key)) return rnCache.get(key);
+  const hit = rnCache.get(key);
+  if (hit !== undefined) return hit;
   floor.update({ ...s, stand: null, setback: s.setback.map(() => false) });
   const boxes = collectBoxes([floor.roughneck]).filter((b) => Math.max(0, Math.abs(b.min.x + b.max.x) / 2 - (b.max.x - b.min.x) / 2) ** 2 + Math.max(0, Math.abs(b.min.z + b.max.z) / 2 - (b.max.z - b.min.z) / 2) ** 2 < NEAR_WELL ** 2);
-  rnCache.set(key, boxes);
-  return boxes;
+  return rnCache.set(key, boxes);
 }
 const _bp = V();
 function boxGap(p, b) { return _bp.copy(p).clamp(b.min, b.max).distanceTo(p); }
@@ -170,15 +192,21 @@ function boxGap(p, b) { return _bp.copy(p).clamp(b.min, b.max).distanceTo(p); }
 // high. Covers start coarse; a pair within REFINE of its limit is measured again with fine covers.
 const COARSE = 0.015, FINE = 0.003, REFINE = 0.02;
 const capGap = (c, d) => segSeg(c.a, c.b, d.a, d.b) - c.r - d.r;
-/** Cover of a primitive at a sample step, cached per step. Rods are their own capsule (holds the flat-ended rod). */
+/** Cover of a primitive at a sample step, cached in bounded LRU maps. Rods are their own capsule (holds the flat-ended rod). */
+const coarseCoverCache = makeLRU(128);
+const fineCoverCache = makeLRU(12);
+let nextCoverId = 1;
 function cover(pr, step) {
-  pr._cv = pr._cv || {};
-  if (pr._cv[step]) return pr._cv[step];
-  let out;
-  if (pr.type === 'rod') out = [{ a: pr.a, b: pr.b, r: pr.r }];
-  else { const keep = pr._cover; delete pr._cover; out = primCover(pr, step); pr._cover = keep; if (keep === undefined) delete pr._cover; }
-  pr._cv[step] = out;
-  return out;
+  if (pr.type === 'rod') return [{ a: pr.a, b: pr.b, r: pr.r }];
+  const id = pr._cid || (pr._cid = nextCoverId++);
+  const key = `${id}|${step}`;
+  const lru = step === COARSE ? coarseCoverCache : fineCoverCache;
+  const hit = lru.get(key);
+  if (hit !== undefined) return hit;
+  const keep = pr._cover; delete pr._cover;
+  const out = primCover(pr, step);
+  pr._cover = keep; if (keep === undefined) delete pr._cover;
+  return lru.set(key, out);
 }
 /** Bounding sphere of a primitive (never too small). */
 function bound(pr) {
@@ -245,19 +273,19 @@ function radialOf(pr) {
 }
 
 /* ---------------- per slips value: shape, samples and joints ---------------- */
-const cache = new Map();
+const cache = makeLRU(8);
 function slipsAt(fn, k) {
   const key = `${fn === oldShape ? 'old' : 'new'}|${k.toFixed(5)}`;
-  if (cache.has(key)) return cache.get(key);
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
   const shape = fn({ slips: k });
   const pts = (keep) => shape.parts.filter(keep).flatMap((q) => q.prims.flatMap((pr) => surface(pr).map((p) => ({ p, n: q.name }))));
   const moving = pts((q) => MOVING.has(q.kind));
   const lowY = Math.min(...moving.map((x) => x.p.y)), highY = Math.max(...moving.map((x) => x.p.y));
   const v = { shape, moving, hose: pts((q) => q.kind === 'hose'), dies: pts((q) => q.kind === 'die'), segs: pts((q) => q.kind === 'segment'), bowl: shape.parts.filter((q) => q.kind === 'bowl').flatMap((q) => q.prims), highY, lowY };
   v.box = new THREE.Box3().setFromPoints([...moving, ...v.hose].map((x) => x.p));
-  if (cache.size > 4000) cache.clear();
-  cache.set(key, v);
-  return v;
+  for (const q of shape.parts) for (const pr of q.prims) delete pr._surf;
+  return cache.set(key, v);
 }
 function joints(shape) {
   const j = { rods: [], hose: null, fittings: [] };
@@ -305,15 +333,16 @@ function yRange(pr) {
   pr._yr = [lo, hi];
   return pr._yr;
 }
-const kCache = new Map();
+const kCache = makeLRU(256);
 /** Everything that depends on the slips value alone. */
 function slipsOnly(fn, k) {
   const key = `${fn === oldShape ? 'o' : 'n'}|${k6(k)}`;
-  if (kCache.has(key)) return kCache.get(key);
+  const hit = kCache.get(key);
+  if (hit !== undefined) return hit;
   const A = slipsAt(fn, k);
   const mov = A.shape.parts.filter((q) => MOVING.has(q.kind)).flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
   const hose = A.shape.parts.filter((q) => q.kind === 'hose').flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
-  const out = { A, mov, hose, dies: [], backs: [], tj: Infinity, tjWho: '', bowl: 0, bowlWho: '' };
+  const out = { shape: A.shape, mov, hose, dies: [], backs: [], tj: Infinity, tjWho: '', bowl: 0, bowlWho: '' };
   // set: die faces to the pipe body (well centre line), segment backs to the bowl
   for (let i = 0; i < 3; i++) {
     const d = mov.filter((m) => m.n === `die${i}`);
@@ -336,8 +365,7 @@ function slipsOnly(fn, k) {
   for (const m of mov) if (m.r - TJ_R < out.tj) { out.tj = m.r - TJ_R; out.tjWho = m.n; }
   // overlap with the bowl (surface samples of the moving parts inside the bowl)
   for (const { p, n } of A.moving) for (const pr of A.bowl) { const d = depthIn(p, pr); if (d > out.bowl) { out.bowl = d; out.bowlWho = n; } }
-  kCache.set(key, out);
-  return out;
+  return kCache.set(key, out);
 }
 /** Lower bound on the gap from a slip primitive (radial r, height range y) to a vertical column on the well centre. */
 function columnGap(m, top, bottom, pieces) {
@@ -370,7 +398,7 @@ function pipeNow(s) {
   }
   return { cols, other };
 }
-const elevCache = new Map(), rnGapCache = new Map();
+const elevCache = makeLRU(20000), rnGapCache = makeLRU(10000);
 
 function measure(rec, fn, s, label) {
   rec.ticks++;
@@ -378,16 +406,16 @@ function measure(rec, fn, s, label) {
   if (!Number.isFinite(k)) { fail(rec, `non-finite slips at "${label}"`); return; }
   const isNew = fn !== oldShape;
   const O = slipsOnly(fn, k);
-  const A = O.A;
+  const shape = O.shape;
   if (s.activity === 'slips' && rec.lastK !== undefined && k !== rec.lastK) rec.acts.add(k > rec.lastK ? 'set slips' : 'pull slips');
   rec.lastK = k;
   const where = `slips ${fmt(k, 3)} at "${label}"`;
   // B1-05 and B1-06 on every tick: lengths, rod in barrel, pins, rod rest rule, hose ends
   if (isNew) {
-    const J = joints(A.shape);
-    const kinds = new Set(A.shape.parts.map((p) => p.kind));
+    const J = joints(shape);
+    const kinds = new Set(shape.parts.map((p) => p.kind));
     for (const kk of SLIPS_REQUIRED_KINDS) if (!kinds.has(kk)) rec.missing.add(kk);
-    if (A.shape.parts.filter((p) => p.kind === 'segment').length < 3) rec.missing.add('3 segments');
+    if (shape.parts.filter((p) => p.kind === 'segment').length < 3) rec.missing.add('3 segments');
     if (!J.rods.length) rec.missing.add('cylinder');
     for (const c of J.rods) {
       if (!c.barrel || !c.armPin || !c.mountPin) { rec.missing.add(`${c.name} barrel, arm pin or mount pin`); continue; }
@@ -483,7 +511,6 @@ function measure(rec, fn, s, label) {
       const eprims = ev.parts.flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name })));
       for (const m of O.mov) for (const e of eprims) { const g = primPairGap(m.pr, e.pr, CLEAR); if (g < r.gap) { r.gap = g; r.who = `${m.n} to elevator ${e.n}`; } }
       for (const m of O.hose) for (const e of eprims) r.hose = Math.min(r.hose, primPairGap(m.pr, e.pr, CLEAR));
-      if (elevCache.size > 20000) elevCache.clear();
       elevCache.set(key, r);
     } else rec.skipped++;
     if (!Number.isFinite(r.gap)) throw new Error(`non-finite elevator distance, ${where}`);
