@@ -210,7 +210,9 @@ export function createState() {
     elevator: 0,             // 0 open .. 1 latched
     handlerYaw: YAW_WELL,    // rad about the well centre: 0 elevator doors to the V-door, PI doors to the drawworks side
     handlerGoal: YAW_WELL,   // yaw the steps want; the handler turns to it only while the links hang vertical
+    handlerYawVel: 0,        // rad/s, tracked angular velocity of the pipe handler
     elevatorUp: [0, 1, 0],   // unit vector up the elevator bore, eased toward elevatorGoalUp on every tick
+    elevatorTurnVel: 0,      // rad/s, tracked angular speed of the elevator bore lean
     elevatorAim: null,       // Live only: { axis } of the stand the empty elevator is going up to fetch
     quillAngle: 0,
     rpm: 0,                  // actual quill RPM
@@ -342,26 +344,66 @@ export function elevatorGoalUp(s, out = new THREE.Vector3()) {
   return out.lerp(_gU, w).normalize();
 }
 
+const HANDLER_TURN_ACCEL = L.handlerTurnRate * 4;     // rad/s^2, smooth ramp in/out of handler yaw
+const ELEVATOR_TURN_ACCEL = L.elevatorTurnRate * 5;   // rad/s^2, smooth ramp in/out of elevator bore lean
+
 /**
- * One tick of the pipe handler and elevator: the handler turns toward handlerGoal at
- * handlerTurnRate while the links hang vertical, and the elevator bore leans toward
- * elevatorGoalUp at no more than elevatorTurnRate. Runs on every tick in every mode.
+ * One tick of the pipe handler and elevator: the handler ramps angular velocity toward handlerGoal
+ * (capped at handlerTurnRate) while the links hang vertical, and the elevator bore ramps angular
+ * speed toward elevatorGoalUp (capped at elevatorTurnRate). Runs on every tick in every mode.
  */
 export function tickHandler(s, dt) {
   if (!(dt > 0)) return;
   if (Math.abs(s.linkTilt) <= L.handlerTurnTiltMax) {
     const d = s.handlerGoal - s.handlerYaw;
-    s.handlerYaw += Math.sign(d) * Math.min(Math.abs(d), L.handlerTurnRate * dt);
+    const dist = Math.abs(d);
+    if (dist <= 1e-9) {
+      s.handlerYaw = s.handlerGoal;
+      s.handlerYawVel = 0;
+    } else {
+      const dir = Math.sign(d);
+      let v = Number.isFinite(s.handlerYawVel) ? s.handlerYawVel : 0;
+      if (v * dir < 0) v = 0;
+      const cur = Math.abs(v);
+      const cap = Math.min(L.handlerTurnRate, Math.sqrt(2 * HANDLER_TURN_ACCEL * dist));
+      const next = cur < cap
+        ? Math.min(cap, cur + HANDLER_TURN_ACCEL * dt)
+        : Math.max(cap, cur - HANDLER_TURN_ACCEL * dt);
+      const step = Math.min(dist, Math.min(cap, 0.5 * (cur + next)) * dt);
+      if (step >= dist - 1e-9 || dist <= 0.5 * HANDLER_TURN_ACCEL * dt * dt) {
+        s.handlerYaw = s.handlerGoal;
+        s.handlerYawVel = 0;
+      } else {
+        s.handlerYaw += dir * step;
+        s.handlerYawVel = dir * next;
+      }
+    }
+  } else {
+    s.handlerYawVel = 0;
   }
+
   const want = elevatorGoalUp(s, _gW);
   const up = _gU.fromArray(s.elevatorUp || [0, 1, 0]).normalize();
   const a = up.angleTo(want);
-  const max = L.elevatorTurnRate * dt;
-  if (a <= max) up.copy(want);
-  else {
-    _gX.crossVectors(up, want);
-    if (_gX.lengthSq() < 1e-12) _gX.set(1, 0, 0);
-    up.applyAxisAngle(_gX.normalize(), max);
+  if (a <= 1e-9) {
+    up.copy(want);
+    s.elevatorTurnVel = 0;
+  } else {
+    const cur = Number.isFinite(s.elevatorTurnVel) ? Math.max(0, s.elevatorTurnVel) : 0;
+    const cap = Math.min(L.elevatorTurnRate, Math.sqrt(2 * ELEVATOR_TURN_ACCEL * a));
+    const next = cur < cap
+      ? Math.min(cap, cur + ELEVATOR_TURN_ACCEL * dt)
+      : Math.max(cap, cur - ELEVATOR_TURN_ACCEL * dt);
+    const step = Math.min(a, Math.min(cap, 0.5 * (cur + next)) * dt);
+    if (step >= a - 1e-9 || a <= 0.5 * ELEVATOR_TURN_ACCEL * dt * dt) {
+      up.copy(want);
+      s.elevatorTurnVel = 0;
+    } else {
+      _gX.crossVectors(up, want);
+      if (_gX.lengthSq() < 1e-12) _gX.set(1, 0, 0);
+      up.applyAxisAngle(_gX.normalize(), step);
+      s.elevatorTurnVel = next;
+    }
   }
   s.elevatorUp = up.toArray();
 }
@@ -373,7 +415,9 @@ export function tickHandler(s, dt) {
  */
 export function settleHandler(s) {
   if (Math.abs(s.linkTilt) <= L.handlerTurnTiltMax) s.handlerYaw = s.handlerGoal;
+  s.handlerYawVel = 0;
   s.elevatorUp = elevatorGoalUp(s, _gW).toArray();
+  s.elevatorTurnVel = 0;
 }
 
 const _E = new THREE.Vector3();

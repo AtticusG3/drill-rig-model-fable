@@ -243,10 +243,30 @@ export function buildThirdParty() {
   const windYaw = Math.atan2(WIND.x, WIND.z);
 
   function update(dt, t) {
-    sock.rotation.y = windYaw + Math.sin(t * 0.7) * 0.12 + Math.sin(t * 2.3) * 0.04;
+    // Deterministic multi-harmonic gust envelope in [0, 1]: slow swells, medium eddies, brisk bursts
+    const g1 = 0.5 + 0.5 * Math.sin(t * 0.23 + 0.4);
+    const g2 = 0.5 + 0.5 * Math.sin(t * 0.61 + 1.9);
+    const g3 = 0.5 + 0.5 * Math.sin(t * 1.37 + 0.8);
+    const gust = THREE.MathUtils.clamp(0.18 + 0.82 * Math.pow(0.50 * g1 + 0.32 * g2 + 0.18 * g3, 1.25), 0, 1);
+
+    // Couple windsock yaw wander and directional flutter to gust intensity
+    sock.rotation.y = windYaw
+      + Math.sin(t * 0.31) * 0.14
+      + Math.sin(t * 0.89 + 0.7) * (0.04 + 0.09 * gust)
+      + Math.sin(t * 2.15 + 1.3) * (0.015 + 0.035 * gust);
+
+    // Horizontal lift in gusts vs droop in lulls, with downwind traveling phase lag across segments
+    const droopBase = THREE.MathUtils.lerp(0.24, 0.03, gust);
+    const waveFreq = 2.8 + 2.0 * gust;
     segs.forEach((h, i) => {
-      h.rotation.x = 0.1 + i * 0.035 + Math.sin(t * 3.1 + i * 0.9) * 0.05;
-      h.rotation.y = Math.sin(t * 2.2 + i * 1.3) * 0.06;
+      const lag = i * 0.85;
+      const amp = (0.45 + 0.20 * i) * (0.40 + 0.60 * gust);
+      const rippleV = Math.sin(t * waveFreq - lag) * 0.055 * amp
+        + Math.sin(t * waveFreq * 1.73 - lag * 1.3) * 0.02 * amp;
+      const rippleH = Math.sin(t * (waveFreq * 0.82) - lag * 1.15) * 0.07 * amp
+        + Math.cos(t * (waveFreq * 1.41) - lag * 0.9) * 0.025 * amp;
+      h.rotation.x = droopBase + i * (0.045 * (1 - 0.55 * gust)) + rippleV;
+      h.rotation.y = rippleH;
     });
   }
   update(0, 0);
