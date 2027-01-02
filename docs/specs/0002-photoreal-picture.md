@@ -2,9 +2,9 @@
 
 # Spec 0002: photoreal picture
 
-> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2026-12-24 · **Owner:** @kevyn
+> **Type:** Reference (spec) · **Audience:** owner, developers and agents · **Last reviewed:** 2027-01-02 · **Owner:** @kevyn
 
-**Status: approved.** The owner approved this spec and the start of stage 4 on 2026-12-23. Stages 5 and 6 each need their own go-ahead.
+**Status: approved.** The owner approved this spec and the start of stage 4 on 2026-12-23. Stages 5 and 6 were approved on 2027-01-02 for the Stitch Loop "Photoreal outback rig" (see [Owner decision, 2027-01-02](#owner-decision-2027-01-02)).
 
 ## Problem
 
@@ -24,6 +24,12 @@ A photo of a working land rig in inland Australia, as the [build prompt](../../b
 - **Lens:** a clean image. Glow on the lamps, no grain or flare.
 
 **Added on 2026-12-24.** The agents have creative freedom over scenery, wildlife, roads, sky, sun and moon, foliage, crew, litter, mud and fluids, exhaust, lighting and composition, as long as the drilling works as a real operation does. The pass criteria and budgets below still apply.
+
+## Owner decision, 2027-01-02
+
+- Kevyn has approved stages 5 and 6 to be worked by the Stitch Loop "Photoreal outback rig".
+- That loop uses this spec's pass criteria, grading views and budgets as its metrics.
+- In-repo `stage-loop` agents should coordinate with open Stitch PRs instead of duplicating them.
 
 ## What changes
 

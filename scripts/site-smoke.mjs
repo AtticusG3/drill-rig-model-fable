@@ -2,24 +2,8 @@
 // simulated minutes (trucks, livestock, tumbleweeds), then runs all start-up checks.
 // Usage: npm run smoke
 import * as THREE from 'three';
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, className: '', textContent: '', innerHTML: '', children: [], width: 0, height: 0,
-    getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
-    addEventListener() {}, setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } };
-}
-globalThis.document = { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body'), createTextNode: (t) => ({ text: t }) };
-globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+import { installDomStub } from './lib/dom-stub.mjs';
+installDomStub();
 const imp = (p) => import(new URL(p, import.meta.url));
 const { buildMast } = await imp('../src/rig/mast.js');
 const { buildSubstructure } = await imp('../src/rig/substructure.js');
@@ -148,6 +132,15 @@ let leftoverFail = 0;
   const ok = r.mergedMeshes > 0 && r.parts > 0 && r.leftovers === 0 && t.leftovers === 0;
   if (!ok) leftoverFail++;
   console.log(ok ? 'PASS' : 'FAIL', `Merged originals removed: ${r.leftovers} merged originals still in the scene (${r.hiddenLeftovers} of them hidden), ${r.parts} merged parts in ${r.mergedMeshes} merged meshes, ${r.meshes} meshes in the scene (${r.hiddenMeshes} hidden); with the panel toggles off ${t.leftovers} (${t.hiddenMeshes} meshes hidden)${r.examples.length ? `; e.g. ${r.examples.join(', ')}` : ''}`);
+
+  // Traffic trucks merged: both water and fuel trucks use MergedStatic and stay under 20 meshes each
+  for (const [kind, truck] of Object.entries(traffic.trucks)) {
+    let total = 0, merged = 0;
+    truck.group.traverse((o) => { if (o.isMesh) { total++; if (o.name === 'MergedStatic') merged++; } });
+    const truckOk = merged > 0 && total < 20;
+    if (!truckOk) leftoverFail++;
+    console.log(truckOk ? 'PASS' : 'FAIL', `Merged traffic (${kind} truck): ${total} meshes (${merged} MergedStatic, limit < 20)`);
+  }
 }
 
 // Sun shadow at maximum zoom: with the camera as far out as the orbit controls allow, every pad and
@@ -160,4 +153,36 @@ let zoomFail = 0;
   const worst = r.lost.slice(0, 3).map((c) => `${c.hour} h, target ${c.target.join(',')}, azimuth ${c.az}, elevation ${c.el}, ${c.phone ? 'phone' : c.shift ? 'desktop with panel' : 'desktop'}: pad ${c.pad}, mast ${c.mast}`);
   console.log(ok ? 'PASS' : 'FAIL', `Sun shadow at maximum zoom (${CAMERA_MAX_DISTANCE} m): ${r.lost.length} of ${r.seeing} cameras lose pad or mast shadow cover; Overview zoomed out at 11:00, pad covered ${r.zoomOut.map((z) => `${z.dist} m ${z.pad}%`).join(', ')}${worst.length ? `; e.g. ${worst.join(' | ')}` : ''}`);
 }
-process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail ? 1 : 0);
+// No oil on the ground: the pad mask's oil channel (B) stays empty, while its tyre wear, mud and
+// contact shade are still drawn, so an empty mask cannot pass.
+let oilFail = 0;
+{
+  const { buildPadMask } = await imp('../src/finish/padMask.js');
+  const { collectBoxes } = await imp('../src/validation.js');
+  const px = buildPadMask({ routes: traffic.routes, boxes: collectBoxes(rig.obstacleRoots) }).image.data;
+  const n = [0, 0, 0, 0];
+  for (let i = 0; i < px.length; i++) if (px[i] > 0) n[i % 4]++;
+  const ok = n[2] === 0 && n[0] > 0 && n[1] > 0 && n[3] > 0;
+  if (!ok) oilFail++;
+  console.log(ok ? 'PASS' : 'FAIL', `No oil on the ground: ${n[2]} oil texels on the pad (tyre wear ${n[0]}, mud ${n[1]}, contact shade ${n[3]})`);
+}
+// The same for the finish shader, which draws the ground and the deck. This reads its source, as the
+// checks cannot render: it must not read the mask's oil channel, blend in a near-black colour of its
+// own, use the grease colour anywhere new, or pool machine grease by height above the floor.
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/finish/shader.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const faults = [];
+  if (/\bmk\.(b\b|[rgba]*b)/.test(src)) faults.push('reads the oil channel of the pad mask');
+  if (/FIN_OIL/.test(src)) faults.push('has an oil colour');
+  for (const m of src.matchAll(/mix\(\s*col\s*,\s*vec3\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)/g)) {
+    if (Math.max(+m[1], +m[2], +m[3]) < 0.05) faults.push(`blends in near-black ${m[1]}, ${m[2]}, ${m[3]}`);
+  }
+  const grease = (src.match(/FIN_GREASE/g) || []).length;
+  if (grease !== 5) faults.push(`uses the grease colour ${grease} times, not 5 (its value, wire rope, machine parts, crown, rubbed mast members)`);
+  const mach = src.split('\n').filter((l) => /mach\s*>\s*0\.0/.test(l));
+  if (mach.length !== 1 || /\bh\b/.test(mach[0])) faults.push('machine grease pools at the foot of the machines');
+  if (faults.length) oilFail++;
+  console.log(faults.length ? 'FAIL' : 'PASS', `No oil drawn by the finish shader: ${faults.join('; ') || 'none found'}`);
+}
+process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail || oilFail ? 1 : 0);

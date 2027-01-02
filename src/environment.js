@@ -449,7 +449,7 @@ export function buildEnvironment() {
 
   buildRoad(g);
 
-  /* ---- Oil-stained working areas: drawn by the pad finish (src/finish/padMask.js OIL_STAINS) ----
+  /* ---- No oil stains on the ground ----
    * The random draws the old stain discs made are kept, so everything placed after them stays put. */
   for (let i = 0; i < 7; i++) rnd();
 
