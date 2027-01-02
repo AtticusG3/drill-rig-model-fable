@@ -21,6 +21,7 @@ export class TelemetryClient {
 
   connect(url) {
     this.disconnect();
+    this.validator.reset();
     this.url = url;
     this.wanted = true;
     this.retryMs = 1000;
@@ -57,7 +58,16 @@ export class TelemetryClient {
         this.rate = (this.window.n * 1000) / (now - this.window.t);
         this.window = { t: now, n: 0 };
       }
-      this.validator.ingest(text, now);
+      try {
+        this.validator.ingest(text, now);
+      } catch (err) {
+        const msg = err && typeof err.message === 'string' ? err.message : 'unexpected error';
+        this.lastError = `Ingest error: ${msg}`;
+        if (this.validator?.stats) this.validator.stats.malformed++;
+        if (typeof this.validator?.raise === 'function') {
+          this.validator.raise('frame.error', 'Frame processing failed — ignored', 'warn', now);
+        }
+      }
     };
     ws.onerror = () => {
       if (this.ws === ws) this.lastError = 'Connection error';
