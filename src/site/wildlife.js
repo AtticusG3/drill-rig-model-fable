@@ -364,7 +364,7 @@ const footprint = (x, z, h, s) => [x + Math.sin(h) * 1.1 * s, z + Math.cos(h) * 
  */
 const ROO_TREE_SHADE = [[-173.3, -123.0], [-160.4, -122.6], [-152.8, -119.2]];
 
-function buildNatives(roos, emus, rnd) {
+function buildNatives(roos, emus, rnd, rooSeed = 7272) {
   const mob = [];
   for (let i = 0; i < ROO_N; i++) {
     const male = i === 0, joey = i === ROO_N - 1;
@@ -383,7 +383,7 @@ function buildNatives(roos, emus, rnd) {
     }));
   }
   // the spots and every later choice draw on the kangaroos' own stream
-  const rr = mulberry32(7272);
+  const rr = mulberry32(rooSeed);
   const U = new THREE.Vector2().subVectors(ROO_FEED, ROO_SHADE).normalize();      // shade to feed
   const V = new THREE.Vector2(U.y, -U.x);                                         // across the trip line
   const lanes = mob.map((_, i) => i - (ROO_N - 1) / 2);
@@ -786,7 +786,7 @@ function buildTumbleweed() {
 }
 
 
-export function buildWildlife(particles) {
+export function buildWildlife(particles, opts = {}) {
   const group = new THREE.Group();
   group.name = 'Wildlife';
   const rnd = mulberry32(4242);
@@ -821,7 +821,7 @@ export function buildWildlife(particles) {
   const brumbies = buildBrumbies(horseKind, rnd);
   const rooKind = buildKangaroos(ROO_N);
   const emuKind = buildEmus(EMU_N);
-  const natives = buildNatives(rooKind, emuKind, mulberry32(7171));      // own random stream: the herds see no change
+  const natives = buildNatives(rooKind, emuKind, mulberry32(opts.nativesSeed ?? 7171), opts.rooSeed ?? 7272);      // own random stream: the herds see no change
   group.add(...rooKind.meshes, ...emuKind.meshes);
 
   // soft blob shadows (the sun shadow map only covers the pad); the kangaroos' rows come after the

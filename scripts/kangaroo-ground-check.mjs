@@ -35,48 +35,71 @@ const check = (name, ok, detail) => { count++; if (!ok) failed++; console.log(`$
 const kind = N.buildKangaroos(1);
 const sk = kind.skeleton;
 const g = kind.meshes[0].geometry, P = g.attributes.position, B = g.attributes.aBone, BL = g.attributes.aBlend;
-const part = new Array(P.count);
-for (let i = 0; i < P.count; i++) {
-  const b = sk.bones[BL && BL.getY(i) > 0.5 ? Math.round(BL.getX(i)) : Math.round(B.getX(i))].name;
+const nVerts = P.count;
+const pArr = new Float32Array(nVerts * 3);
+const bOff = new Int32Array(nVerts);
+const blOff = new Int32Array(nVerts);
+const blW = new Float32Array(nVerts);
+const part = new Array(nVerts);
+for (let i = 0; i < nVerts; i++) {
+  pArr[i * 3] = P.getX(i); pArr[i * 3 + 1] = P.getY(i); pArr[i * 3 + 2] = P.getZ(i);
+  const bx = Math.round(B.getX(i));
+  bOff[i] = bx * 12;
+  const w = BL ? BL.getY(i) : 0;
+  blW[i] = w;
+  const blx = BL ? Math.round(BL.getX(i)) : bx;
+  blOff[i] = blx * 12;
+  const b = sk.bones[w > 0.5 ? blx : bx].name;
   part[i] = /^foot/.test(b) ? 'feet' : /^tail/.test(b) ? 'tail' : /^(pelvis|chest|thigh)/.test(b) ? 'body' : 'other';
 }
 const root = new THREE.Matrix4();
-const inv = new THREE.Matrix4(), lw = new THREE.Vector3();
-const v = new Float32Array(P.count * 3);
+const inv = new THREE.Matrix4();
+const v = new Float32Array(nVerts * 3);
 // the drawn vertices in the kangaroo's own frame (its travel, turn, slope and size taken out), in
 // metres of the animal's own body, so walking forward or turning round is not counted as movement
-const lv = new Float32Array(P.count * 3);
-function own(it) {
+const lv = new Float32Array(nVerts * 3);
+function own(it, out = lv) {
   inv.copy(root).invert();
-  for (let i = 0; i < P.count; i++) {
-    lw.set(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]).applyMatrix4(inv).multiplyScalar(it.scale);
-    lv[i * 3] = lw.x; lv[i * 3 + 1] = lw.y; lv[i * 3 + 2] = lw.z;
+  const e = inv.elements, sc = it.scale;
+  const m0 = e[0] * sc, m1 = e[4] * sc, m2 = e[8] * sc, m3 = e[12] * sc;
+  const m4 = e[1] * sc, m5 = e[5] * sc, m6 = e[9] * sc, m7 = e[13] * sc;
+  const m8 = e[2] * sc, m9 = e[6] * sc, m10 = e[10] * sc, m11 = e[14] * sc;
+  for (let i = 0; i < nVerts; i++) {
+    const j = i * 3;
+    const x = v[j], y = v[j + 1], z = v[j + 2];
+    out[j] = m0 * x + m1 * y + m2 * z + m3;
+    out[j + 1] = m4 * x + m5 * y + m6 * z + m7;
+    out[j + 2] = m8 * x + m9 * y + m10 * z + m11;
   }
-  return lv;
+  return out;
 }
 function pose(it) {
   root.identity();
   kind.poser(it, it.pose, root);
   kind.writeRow(0, it.pose, root);
   const m = kind.data;
-  for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
-    let o = Math.round(B.getX(i)) * 12;
-    let a0 = m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3], a1 = m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7], a2 = m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11];
-    if (BL && BL.getY(i) > 0) {
-      const w = BL.getY(i); o = Math.round(BL.getX(i)) * 12;
+  for (let i = 0; i < nVerts; i++) {
+    const j = i * 3;
+    const x = pArr[j], y = pArr[j + 1], z = pArr[j + 2];
+    let o = bOff[i];
+    let a0 = m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3];
+    let a1 = m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7];
+    let a2 = m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11];
+    const w = blW[i];
+    if (w > 0) {
+      o = blOff[i];
       a0 += (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3] - a0) * w;
       a1 += (m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7] - a1) * w;
       a2 += (m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11] - a2) * w;
     }
-    v[i * 3] = a0; v[i * 3 + 1] = a1; v[i * 3 + 2] = a2;
+    v[j] = a0; v[j + 1] = a1; v[j + 2] = a2;
   }
 }
 // the lowest point of each part of the posed animal above the ground under it. Kept apart from pose()
 // because the ground height under every vertex is slow, and only the resting samples need it.
 function lowest() {
   const lo = { feet: Infinity, tail: Infinity, body: Infinity, other: Infinity };
-  for (let i = 0; i < P.count; i++) lo[part[i]] = Math.min(lo[part[i]], v[i * 3 + 1] - terrainHeight(v[i * 3], v[i * 3 + 2]));
+  for (let i = 0; i < nVerts; i++) lo[part[i]] = Math.min(lo[part[i]], v[i * 3 + 1] - terrainHeight(v[i * 3], v[i * 3 + 2]));
   return lo;
 }
 
@@ -84,11 +107,25 @@ const wl = buildWildlife(null);
 const mob = wl.kangaroos;
 for (const r of mob) r.pose = sk.pose();
 const DT = 1 / 30, DAY = 600, START = 10;
-const daylightAt = (h) => { const d = sunDirection(h, new THREE.Vector3()); return THREE.MathUtils.smoothstep(THREE.MathUtils.radToDeg(Math.asin(d.y)), -6, 10); };
+const _sun = new THREE.Vector3();
+const daylightAt = (h) => { const d = sunDirection(h, _sun); return THREE.MathUtils.smoothstep(THREE.MathUtils.radToDeg(Math.asin(d.y)), -6, 10); };
 const W = { sunk: { v: 0 }, weight: { v: 0 }, tail: { v: 0 }, flank: { v: 0 }, ltail: { v: 0 }, snap: { v: 0 }, feed: { v: 0 } };
 const worse = (k, val, at) => { if (val > W[k].v) W[k] = { v: val, at }; };
 let restN = 0, lyingN = 0, heatTicks = 0, heatLying = Infinity, sawLie = false, lieMoves = 0, feedMoves = 0, feedOver = 0;
 const prev = new Map(), prevOwn = new Map();
+const prevInput = mob.map(() => ({ pose: sk.pose() }));
+const hasPrev = mob.map(() => false);
+const prevOwnValid = mob.map(() => false);
+const saveInput = (dst, r) => {
+  dst.px = r.px; dst.py = r.py; dst.pz = r.pz; dst.heading = r.heading; dst.pitch = r.pitch; dst.roll = r.roll;
+  dst.scale = r.scale; dst.mode = r.mode; dst.speed = r.speed; dst.cyc = r.cyc; dst.alert = r.alert;
+  dst.lie = r.lie; dst.side = r.side; dst.lieVariant = r.lieVariant; dst.doze = r.doze; dst.look = r.look;
+  dst.headYaw = r.headYaw; dst.phase0 = r.phase0; dst.t = r.t;
+};
+const syncBlend = (src, dst) => {
+  dst.shown = src.shown; dst.from = src.from; dst.poseKey = src.poseKey;
+  dst.blendAt = src.blendAt; dst.shownAt = src.shownAt; dst.blendS = src.blendS;
+};
 const FEED = (m) => m === 'graze' || m === 'crawl';
 const since = mob.map(() => 0), lastMode = mob.map((r) => r.mode);
 for (let i = 0; i < DAY / DT; i++) {
@@ -100,31 +137,57 @@ for (let i = 0; i < DAY / DT; i++) {
   mob.forEach((r, k) => {
     const was = lastMode[k];
     if (r.mode !== lastMode[k]) { lastMode[k] = r.mode; since[k] = 0; } else since[k] += DT;
-    // grazing and crawling, and every change of mode with the half second blend after it: every
-    // tick, the largest move of any vertex in the animal's own frame. Every animal is posed every
-    // tick so the tick before a change is always there to compare with.
-    pose(r);
-    const o = own(r), p = prevOwn.get(k);
-    const blending = since[k] < 1.1 && r.mode !== 'hop' && p && p.mode !== undefined;
-    if (p && (FEED(r.mode) || r.mode !== was || blending)) {
-      let mx = 0;
-      for (let j = 0; j < P.count; j++) mx = Math.max(mx, Math.hypot(o[j * 3] - p.v[j * 3], o[j * 3 + 1] - p.v[j * 3 + 1], o[j * 3 + 2] - p.v[j * 3 + 2]));
-      feedMoves++; if (mx > 0.12) feedOver++;
-      worse('feed', mx, `${hour.toFixed(2)} h, kangaroo ${k}, ${was === r.mode ? r.mode : `${was} to ${r.mode}`}`);
-    }
-    if (p) p.v.set(o); else prevOwn.set(k, { v: o.slice() });
-    prevOwn.get(k).mode = r.mode;
+    const blending = since[k] < 1.1 && r.mode !== 'hop' && hasPrev[k];
+    const needFeed = hasPrev[k] && (FEED(r.mode) || r.mode !== was || blending);
     const lie = r.lie || 0, moving = lie > 0.001 && lie < 0.999;
     if (moving) sawLie = true;
+    const needSnap = r.mode === 'rest' && moving;
+    const needRest = r.mode === 'rest' && quarter && since[k] >= 1;
+    // Pose only on ticks needed for feed, blend, transition, lying-motion, or quarter-second resting checks.
+    // On a transition or newly active feed/blend tick whose previous tick was skipped, pose the cached
+    // lightweight previous-tick input first so blendFrom and prevOwn match an every-tick run exactly.
+    if (needFeed || needSnap || needRest) {
+      if (needFeed) {
+        let p = prevOwn.get(k);
+        if (!p) { p = { v: new Float32Array(nVerts * 3) }; prevOwn.set(k, p); }
+        if (!prevOwnValid[k]) {
+          const pi = prevInput[k];
+          syncBlend(r, pi);
+          pose(pi);
+          own(pi, p.v);
+          syncBlend(pi, r);
+          prevOwnValid[k] = true;
+        }
+        pose(r);
+        const o = own(r);
+        let mx = 0;
+        const pv = p.v;
+        for (let j = 0; j < nVerts; j++) {
+          const o3 = j * 3;
+          const d = Math.hypot(o[o3] - pv[o3], o[o3 + 1] - pv[o3 + 1], o[o3 + 2] - pv[o3 + 2]);
+          if (d > mx) mx = d;
+        }
+        feedMoves++; if (mx > 0.12) feedOver++;
+        worse('feed', mx, `${hour.toFixed(2)} h, kangaroo ${k}, ${was === r.mode ? r.mode : `${was} to ${r.mode}`}`);
+        pv.set(o);
+      } else {
+        pose(r);
+        prevOwnValid[k] = false;
+      }
+    } else {
+      prevOwnValid[k] = false;
+    }
+    saveInput(prevInput[k], r);
+    hasPrev[k] = true;
     if (r.mode !== 'rest' || (!quarter && !moving)) { prev.delete(k); return; }
     const at = `${hour.toFixed(2)} h, kangaroo ${k}, lie ${lie.toFixed(2)}`;
     if (moving) {
       const p = prev.get(k);
-      if (p) { let mx = 0; for (let j = 0; j < P.count; j += 3) mx = Math.max(mx, Math.hypot(v[j * 3] - p[j * 3], v[j * 3 + 1] - p[j * 3 + 1], v[j * 3 + 2] - p[j * 3 + 2])); worse('snap', mx, at); lieMoves++; }
+      if (p) { let mx = 0; for (let j = 0; j < nVerts; j += 3) mx = Math.max(mx, Math.hypot(v[j * 3] - p[j * 3], v[j * 3 + 1] - p[j * 3 + 1], v[j * 3 + 2] - p[j * 3 + 2])); worse('snap', mx, at); lieMoves++; }
       prev.set(k, v.slice());
     } else prev.delete(k);
     if (!quarter || since[k] < 1) return;
-    const lo = lowest(); // r was posed at the top of this tick
+    const lo = lowest();
     restN++;
     worse('sunk', -Math.min(lo.feet, lo.tail, lo.body, lo.other), at);
     worse('weight', Math.min(lo.feet, lo.body), at);

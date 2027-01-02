@@ -10,7 +10,7 @@
 import { makeRig, run, fmt, Report, DT, L } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
-import { RigFeed } from './lib/rig-feed.mjs';
+import { FeedTape, snapshotLiveRig, restoreLiveRig } from './lib/sim-checkpoint.mjs';
 
 const argv = process.argv;
 const arg = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
@@ -38,25 +38,58 @@ function rng(seed) {
   };
 }
 
-/** Run Live on the simulated feed for `secs` seconds. */
+/** Cached (program, seed) timelines: each advances once and saves 1-second checkpoints for O(1) cloning. */
+const TIMELINES = new Map();
+function getTimeline(program, seed) {
+  const key = `${program}:${seed}`;
+  let tl = TIMELINES.get(key);
+  if (!tl) {
+    const rig = makeRig();
+    const v = new TelemetryValidator();
+    rig.live = new LiveDriver(v);
+    rig.setMode('live');
+    const checkpoints = new Map();
+    checkpoints.set(0, snapshotLiveRig(rig, 0));
+    tl = { tape: new FeedTape(program, seed), rig, v, now: 0, next: 0, ticks: 0, checkpoints };
+    TIMELINES.set(key, tl);
+  }
+  return tl;
+}
+
+/** Run Live on the simulated feed for `secs` seconds (cloned from shared per-(program, seed) checkpoints). */
 export function liveFor(secs, program = 'trip', seed = 7) {
-  const rig = makeRig();
-  const v = new TelemetryValidator();
-  rig.live = new LiveDriver(v);
-  const feed = new RigFeed({ program, seed });
-  rig.setMode('live');
-  let now = 0;
-  let next = 0;
-  for (let i = 0; i < Math.round(secs / DT); i++) {
-    feed.step(DT);
-    now += DT * 1000;
-    if (now >= next) {
-      next += 200;
-      const m = feed.sample();
-      m.ts = 1.7e12 + Math.round(now);
-      v.ingest(JSON.stringify(m), now);
+  const tl = getTimeline(program, seed);
+  const target = Math.round(secs / DT);
+  while (tl.ticks < target) {
+    const i = tl.ticks;
+    tl.now += DT * 1000;
+    if (tl.now >= tl.next) {
+      tl.next += 200;
+      const m = tl.tape.sampleAt(i);
+      m.ts = 1.7e12 + Math.round(tl.now);
+      tl.v.ingest(JSON.stringify(m), tl.now);
     }
-    rig.update(DT, now);
+    tl.rig.update(DT, tl.now);
+    tl.ticks++;
+    if (tl.ticks % 30 === 0) tl.checkpoints.set(tl.ticks / 30, snapshotLiveRig(tl.rig, tl.now));
+  }
+  const baseSec = Math.floor(target / 30);
+  const { rig, v, now: baseNow } = restoreLiveRig(tl.checkpoints.get(baseSec));
+  let now = baseNow;
+  const startTick = baseSec * 30;
+  if (target > startTick) {
+    let next = Math.ceil(now / 200) * 200;
+    if (next <= now && startTick > 0) next += 200;
+    for (let i = startTick; i < target; i++) {
+      now += DT * 1000;
+      if (now >= next) {
+        next += 200;
+        const m = tl.tape.sampleAt(i);
+        m.ts = 1.7e12 + Math.round(now);
+        v.ingest(JSON.stringify(m), now);
+      }
+      rig.update(DT, now);
+    }
   }
   return { rig, now };
 }

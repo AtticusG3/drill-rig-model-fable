@@ -43,35 +43,120 @@ const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
 
 /* ---------------- shape part bounds ---------------- */
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const AX = [V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)];
+const TWO_PI = Math.PI * 2;
+const AXES = ['x', 'y', 'z'];
+
+/** Shift angle `a` by multiples of 2*PI into [lo, lo + 2*PI) and test if it lies in [lo, hi]. */
+function inInterval(a, lo, hi) {
+  const k = Math.ceil((lo - a) / TWO_PI);
+  const shifted = a + k * TWO_PI;
+  return shifted <= hi + 1e-12 ? shifted : null;
+}
+
+/** Exact min and max of (u * cos(a) + v * sin(a)) for a in [a0, a1]. */
+function trigExtrema(u, v, a0, a1) {
+  const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
+  const R = Math.hypot(u, v);
+  if (hi - lo >= TWO_PI - 1e-12) return [-R, R];
+  const f0 = u * Math.cos(lo) + v * Math.sin(lo);
+  const f1 = u * Math.cos(hi) + v * Math.sin(hi);
+  let mn = Math.min(f0, f1), mx = Math.max(f0, f1);
+  if (R > 0) {
+    const phi = Math.atan2(v, u);
+    if (inInterval(phi, lo, hi) !== null) mx = Math.max(mx, R);
+    if (inInterval(phi + Math.PI, lo, hi) !== null) mn = Math.min(mn, -R);
+  }
+  return [mn, mx];
+}
+
+/** Exact min and max of c + radius * (u cos a + v sin a) +/- tube * sqrt(1 - (-u sin a + v cos a)^2) for a in [a0, a1]. */
+function arcAxisExtrema(c, u, v, radius, tube, a0, a1) {
+  const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
+  const R = Math.hypot(u, v);
+  const full = hi - lo >= TWO_PI - 1e-12;
+  const phi = R > 0 ? Math.atan2(v, u) : 0;
+  let mn = Infinity, mx = -Infinity;
+  const evalAt = (a) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const p = c + radius * (u * ca + v * sa);
+    const te = -u * sa + v * ca;
+    const ext = tube * Math.sqrt(Math.max(0, 1 - te * te));
+    if (p - ext < mn) mn = p - ext;
+    if (p + ext > mx) mx = p + ext;
+  };
+  const testAngle = (a) => {
+    if (full) { evalAt(a); return; }
+    const s = inInterval(a, lo, hi);
+    if (s !== null) evalAt(s);
+  };
+  evalAt(lo);
+  evalAt(hi);
+  testAngle(phi);
+  testAngle(phi + Math.PI);
+  // Additional stationary points can only exist if tube > radius
+  if (tube > radius && R > 1e-12) {
+    const r2 = radius * radius, t2 = tube * tube, R2 = R * R;
+    const cos2 = (r2 * Math.max(0, 1 - R2)) / (R2 * (t2 - r2));
+    if (cos2 >= 0 && cos2 <= 1) {
+      const d0 = Math.acos(Math.sqrt(cos2));
+      testAngle(phi + d0);
+      testAngle(phi - d0);
+      testAngle(phi + Math.PI - d0);
+      testAngle(phi + Math.PI + d0);
+    }
+  }
+  return [mn, mx];
+}
+
 function primBox(pr, out) {
   if (pr.type === 'rod') {
     // round bar: each end widened by r * sqrt(1 - (d . e)^2) along axis e
-    const d = V().subVectors(pr.b, pr.a).normalize();
-    const ext = V(...AX.map((e) => pr.r * Math.sqrt(Math.max(0, 1 - d.dot(e) ** 2))));
-    for (const p of [pr.a, pr.b]) { out.expandByPoint(p.clone().sub(ext)); out.expandByPoint(p.clone().add(ext)); }
+    const dx = pr.b.x - pr.a.x, dy = pr.b.y - pr.a.y, dz = pr.b.z - pr.a.z;
+    const invLen = 1 / Math.hypot(dx, dy, dz);
+    const nx = dx * invLen, ny = dy * invLen, nz = dz * invLen;
+    const ex = pr.r * Math.sqrt(Math.max(0, 1 - nx * nx));
+    const ey = pr.r * Math.sqrt(Math.max(0, 1 - ny * ny));
+    const ez = pr.r * Math.sqrt(Math.max(0, 1 - nz * nz));
+    out.min.x = Math.min(out.min.x, pr.a.x - ex, pr.b.x - ex);
+    out.min.y = Math.min(out.min.y, pr.a.y - ey, pr.b.y - ey);
+    out.min.z = Math.min(out.min.z, pr.a.z - ez, pr.b.z - ez);
+    out.max.x = Math.max(out.max.x, pr.a.x + ex, pr.b.x + ex);
+    out.max.y = Math.max(out.max.y, pr.a.y + ey, pr.b.y + ey);
+    out.max.z = Math.max(out.max.z, pr.a.z + ez, pr.b.z + ez);
   } else if (pr.type === 'box') {
-    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
-      out.expandByPoint(pr.centre.clone().addScaledVector(pr.axes[0], a * pr.half[0]).addScaledVector(pr.axes[1], b * pr.half[1]).addScaledVector(pr.axes[2], c * pr.half[2]));
-    }
+    const a0 = pr.axes[0], a1 = pr.axes[1], a2 = pr.axes[2];
+    const h0 = pr.half[0], h1 = pr.half[1], h2 = pr.half[2];
+    const ex = Math.abs(a0.x) * h0 + Math.abs(a1.x) * h1 + Math.abs(a2.x) * h2;
+    const ey = Math.abs(a0.y) * h0 + Math.abs(a1.y) * h1 + Math.abs(a2.y) * h2;
+    const ez = Math.abs(a0.z) * h0 + Math.abs(a1.z) * h1 + Math.abs(a2.z) * h2;
+    out.min.x = Math.min(out.min.x, pr.centre.x - ex);
+    out.min.y = Math.min(out.min.y, pr.centre.y - ey);
+    out.min.z = Math.min(out.min.z, pr.centre.z - ez);
+    out.max.x = Math.max(out.max.x, pr.centre.x + ex);
+    out.max.y = Math.max(out.max.y, pr.centre.y + ey);
+    out.max.z = Math.max(out.max.z, pr.centre.z + ez);
   } else if (pr.type === 'arc') {
-    // swept circle of radius tube in the plane normal to the centre line: its extent along axis e
-    // is tube * sqrt(1 - (t . e)^2) about the centre line point
-    const N = 720;
-    for (let i = 0; i <= N; i++) {
-      const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
-      const p = pr.centre.clone().addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
-      const t = V().addScaledVector(pr.u, -Math.sin(a)).addScaledVector(pr.v, Math.cos(a)).normalize();
-      const ext = AX.map((e) => pr.tube * Math.sqrt(Math.max(0, 1 - t.dot(e) ** 2)));
-      out.expandByPoint(V(p.x - ext[0], p.y - ext[1], p.z - ext[2]));
-      out.expandByPoint(V(p.x + ext[0], p.y + ext[1], p.z + ext[2]));
+    // exact closed-form axis-aligned extrema of the swept tube over [a0, a1]
+    for (const k of AXES) {
+      const [mn, mx] = arcAxisExtrema(pr.centre[k], pr.u[k], pr.v[k], pr.radius, pr.tube, pr.a0, pr.a1);
+      if (mn < out.min[k]) out.min[k] = mn;
+      if (mx > out.max[k]) out.max[k] = mx;
     }
   } else {
-    const N = 720;
-    for (let i = 0; i <= N; i++) {
-      const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
-      const d = V().addScaledVector(pr.u, Math.cos(a)).addScaledVector(pr.v, Math.sin(a));
-      for (const [r, h] of pr.profile) out.expandByPoint(pr.centre.clone().addScaledVector(d, r).addScaledVector(pr.n, h));
+    // ring: exact closed-form axis-aligned extrema of centre + h*n + r*(cos(a)*u + sin(a)*v) over [a0, a1]
+    for (const k of AXES) {
+      const [minF, maxF] = trigExtrema(pr.u[k], pr.v[k], pr.a0, pr.a1);
+      const ck = pr.centre[k], nk = pr.n[k];
+      let mn = out.min[k], mx = out.max[k];
+      for (const [r, h] of pr.profile) {
+        const base = ck + h * nk;
+        const lo = base + (r >= 0 ? r * minF : r * maxF);
+        const hi = base + (r >= 0 ? r * maxF : r * minF);
+        if (lo < mn) mn = lo;
+        if (hi > mx) mx = hi;
+      }
+      out.min[k] = mn;
+      out.max[k] = mx;
     }
   }
   return out;
@@ -331,17 +416,27 @@ crit(rnMeshes.length > 0 && rnMeshes.length <= RN_MESH_MAX, `roughneck drawn in 
   const rig = makeRig();
   let worstS = 0, worstSAt = '', checked = 0, saved = null;
   const sMiss = new Set();
+  const elevBoxCache = new Map(), hydBoxCache = new Map(), slipsBoxCache = new Map(), rnBoxCache = new Map();
+  const memoBoxes = (cache, key, build) => {
+    let hit = cache.get(key);
+    if (!hit) { hit = shapeBoxes(build()); cache.set(key, hit); }
+    return hit;
+  };
   const view = (label) => {
     const s = rig.state;
     vh.update(s.q, s.quillAngle, s.linkTilt, s.elevator, s);
     vf.update(s);
     vs.updateMatrixWorld(true);
     checked++;
+    const up = s.elevatorUp || [0, 1, 0];
+    const ek = `${s.q},${s.linkTilt},${s.elevator},${s.handlerYaw || 0},${up[0]},${up[1]},${up[2]}`;
+    const sk = `${s.slips}`;
+    const rk = `${s.roughneck},${s.roughneckSwing || 0},${s.roughneckGrip},${s.roughneckSpin}`;
     const groups = [
-      [shapeBoxes(elevatorShape(s)), vh.elevatorParts()],
-      [shapeBoxes(hydraulicsShape(s)), vh.hydraulicsParts()],
-      [shapeBoxes(slipsShape(s)), vf.slipsParts()],
-      [shapeBoxes(roughneckShape(s)), vf.roughneckParts()],
+      [memoBoxes(elevBoxCache, ek, () => elevatorShape(s)), vh.elevatorParts()],
+      [memoBoxes(hydBoxCache, ek, () => hydraulicsShape(s)), vh.hydraulicsParts()],
+      [memoBoxes(slipsBoxCache, sk, () => slipsShape(s)), vf.slipsParts()],
+      [memoBoxes(rnBoxCache, rk, () => roughneckShape(s)), vf.roughneckParts()],
     ];
     for (const [want, got] of groups) for (const [name, wb] of want) {
       const pieces = got.get(name);
