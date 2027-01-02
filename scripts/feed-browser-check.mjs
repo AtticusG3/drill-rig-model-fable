@@ -12,10 +12,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const DIST = path.resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
+const DIST = path.resolve(import.meta.dirname, '../dist');
 const FEED_URL = 'ws://127.0.0.1:9/feed';     // never contacted: Playwright answers it inside the browser
 const READY_MS = 120000;                       // page load, and again for the app to start
 const FRAME_MS = 240000;                       // per contract frame: time for its text to show
@@ -36,7 +35,7 @@ const FRAMES = [
 // Feed text each flag must show as literal characters (flags may shorten long values), in the same
 // order as FRAMES: LITERALS entry k is the text that FRAMES[k] puts in a flag.
 const LITERALS = {
-  unit: "<img src=x onerror='window.__xss=1'>",
+  unit: '<img src=x onerr',
   slips: '<svg onload=__xss',
   channel: '<b id=feedb>x</b',
   'setting name': '<img src=x onerror=__xss',

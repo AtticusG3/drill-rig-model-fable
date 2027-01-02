@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS, roughneckGripFor } from '../src/sim/roughneckShape.js';
 import { PIPE_R, TJ_R, V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContractMulti, stepKey, lostRuns } from './lib/stage71-runs.mjs';
+import { installDomStub } from './lib/dom-stub.mjs';
 
 /* ---------------- limits, held by the check ---------------- */
 const TOUCH = 0.005, OVERLAP = 0.002, TRAVEL_CLEAR = 0.03, SCALE_TOL = 1e-6;                      // B1-04
@@ -168,22 +169,7 @@ function oldShape(s) {
 let _buildFloorEquipment = null;
 async function getBuildFloorEquipment() {
   if (_buildFloorEquipment) return _buildFloorEquipment;
-  const grad = { addColorStop() {} };
-  const ctxStub = new Proxy({}, {
-    get(t, k) {
-      if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-      if (k === 'measureText') return () => ({ width: 10 });
-      if (k in t) return t[k];
-      return () => {};
-    },
-    set(t, k, v) { t[k] = v; return true; },
-  });
-  function makeEl(tag) {
-    return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
-  }
-  globalThis.document = globalThis.document || { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
-  globalThis.window = globalThis.window || { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+  installDomStub();
   const mod = await import('../src/rig/floorEquipment.js');
   _buildFloorEquipment = mod.buildFloorEquipment;
   return _buildFloorEquipment;
