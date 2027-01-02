@@ -7,68 +7,16 @@
 //    and a radius) or capsules that hold the whole primitive surface, so a reported gap can only be
 //    smaller than the true one. Primitives far from an obstacle report the gap of their bounding
 //    sphere, which is also a lower bound.
-import * as THREE from 'three';
-
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-
-/* ---------------- pipe as drawn ---------------- */
-export const PIPE_R = 0.127 / 2;
-export const TJ_R = 0.168 / 2;
-const BOX_LEN = 0.42;
-const PIN_LEN = 0.30;
-const JOINT_LEN = 9.5;
-const DOWN = V(0, -1, 0);
-
-/** Pipe pieces (segment a..b, radius r) for a tubular, as in scripts/stage71-elevator.mjs. */
-export function pipePieces(name, top, axis, len, cut = false) {
-  const at = (d) => top.clone().addScaledVector(axis, Math.min(len, d));
-  const out = [{ name, a: at(0), b: at(len), r: PIPE_R }];
-  for (let t = 0; t < len - 1e-9; t += JOINT_LEN) {
-    out.push({ name, a: at(t), b: at(t + BOX_LEN), r: TJ_R });
-    const bot = t + JOINT_LEN;
-    if (bot <= len + 1e-6) out.push({ name, a: at(bot - PIN_LEN), b: at(bot), r: TJ_R });
-    else if (!cut) out.push({ name, a: at(Math.max(t, len - PIN_LEN)), b: at(len), r: TJ_R });
-  }
-  return out;
-}
-/** Handled pipe (contract inputs.pipe): stand, single, build and the string above the rotary table. */
-export function handledPipe(s, rotaryTopY) {
-  const out = [];
-  for (const k of ['stand', 'single', 'build']) { const t = s[k]; if (t) out.push(...pipePieces(k, t.top, t.axis, t.len)); }
-  if (s.stringTopY > rotaryTopY) out.push(...pipePieces('string', V(0, s.stringTopY, 0), DOWN, s.stringTopY - rotaryTopY, true));
-  return out;
-}
+import { V, segDist, pointBoxDist, cylGap, golden } from './stage7-geometry.mjs';
+export { PIPE_R, TJ_R, pipePieces, handledPipe } from './stage7-geometry.mjs';
 
 /* ---------------- primitive to pipe piece (method of scripts/stage71-elevator.mjs) ---------------- */
-const _ab = V(), _ap = V(), _q = V(), _d = V();
-function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
-}
-function pointBoxDist(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let s2 = 0;
-  for (let i = 0; i < 3; i++) { const e = Math.max(0, Math.abs(_d.dot(bx.axes[i])) - bx.half[i]); s2 += e * e; }
-  return Math.sqrt(s2);
-}
-const GR = (Math.sqrt(5) - 1) / 2;
-function golden(f0, lo, hi, it = 40) {
-  let bad = false;   // any evaluation that is not a finite number makes the result NaN
-  const f = (x) => { const v = f0(x); if (!Number.isFinite(v)) bad = true; return v; };
-  let a = lo, b = hi, c = b - GR * (b - a), d = a + GR * (b - a), fc = f(c), fd = f(d);
-  for (let i = 0; i < it; i++) {
-    if (fc < fd) { b = d; d = c; fd = fc; c = b - GR * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GR * (b - a); fd = f(d); }
-  }
-  const m = Math.min(fc, fd, f(lo), f(hi));
-  return bad ? NaN : m;
-}
-function arcPoint(pr, a, out = V()) {
+const _ab = V(), _q = V();
+export function arcPoint(pr, a, out = V()) {
   return out.copy(pr.centre).addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
 }
 /** Points on a swept profile as x, y, z in one flat array: a vector object for each was most of the check's time. */
-function ringPoints(pr) {
+export function ringPoints(pr) {
   if (pr._pts) return pr._pts;
   const NA = 32;
   const prof = pr.profile, { centre: c, u, v, n } = pr;
@@ -103,18 +51,6 @@ function primBound(pr) {
   }
   pr._bound = b;
   return b;
-}
-function cylGap(p, pc) {
-  _ab.subVectors(pc.b, pc.a);
-  const len = _ab.length();
-  _ab.divideScalar(len || 1);
-  _ap.subVectors(p, pc.a);
-  const t = _ap.dot(_ab);
-  const rad = Math.sqrt(Math.max(0, _ap.lengthSq() - t * t));
-  const dr = rad - pc.r;
-  const dt = t < 0 ? -t : t > len ? t - len : 0;
-  if (dt === 0) return dr > 0 ? dr : Math.max(dr, -t, t - len);
-  return dr > 0 ? Math.hypot(dr, dt) : dt;
 }
 function primGap(pr, pc) {
   if (pr.type === 'rod') return rodGap(pr, pc);

@@ -11,7 +11,7 @@ import { elevatorShape, ELEVATOR_REQUIRED_PARTS } from '../src/sim/elevatorShape
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
-import { partGapWith } from './lib/elevator-gap.mjs';
+import { handledPipe, partPipeGap, arcPoint, ringPoints } from './lib/elevator-gap.mjs';
 let idleFloor = null;
 
 const args = process.argv.slice(2);
@@ -19,12 +19,7 @@ const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : 
 const ONLY = argOf('--only');
 const STEPS_OUT = argOf('--steps');
 
-/* ---------------- pipe sizes (contract inputs.pipe), held by the check ---------------- */
-const PIPE_R = 0.127 / 2;
-const TJ_R = 0.168 / 2;
-const BOX_LEN = 0.42;
-const PIN_LEN = 0.30;
-const JOINT_LEN = 9.5;
+/* ---------------- limits, held by the check ---------------- */
 const CLEAR = 0.010;        // B1-01 clearance
 const GRIP_OVERLAP = 0.002; // B1-01 gripping faces, closed
 const CLOSED = 0.999;
@@ -34,134 +29,7 @@ const MAIN_OVERLAP = 0.10;
 const DEG = 180 / Math.PI;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const DOWN = V(0, -1, 0);
-
-/**
- * Pipe pieces (segment a..b and radius) for a tubular from `top` along `axis` for `len`, as
- * makeTubular draws it: a box at the top of each joint and a pin at its bottom. With `cut` the
- * tubular is the string above the rotary table: it is cut at the table, so its lower end is not a
- * pin, and each joint below the top meets the next one (pin above, box below).
- */
-function pipePieces(name, top, axis, len, cut = false) {
-  const at = (d) => top.clone().addScaledVector(axis, Math.min(len, d));
-  const out = [{ name, a: at(0), b: at(len), r: PIPE_R }];
-  for (let t = 0; t < len - 1e-9; t += JOINT_LEN) {
-    out.push({ name, a: at(t), b: at(t + BOX_LEN), r: TJ_R });
-    const bot = t + JOINT_LEN;
-    if (bot <= len + 1e-6) out.push({ name, a: at(bot - PIN_LEN), b: at(bot), r: TJ_R });
-    else if (!cut) out.push({ name, a: at(Math.max(t, len - PIN_LEN)), b: at(len), r: TJ_R });
-  }
-  return out;
-}
-/** Handled pipe: stand, single, build, and the string above the rotary table. */
-function handledPipe(s) {
-  const out = [];
-  for (const k of ['stand', 'single', 'build']) { const t = s[k]; if (t) out.push(...pipePieces(k, t.top, t.axis, t.len)); }
-  if (s.stringTopY > L.rotaryTopY) out.push(...pipePieces('string', V(0, s.stringTopY, 0), DOWN, s.stringTopY - L.rotaryTopY, true));
-  return out;
-}
-
-/* ---------------- distances ---------------- */
-const _ab = V(), _ap = V(), _q = V();
-function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
-}
-const _d = V();
-function pointBoxDist(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let s2 = 0;
-  for (let i = 0; i < 3; i++) { const e = Math.max(0, Math.abs(_d.dot(bx.axes[i])) - bx.half[i]); s2 += e * e; }
-  return Math.sqrt(s2);
-}
-const GR = (Math.sqrt(5) - 1) / 2;
-/** Minimum of a convex function on [lo, hi] by golden section. */
-function golden(f0, lo, hi, it = 40) {
-  let bad = false;   // any evaluation that is not a finite number makes the result NaN
-  const f = (x) => { const v = f0(x); if (!Number.isFinite(v)) bad = true; return v; };
-  let a = lo, b = hi, c = b - GR * (b - a), d = a + GR * (b - a), fc = f(c), fd = f(d);
-  for (let i = 0; i < it; i++) {
-    if (fc < fd) { b = d; d = c; fd = fc; c = b - GR * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GR * (b - a); fd = f(d); }
-  }
-  const m = Math.min(fc, fd, f(lo), f(hi));
-  return bad ? NaN : m;
-}
-const _pt = V();
-function arcPoint(pr, a, out = _pt) {
-  return out.copy(pr.centre).addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
-}
-/** Sample points of a ring segment's swept profile (world). */
-function ringPoints(pr) {
-  if (pr._pts) return pr._pts;
-  const pts = [];
-  const NA = 32;
-  const prof = pr.profile;
-  for (let i = 0; i <= NA; i++) {
-    const a = pr.a0 + (pr.a1 - pr.a0) * (i / NA);
-    const dir = V().addScaledVector(pr.u, Math.cos(a)).addScaledVector(pr.v, Math.sin(a));
-    for (let e = 0; e < prof.length; e++) {
-      const [r0, h0] = prof[e];
-      const [r1, h1] = prof[(e + 1) % prof.length];
-      for (let k = 0; k < 4; k++) {
-        const f = k / 4;
-        pts.push(pr.centre.clone().addScaledVector(dir, r0 + (r1 - r0) * f).addScaledVector(pr.n, h0 + (h1 - h0) * f));
-      }
-    }
-  }
-  pr._pts = pts;
-  return pts;
-}
-/** Bounding sphere of a primitive: centre and radius. */
-function primBound(pr) {
-  if (pr.type === 'box') return { c: pr.centre, r: Math.hypot(...pr.half) };
-  if (pr.type === 'arc') return { c: pr.centre, r: pr.radius + pr.tube };
-  // every profile point lies within hypot(r, h) of the centre: an upper bound, so far pieces are
-  // still only skipped when they are truly far
-  let r = 0;
-  for (const [r0, h] of pr.profile) r = Math.max(r, Math.hypot(r0, h));
-  return { c: pr.centre, r };
-}
-/** Gap from point p to a flat-ended cylinder piece (negative inside). */
-function cylGap(p, pc) {
-  _ab.subVectors(pc.b, pc.a);
-  const len = _ab.length();
-  _ab.divideScalar(len || 1);
-  _ap.subVectors(p, pc.a);
-  const t = _ap.dot(_ab);
-  const rad = Math.sqrt(Math.max(0, _ap.lengthSq() - t * t));
-  const dr = rad - pc.r;
-  const dt = t < 0 ? -t : t > len ? t - len : 0;
-  if (dt === 0) return dr > 0 ? dr : Math.max(dr, -t, t - len);
-  return dr > 0 ? Math.hypot(dr, dt) : dt;
-}
-/** Gap (m, negative is overlap) between a primitive and one pipe piece. */
-function primGap(pr, pc) {
-  // boxes: the pipe piece as a capsule (rounded ends), which can only report a smaller gap
-  if (pr.type === 'box') return golden((t) => pointBoxDist(_q.copy(pc.a).lerp(pc.b, t), pr) , 0, 1) - pc.r;
-  if (pr.type === 'arc') {
-    const N = 64;
-    let best = Infinity, bi = 0;
-    for (let i = 0; i <= N; i++) {
-      const a = pr.a0 + (pr.a1 - pr.a0) * (i / N);
-      const d = cylGap(arcPoint(pr, a), pc);
-      if (!Number.isFinite(d)) return NaN;
-      if (d < best) { best = d; bi = i; }
-    }
-    const step = (pr.a1 - pr.a0) / N;
-    const lo = Math.max(pr.a0, pr.a0 + (bi - 1) * step), hi = Math.min(pr.a1, pr.a0 + (bi + 1) * step);
-    best = Math.min(best, golden((a) => cylGap(arcPoint(pr, a, V()), pc), lo, hi, 30));
-    return best - pr.tube;
-  }
-  let best = Infinity;
-  for (const p of ringPoints(pr)) best = Math.min(best, cylGap(p, pc));
-  return best;
-}
-/** Smallest gap from a part to the pipe pieces; far pieces give a lower bound from bounding spheres.
- * The loop is the one shared with the clearance check; a non-finite primitive gives NaN. */
-function partGap(part, pieces) {
-  return partGapWith(part, pieces, primGap, primBound);
-}
+const _ap = V(), _pt = V();
 
 /* ---------------- main's elevator (labelled reference, not the shape under test) ---------------- */
 // Ported from src/rig/topDrive.js lines 137 to 156 (shape) and the bore rule of applyView in
@@ -215,10 +83,13 @@ function boreOnFaces(shape) {
   let r = Infinity;
   for (const p of shape.parts) {
     if (p.kind !== 'grip') continue;
-    for (const pr of p.prims) for (const pt of ringPoints(pr)) {
-      _ap.subVectors(pt, f.o);
-      const h = _ap.dot(f.y);
-      r = Math.min(r, Math.sqrt(Math.max(0, _ap.lengthSq() - h * h)));
+    for (const pr of p.prims) {
+      const pts = ringPoints(pr);
+      for (let i = 0; i < pts.length; i += 3) {
+        _ap.set(pts[i] - f.o.x, pts[i + 1] - f.o.y, pts[i + 2] - f.o.z);
+        const h = _ap.dot(f.y);
+        r = Math.min(r, Math.sqrt(Math.max(0, _ap.lengthSq() - h * h)));
+      }
     }
   }
   return 2 * r;
@@ -230,10 +101,10 @@ function measure(rec, s, label) {
   const names = new Set(shape.parts.map((p) => p.name));
   for (const n of ELEVATOR_REQUIRED_PARTS) if (!names.has(n)) rec.missing.add(n);
   if (!shape.parts.some((p) => p.kind === 'grip')) rec.missing.add('gripping faces');
-  const pieces = handledPipe(s);
+  const pieces = handledPipe(s, L.rotaryTopY);
   const closed = s.elevator >= CLOSED;
   for (const p of shape.parts) {
-    const { gap, who } = partGap(p, pieces);
+    const { gap, who } = partPipeGap(p, pieces);
     if (pieces.length && !Number.isFinite(gap)) { fail(rec, `non-finite distance ${p.name} at "${label}"`); continue; }
     const grip = p.kind === 'grip';
     const limit = grip && closed ? -GRIP_OVERLAP : CLEAR;
@@ -249,11 +120,9 @@ function measure(rec, s, label) {
   const fr = shape.frame;
   const overWell = Math.hypot(fr.o.x, fr.o.z) < 0.05 && seatY < 9.7;
   for (const p of shape.parts) for (const pr of p.prims) {
-    const pts = pr.type === 'ring' ? ringPoints(pr) : pr.type === 'arc' ? Array.from({ length: 25 }, (_, i) => arcPoint(pr, pr.a0 + (pr.a1 - pr.a0) * i / 24, V()))
-      : [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => pr.centre.clone().addScaledVector(pr.axes[0], a * pr.half[0]).addScaledVector(pr.axes[1], b * pr.half[1]).addScaledVector(pr.axes[2], c * pr.half[2]))));
     const drop = pr.type === 'arc' ? pr.tube : 0;
-    for (const pt of pts) {
-      _ap.subVectors(pt, fr.o);
+    const checkPt = (px, py, pz) => {
+      _ap.set(px - fr.o.x, py - fr.o.y, pz - fr.o.z);
       const h = _ap.dot(fr.y);
       const rad = Math.sqrt(Math.max(0, _ap.lengthSq() - h * h));
       if (rad <= 0.3 + drop) {
@@ -261,10 +130,24 @@ function measure(rec, s, label) {
         if (lo < rec.lowMin) { rec.lowMin = lo; rec.lowAt = `${p.name}, "${label}"`; }
         if (lo < -0.06 - 1e-9) rec.lowFails++;
       }
-      if (overWell && Math.hypot(pt.x, pt.z) <= 0.3 + drop) {
-        const lw = pt.y - drop - seatY;
+      if (overWell && Math.hypot(px, pz) <= 0.3 + drop) {
+        const lw = py - drop - seatY;
         rec.lowWorld = Math.min(rec.lowWorld ?? Infinity, lw);
         if (lw < -0.06 - 1e-9) rec.lowFails++;
+      }
+    };
+    if (pr.type === 'ring') {
+      const pts = ringPoints(pr);
+      for (let i = 0; i < pts.length; i += 3) checkPt(pts[i], pts[i + 1], pts[i + 2]);
+    } else if (pr.type === 'arc') {
+      for (let i = 0; i < 25; i++) {
+        const pt = arcPoint(pr, pr.a0 + (pr.a1 - pr.a0) * i / 24, _pt);
+        checkPt(pt.x, pt.y, pt.z);
+      }
+    } else {
+      for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
+        _pt.copy(pr.centre).addScaledVector(pr.axes[0], a * pr.half[0]).addScaledVector(pr.axes[1], b * pr.half[1]).addScaledVector(pr.axes[2], c * pr.half[2]);
+        checkPt(_pt.x, _pt.y, _pt.z);
       }
     }
   }
@@ -287,7 +170,7 @@ function measure(rec, s, label) {
   rec.prevQ = q;
   if (MEASURE_MAIN && pieces.length) {
     for (const p of mainShape(s).parts) {
-      const { gap, who } = partGap(p, pieces);
+      const { gap, who } = partPipeGap(p, pieces);
       if (gap < rec.mainMin) { rec.mainMin = gap; rec.mainAt = `${p.name} to ${who}, "${label}"`; }
     }
   }

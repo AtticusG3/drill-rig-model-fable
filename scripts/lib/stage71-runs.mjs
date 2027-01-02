@@ -2,87 +2,21 @@
 // scripts/stage71-hydraulics.mjs): handled pipe as makeTubular draws it, exact and lower-bound
 // distances, the skip key rounding, and the contract's runs (inputs.runs and inputs.extra) with the
 // check that each run reached its end state. Pipe sizes are held here, not read from the simulator.
-import * as THREE from 'three';
 import { makeRig, run, DT, fmt, L } from './stage7-harness.mjs';
 import { TelemetryValidator } from '../../src/telemetry/validator.js';
 import { LiveDriver } from '../../src/telemetry/liveDriver.js';
 import { RigFeed } from './rig-feed.mjs';
+import { pipePieces as _pipePieces, handledPipe as _handledPipe } from './stage7-geometry.mjs';
+
+export { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, DOWN, segDist, cylGap, segSeg, golden } from './stage7-geometry.mjs';
 
 /* ---------------- handled pipe (contract inputs.pipe) ---------------- */
-export const PIPE_R = 0.127 / 2;
-export const TJ_R = 0.168 / 2;
-export const BOX_LEN = 0.42;
-export const PIN_LEN = 0.30;
-export const JOINT_LEN = 9.5;
-export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-export const DOWN = V(0, -1, 0);
-
 /** Pipe pieces { name, a, b, r } of a tubular: the body, then a box and a pin tool joint for each joint. */
-export function pipePieces(name, top, axis, len, cut = false) {
-  const at = (d) => top.clone().addScaledVector(axis, Math.min(len, d));
-  const out = [{ name, a: at(0), b: at(len), r: PIPE_R }];
-  for (let t = 0; t < len - 1e-9; t += JOINT_LEN) {
-    out.push({ name: `${name} tool joint`, a: at(t), b: at(t + BOX_LEN), r: TJ_R });
-    const bot = t + JOINT_LEN;
-    if (bot <= len + 1e-6) out.push({ name: `${name} tool joint`, a: at(bot - PIN_LEN), b: at(bot), r: TJ_R });
-    else if (!cut) out.push({ name: `${name} tool joint`, a: at(Math.max(t, len - PIN_LEN)), b: at(len), r: TJ_R });
-  }
-  return out;
-}
+export const pipePieces = (name, top, axis, len, cut = false) => _pipePieces(name, top, axis, len, cut, true);
 /** All handled pipe: stand, single, build and the string above the rotary table. */
-export function handledPipe(s) {
-  const out = [];
-  for (const k of ['stand', 'single', 'build']) { const t = s[k]; if (t) out.push(...pipePieces(k, t.top, t.axis, t.len)); }
-  if (s.stringTopY > L.rotaryTopY) out.push(...pipePieces('string', V(0, s.stringTopY, 0), DOWN, s.stringTopY - L.rotaryTopY, true));
-  return out;
-}
+export const handledPipe = (s) => _handledPipe(s, L.rotaryTopY, true);
 
 /* ---------------- distances ---------------- */
-const _ab = V(), _ap = V(), _q = V();
-export function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
-}
-/** Gap from point p to a flat-ended cylinder piece { a, b, r } (negative inside). */
-export function cylGap(p, pc) {
-  _ab.subVectors(pc.b, pc.a);
-  const len = _ab.length();
-  _ab.divideScalar(len || 1);
-  _ap.subVectors(p, pc.a);
-  const t = _ap.dot(_ab);
-  const rad = Math.sqrt(Math.max(0, _ap.lengthSq() - t * t));
-  const dr = rad - pc.r;
-  const dt = t < 0 ? -t : t > len ? t - len : 0;
-  if (dt === 0) return dr > 0 ? dr : Math.max(dr, -t, t - len);
-  return dr > 0 ? Math.hypot(dr, dt) : dt;
-}
-const _u = V(), _v = V(), _w0 = V();
-/** Distance between segments a0..a1 and b0..b1. Handles zero-length segments (a = b), so it never gives NaN for them. */
-export function segSeg(a0, a1, b0, b1) {
-  _u.subVectors(a1, a0); _v.subVectors(b1, b0); _w0.subVectors(a0, b0);
-  const A = _u.dot(_u), B = _u.dot(_v), C = _v.dot(_v), Dd = _u.dot(_w0), E = _v.dot(_w0);
-  let s, t;
-  if (A < 1e-18 && C < 1e-18) { s = 0; t = 0; }
-  else if (A < 1e-18) { s = 0; t = Math.min(1, Math.max(0, E / C)); }
-  else if (C < 1e-18) { t = 0; s = Math.min(1, Math.max(0, -Dd / A)); }
-  else {
-    const den = A * C - B * B;
-    s = den > 1e-18 ? Math.min(1, Math.max(0, (B * E - C * Dd) / den)) : 0;
-    t = (B * s + E) / C;
-    if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -Dd / A)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (B - Dd) / A)); }
-  }
-  const dx = _w0.x + s * _u.x - t * _v.x, dy = _w0.y + s * _u.y - t * _v.y, dz = _w0.z + s * _u.z - t * _v.z;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-const GRt = (Math.sqrt(5) - 1) / 2;
-/** Least value of f on [lo, hi] for a convex f (golden section, both ends included). */
-export function golden(f, lo, hi, it = 40) {
-  let a = lo, b = hi, c = b - GRt * (b - a), d = a + GRt * (b - a), fc = f(c), fd = f(d);
-  for (let i = 0; i < it; i++) { if (fc < fd) { b = d; d = c; fd = fc; c = b - GRt * (b - a); fc = f(c); } else { a = c; c = d; fc = fd; d = a + GRt * (b - a); fd = f(d); } }
-  return Math.min(fc, fd, f(lo), f(hi));
-}
 /** Throw on a distance that is not a finite number: a NaN would hide a clash. */
 export function finite(d, what) {
   if (!Number.isFinite(d)) throw new Error(`non-finite distance (${d}) ${what}`);
