@@ -1,0 +1,511 @@
+{
+  "spec": "docs/specs/0002-photoreal-picture.md",
+  "commit": "1a91b52",
+  "recordedAt": "2027-01-02T07:58:42.072Z",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "views": {
+    "dayTop": {
+      "name": "day-top",
+      "preset": "top",
+      "hours": 11,
+      "shadows": true
+    },
+    "lowFloor": {
+      "name": "low-floor",
+      "preset": "floor",
+      "hours": 17.4,
+      "shadows": true
+    },
+    "nightOverview": {
+      "name": "night-overview",
+      "preset": "overview",
+      "hours": 22,
+      "shadows": true
+    }
+  },
+  "thresholds": {
+    "V1_MIN_MAT_TO_PAD_PCT": 45,
+    "V2_MIN_PAD_SATURATION": 0.15,
+    "V8_MIN_RED_ABOVE_BLUE_PCT": 25,
+    "V9_MIN_POOL_CONTRAST": 3,
+    "V9_MAX_OFF_PAD_LUM_PCT": 3
+  },
+  "overallPass": false,
+  "metrics": {
+    "V1": {
+      "pass": true,
+      "matToPadPct": 83.53,
+      "matLum": 115.12,
+      "padLum": 137.82,
+      "samples": {
+        "mats": [
+          {
+            "label": "mat-fl",
+            "px": [
+              589,
+              411
+            ],
+            "rgb": [
+              138.1,
+              106.9,
+              89.7
+            ],
+            "lum": 112.29,
+            "sat": 0.349
+          },
+          {
+            "label": "mat-fr",
+            "px": [
+              732,
+              391
+            ],
+            "rgb": [
+              139.1,
+              115.3,
+              100
+            ],
+            "lum": 119.25,
+            "sat": 0.2819
+          },
+          {
+            "label": "mat-er",
+            "px": [
+              732,
+              340
+            ],
+            "rgb": [
+              129.5,
+              107.7,
+              93.4
+            ],
+            "lum": 111.29,
+            "sat": 0.2809
+          },
+          {
+            "label": "mat-rr",
+            "px": [
+              712,
+              309
+            ],
+            "rgb": [
+              136.7,
+              113.7,
+              100.3
+            ],
+            "lum": 117.64,
+            "sat": 0.2663
+          }
+        ],
+        "pad": [
+          {
+            "label": "pad-se",
+            "px": [
+              824,
+              462
+            ],
+            "rgb": [
+              181.3,
+              133.3,
+              105.3
+            ],
+            "lum": 141.48,
+            "sat": 0.4191
+          },
+          {
+            "label": "pad-e",
+            "px": [
+              834,
+              360
+            ],
+            "rgb": [
+              182.6,
+              136,
+              106.6
+            ],
+            "lum": 143.74,
+            "sat": 0.4164
+          },
+          {
+            "label": "pad-ne",
+            "px": [
+              855,
+              258
+            ],
+            "rgb": [
+              163.1,
+              119.6,
+              94.1
+            ],
+            "lum": 126.97,
+            "sat": 0.4209
+          },
+          {
+            "label": "pad-sw",
+            "px": [
+              568,
+              534
+            ],
+            "rgb": [
+              179.7,
+              132,
+              103.8
+            ],
+            "lum": 140.07,
+            "sat": 0.4222
+          },
+          {
+            "label": "pad-nw",
+            "px": [
+              446,
+              227
+            ],
+            "rgb": [
+              176.6,
+              128.7,
+              100.9
+            ],
+            "lum": 136.86,
+            "sat": 0.4286
+          }
+        ]
+      }
+    },
+    "V2": {
+      "pass": true,
+      "padSaturation": 0.4214,
+      "meanRgb": {
+        "r": 176.63,
+        "g": 129.89,
+        "b": 102.14
+      },
+      "samples": [
+        {
+          "label": "pad-se",
+          "px": [
+            824,
+            462
+          ],
+          "rgb": [
+            181.3,
+            133.3,
+            105.3
+          ],
+          "lum": 141.48,
+          "sat": 0.4191
+        },
+        {
+          "label": "pad-e",
+          "px": [
+            834,
+            360
+          ],
+          "rgb": [
+            182.6,
+            136,
+            106.6
+          ],
+          "lum": 143.74,
+          "sat": 0.4164
+        },
+        {
+          "label": "pad-ne",
+          "px": [
+            855,
+            258
+          ],
+          "rgb": [
+            163.1,
+            119.6,
+            94.1
+          ],
+          "lum": 126.97,
+          "sat": 0.4209
+        },
+        {
+          "label": "pad-sw",
+          "px": [
+            568,
+            534
+          ],
+          "rgb": [
+            179.7,
+            132,
+            103.8
+          ],
+          "lum": 140.07,
+          "sat": 0.4222
+        },
+        {
+          "label": "pad-nw",
+          "px": [
+            446,
+            227
+          ],
+          "rgb": [
+            176.6,
+            128.7,
+            100.9
+          ],
+          "lum": 136.86,
+          "sat": 0.4286
+        }
+      ]
+    },
+    "V8": {
+      "pass": false,
+      "redAboveBluePct": 8.06,
+      "meanRgb": {
+        "r": 136.08,
+        "g": 117.56,
+        "b": 125.93
+      },
+      "samples": [
+        {
+          "label": "cabin-east-low",
+          "px": [
+            391,
+            441
+          ],
+          "rgb": [
+            123.6,
+            110.7,
+            121.8
+          ],
+          "lum": 114.23,
+          "sat": 0.1045
+        },
+        {
+          "label": "cabin-east-high",
+          "px": [
+            394,
+            341
+          ],
+          "rgb": [
+            130,
+            118.8,
+            131.3
+          ],
+          "lum": 122.05,
+          "sat": 0.0968
+        },
+        {
+          "label": "cabin-south-low",
+          "px": [
+            318,
+            440
+          ],
+          "rgb": [
+            138.2,
+            110.9,
+            114.8
+          ],
+          "lum": 116.96,
+          "sat": 0.1983
+        },
+        {
+          "label": "cabin-south-high",
+          "px": [
+            291,
+            338
+          ],
+          "rgb": [
+            152.6,
+            129.9,
+            135.8
+          ],
+          "lum": 135.16,
+          "sat": 0.1486
+        }
+      ]
+    },
+    "V9": {
+      "pass": true,
+      "poolContrastRatio": 4.11,
+      "minPoolContrastRatio": 0.76,
+      "poolLumMean": 65.71,
+      "poolLumMin": 12.09,
+      "darkPadLum": 15.99,
+      "offPadLum": 6.94,
+      "offPadLumPct": 2.72,
+      "samples": {
+        "pools": [
+          {
+            "label": "pool-se",
+            "px": [
+              711,
+              607
+            ],
+            "rgb": [
+              129.6,
+              93.1,
+              71.2
+            ],
+            "lum": 99.3,
+            "sat": 0.4502
+          },
+          {
+            "label": "pool-ne",
+            "px": [
+              985,
+              528
+            ],
+            "rgb": [
+              19.1,
+              10.4,
+              7.8
+            ],
+            "lum": 12.09,
+            "sat": 0.6718
+          },
+          {
+            "label": "pool-sw",
+            "px": [
+              386,
+              516
+            ],
+            "rgb": [
+              90.1,
+              79.1,
+              73.5
+            ],
+            "lum": 81,
+            "sat": 0.2129
+          },
+          {
+            "label": "pool-nw",
+            "px": [
+              601,
+              470
+            ],
+            "rgb": [
+              78.8,
+              68.5,
+              65.3
+            ],
+            "lum": 70.46,
+            "sat": 0.1908
+          }
+        ],
+        "darkPad": [
+          {
+            "label": "dark-south",
+            "px": [
+              380,
+              594
+            ],
+            "rgb": [
+              37.7,
+              21.3,
+              13.5
+            ],
+            "lum": 24.22,
+            "sat": 0.6413
+          },
+          {
+            "label": "dark-east",
+            "px": [
+              1027,
+              601
+            ],
+            "rgb": [
+              29.3,
+              13,
+              6.7
+            ],
+            "lum": 15.99,
+            "sat": 0.7722
+          },
+          {
+            "label": "dark-west",
+            "px": [
+              420,
+              472
+            ],
+            "rgb": [
+              34,
+              24.4,
+              19.7
+            ],
+            "lum": 26.12,
+            "sat": 0.5234
+          },
+          {
+            "label": "dark-north",
+            "px": [
+              793,
+              474
+            ],
+            "rgb": [
+              39.6,
+              33.7,
+              20.3
+            ],
+            "lum": 33.99,
+            "sat": 0.3932
+          }
+        ],
+        "offPad": [
+          {
+            "label": "off-nw-far",
+            "px": [
+              567,
+              416
+            ],
+            "rgb": [
+              15.6,
+              5.6,
+              1.3
+            ],
+            "lum": 7.41,
+            "sat": 0.9169
+          },
+          {
+            "label": "off-sw-far",
+            "px": [
+              246,
+              461
+            ],
+            "rgb": [
+              12.8,
+              4.1,
+              1
+            ],
+            "lum": 5.71,
+            "sat": 0.9217
+          },
+          {
+            "label": "off-west",
+            "px": [
+              351,
+              442
+            ],
+            "rgb": [
+              19.3,
+              4.5,
+              1.5
+            ],
+            "lum": 7.42,
+            "sat": 0.9238
+          },
+          {
+            "label": "off-ne-far",
+            "px": [
+              988,
+              457
+            ],
+            "rgb": [
+              14.6,
+              5.6,
+              1.2
+            ],
+            "lum": 7.22,
+            "sat": 0.9171
+          }
+        ]
+      }
+    }
+  }
+}

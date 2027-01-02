@@ -21,6 +21,7 @@ covers the architecture, world layout, procedures and telemetry format.
 | Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
 | Build | `npm run build` | Output goes to `dist/` |
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
+| Photorealism grading metrics | `npm run grade:photoreal` | Measures Spec 0002 V1, V2, V8 and V9 on `dist/` in headless Chromium. Pass `-- --write-baseline` to update `docs/baselines/photoreal-metrics.json` |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
 `check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
