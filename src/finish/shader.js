@@ -3,7 +3,7 @@ import { LAYOUT as L } from '../layout.js';
 import { FINISH_TEXTURES, FINISH_QUALITY, NOISE_SIZE } from './textures.js';
 
 /*
- * Site finishes (stage 5, spec 0002): photo textures, dust, worn paint, rust, mud, oil and grease,
+ * Site finishes (stage 5, spec 0002): photo textures, dust, worn paint, rust, mud and grease,
  * added to the standard material by one shader patch.
  *
  * Every finished material shares FINISH_HOOK, so every finished material compiles to the same
@@ -19,9 +19,10 @@ import { FINISH_TEXTURES, FINISH_QUALITY, NOISE_SIZE } from './textures.js';
  * into one painted mesh carry them per vertex (attribute `finish`), so the merge still makes one
  * mesh per owner and the draw calls do not change.
  *
- * Mud, oil and grease follow where they are on a working rig, from fixed places in LAYOUT: wet
+ * No oil is drawn on the ground or the deck: a working site contains it and cleans it up.
+ * Mud and grease follow where they are on a working rig, from fixed places in LAYOUT: wet
  * mud on the drill floor round the rotary and down the substructure, splashed shakers and mud
- * tanks, oil under the pumps, generators and drawworks, grease on the top drive rails, sheaves
+ * tanks, grease on the floor machines' moving parts, the top drive rails, sheaves
  * and wire rope, and thread dope on tool joints. Wet surfaces are smooth and shine; dust is matt.
  *
  * Patterns use the part's own scaled coordinates, so they stay put on moving parts. Height and
@@ -49,8 +50,6 @@ export const PAD_BLEND = 6;
 
 const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth, th = L.mudTankHeight;
 const tankZ0 = Math.min(...L.mudTankZs) - tw / 2, tankZ1 = Math.max(...L.mudTankZs) + tw / 2;
-const pumpX0 = Math.min(...L.mudPumpXs) - 1.9, pumpX1 = Math.max(...L.mudPumpXs) + 1.9;
-const genZ0 = Math.min(...L.generatorZs) - 1.7, genZ1 = Math.max(...L.generatorZs) + 1.7;
 const [dwX, dwY, dwZ] = L.drawworksPos;
 
 const GLSL_COMMON = /* glsl */ `
@@ -80,7 +79,6 @@ const vec3 FIN_MUD_DRY = vec3(0.16, 0.085, 0.045);
 // fresh mud on the drill floor: red clay about as light as the deck plate but far more saturated, so
 // it reads by colour as a coat of mud, and neither as shade (cool) nor as dust (pale)
 const vec3 FIN_MUD_FRESH = vec3(0.115, 0.042, 0.019);
-const vec3 FIN_OIL = vec3(0.018, 0.015, 0.012);
 const vec3 FIN_GREASE = vec3(0.028, 0.022, 0.015);
 const vec3 FIN_STEEL = vec3(0.075, 0.068, 0.06);
 const vec3 FIN_RUST = vec3(0.20, 0.065, 0.022);
@@ -235,7 +233,7 @@ FinOut finishSurface(vec3 base) {
     float toGround = smoothstep(${n(PAD_BLEND - 2.0)}, ${n(PAD_BLEND - 0.2)}, meshEdge);
     if (toGround > 0.0) col = mix(col, finGround(w), toGround);
     float rough = mix(mix(0.82, 0.98, gnr.z), 0.97, toEarth);
-    // working wear from the mask: tyre tracks, wet mud, oil, contact shade
+    // working wear from the mask: tyre tracks, wet mud, contact shade
     vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
     // the windrow: raised or sloped surface only (see the end of this branch)
     float bank = smoothstep(0.03, 0.25, P.y) + smoothstep(0.985, 0.94, N.y);
@@ -262,18 +260,6 @@ FinOut finishSurface(vec3 base) {
       col = mix(col, col * vec3(1.12, 1.02, 0.95) + vec3(0.015, 0.008, 0.004), rim * 0.6);
       col = mix(col, slurry, wet * 0.95);
       rough = mix(rough, 0.3 + 0.12 * fine - 0.12 * core, wet);
-    }
-    if (mk.b > 0.0) {
-      // oil: a black, glossy core with a sharp edge, inside a wider ring of soaked, darkened dust.
-      // The soaked ring is a warm dark chocolate and the core warm black, so neither reads as the cool
-      // blue shade the skids cast
-      float oilN = mk.b * (0.7 + 0.6 * finNoise2(w * 0.9 + 4.0));
-      float soak = smoothstep(0.05, 0.3, oilN);
-      col = mix(col, col * vec3(0.5, 0.38, 0.3), soak * 0.85);
-      float oil = smoothstep(0.28, 0.42, oilN);
-      col = mix(col, vec3(0.03, 0.02, 0.012) + col * 0.04, oil * 0.95);
-      // satin, not mirror: a mirror finish shows the blue sky and reads as water from above
-      rough = mix(rough, 0.34, oil);
     }
     col *= 1.0 - mk.a * 0.7;
     o.ao = (1.0 - mk.a * 0.75) * mix(gnr.a * 0.6 + 0.4, 1.0, max(wet, toEarth));
@@ -338,7 +324,7 @@ FinOut finishSurface(vec3 base) {
     if (onFloor && h < 0.3 && N.y > 0.5) {
       /* drill floor: boots wear the paint and grime off the lugs along the routes the crew walks
          (stairs, V-door and driller's side to the rotary, and round the rotary itself), and carry
-         mud out along them; oily grime gathers round the machines */
+         mud out along them */
       vec2 w = P.xz;
       float wob = (finNoise(P * 0.9 + 3.0) - 0.5) * 0.3;
       // distances to the drawworks skid, the roughneck track and the foot of each mast leg
@@ -364,7 +350,7 @@ FinOut finishSurface(vec3 base) {
       col = mix(col, bright, walk * lug);
       // boots also keep the valleys clear of dust, which shows the darker steel there
       col *= 1.0 - walk * (1.0 - lug) * 0.25;
-      /* off the paths the deck is grimed dark brown: dried mud and oil worked into the plate, so the
+      /* off the paths the deck is grimed dark brown: dried mud worked into the plate, so the
          bright paths read against it from the Drill Floor preset. Patchy over a metre or two */
       float nearKit = max(1.0 - smoothstep(0.0, 2.5, min(min(sdW, sdR), sdL)), smoothstep(${n(L.floorX / 2 - 2.0)}, ${n(L.floorX / 2)}, max(abs(w.x), abs(w.y) * ${n(L.floorX / L.floorZ)})));
       float offPath = (1.0 - walk) * smoothstep(0.34, 0.6, finNoise(P * 0.4 + 8.0) * 0.7 + nearKit * 0.45);
@@ -375,12 +361,6 @@ FinOut finishSurface(vec3 base) {
       float trod = walk * (1.0 - smoothstep(2.6, 7.5, length(w))) * smoothstep(0.4, 0.65, finNoise(P * 2.4) * 0.7 + finNoise(P * 8.0) * 0.3);
       col = mix(col, FIN_MUD_DRY * (0.8 + 0.4 * grime), trod * (1.0 - lug * 0.5) * 0.9);
       rough = mix(rough, 0.85, trod);
-      // oily grime round the drawworks skid, along the roughneck track, and at the foot of each mast
-      // leg, where grease and mud run down the leg and pool on the deck
-      float oily = max(max(1.0 - smoothstep(0.2, 1.5, sdW + wob), 1.0 - smoothstep(0.1, 1.1, sdR + wob)), 1.0 - smoothstep(0.1, 1.5, sdL + wob));
-      if (oily > 0.0) oily *= smoothstep(0.25, 0.5, finNoise(P * 1.7) * 0.6 + finNoise(P * 6.0) * 0.4);
-      col = mix(col, FIN_GREASE * 1.3 + col * 0.08, oily * 0.92);
-      rough = mix(rough, 0.25, oily); metal = mix(metal, 0.2, oily);
     }
   }
 
@@ -553,16 +533,6 @@ FinOut finishSurface(vec3 base) {
   }
   mud = clamp(mud, 0.0, 1.0);
 
-  /* oil under the pumps, generators and drawworks */
-  float oil = 0.0;
-  float sdP = finBoxSd(P.xz, vec2(${n(pumpX0)}, ${n(L.mudPumpZ - 4.2)}), vec2(${n(pumpX1)}, ${n(L.mudPumpZ + 4.2)}));
-  float sdG = finBoxSd(P.xz, vec2(${n(L.generatorX - 6.3)}, ${n(genZ0)}), vec2(${n(L.generatorX + 6.3)}, ${n(genZ1)}));
-  float sdD = finBoxSd(P.xz - vec2(${n(dwX)}, ${n(dwZ)}), vec2(-2.2, -2.0), vec2(2.2, 2.0));
-  float onPadLow = 1.0 - smoothstep(0.1, 0.9, h);
-  oil = max((1.0 - smoothstep(0.0, 1.2, sdP)) * onPadLow, (1.0 - smoothstep(0.0, 1.0, sdG)) * onPadLow);
-  if (onFloor) oil = max(oil, (1.0 - smoothstep(0.0, 1.4, sdD)) * (1.0 - smoothstep(0.0, 0.7, h)));
-  if (oil > 0.0) oil *= smoothstep(0.3, 0.6, finNoise(P * 1.2) * 0.7 + finNoise(P * 4.0) * 0.3);
-
   /* grease: top drive guide rails, crown and block sheaves */
   float grease = 0.0;
   vec2 rl = vec2(abs(P.x) - ${n(L.guideRailX)}, P.z - (${n(L.guideRailZ)}));
@@ -606,16 +576,14 @@ FinOut finishSurface(vec3 base) {
     float dw = (1.0 - smoothstep(-0.1, 0.25, sdDw)) * (1.0 - smoothstep(1.2, 2.2, h)) * (0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.25, abs(abs(P.z - ${n(dwZ)}) - 0.85))));
     float sdRn = finBoxSd(P.xz, vec2(1.2, -0.8), vec2(5.6, 0.8));
     float rn = (1.0 - smoothstep(-0.1, 0.2, sdRn)) * (1.0 - smoothstep(0.5, 1.6, h));
-    vec2 legF = abs(P.xz) - vec2(${n(L.mastBaseHalfX)}, ${n(L.mastHalfZ)});
-    float boot = (1.0 - smoothstep(0.5, 1.0, length(legF))) * (1.0 - smoothstep(0.12, 0.45, h));
-    float mach = max(max(rot * 0.9, max(dw * 0.8, rn * 0.75)), boot * 0.8);
-    // larger patches, and heavier towards the foot of each part, where it runs down and collects
-    if (mach > 0.0) grease = max(grease, mach * smoothstep(0.42, 0.62, finNoise(Q * 2.2) * 0.7 + finNoise(Q * 7.0) * 0.3 + (1.0 - smoothstep(0.05, 0.6, h)) * 0.35));
+    float mach = max(rot * 0.9, max(dw * 0.8, rn * 0.75));
+    // on the parts themselves, never pooled at their feet
+    if (mach > 0.0) grease = max(grease, mach * smoothstep(0.42, 0.62, finNoise(Q * 2.2) * 0.7 + finNoise(Q * 7.0) * 0.3));
   }
   if (grease > 0.0) grease *= 0.7 + 0.3 * finNoise(Q * 8.0);
 
-  // apply: dust first, then the wet and oily layers over it
-  float dry = 1.0 - max(max(mud, oil), grease);
+  // apply: dust first, then the mud and grease over it
+  float dry = 1.0 - max(mud, grease);
   dust *= dry;
   col = mix(col, FIN_DUST * (0.85 + 0.3 * grime) * (0.85 + 0.3 * dn), dust * 0.82);
   rough = mix(rough, 0.95, dust); roughW = max(roughW, dust); metal = mix(metal, 0.0, dust); metalW = max(metalW, dust);
@@ -624,8 +592,6 @@ FinOut finishSurface(vec3 base) {
   // wet clay on the open deck is satin, not a mirror: at a mirror finish it showed the sky and
   // read as blue-grey patches rather than mud
   rough = mix(rough, mix(0.05 + 0.1 * dn, 0.42 + 0.12 * dn, floorMud), mud); roughW = max(roughW, mud); metal = mix(metal, 0.0, mud); metalW = max(metalW, mud);
-  col = mix(col, FIN_OIL + col * 0.15, oil * 0.82);
-  rough = mix(rough, 0.32, oil); roughW = max(roughW, oil);
   col = mix(col, FIN_GREASE, grease);
   rough = mix(rough, 0.25, grease); roughW = max(roughW, grease);
   if (mastZone > 0.5 && kind < 1.5) {

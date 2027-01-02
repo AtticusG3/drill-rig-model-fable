@@ -225,7 +225,7 @@ export function mergeStatic(root, { owners = [], keep = [] } = {}) {
     const owner = use[0].owner;
     _ownerInv.copy(owner.matrixWorld).invert();
     merged++;
-    owner.add(buildMerged(use, owner, finishRoot));
+    owner.add(buildMerged(use, finishRoot));
   }
 
   // remove the originals; dispose geometry nothing else uses
@@ -253,7 +253,7 @@ export function mergeStatic(root, { owners = [], keep = [] } = {}) {
 }
 
 /** One mesh from a list of pieces that share owner, material (or paint setting), shadow flags and vertex layout. */
-function buildMerged(list, owner, root) {
+function buildMerged(list, root) {
   const paint = list[0].paint;
   const sig = list[0].layout;
   const hasNormal = sig.includes('normal');

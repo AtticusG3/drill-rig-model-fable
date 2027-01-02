@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import * as THREE from 'three';
 import { buildRigScene, disposeRigScene } from './lib/rig-scene.mjs';
 import { Report } from './lib/stage7-harness.mjs';
@@ -187,11 +187,12 @@ function traceAt(hour, id, unplugRoadUser = false, reduced = false) {
 }
 
 /* ---------------- calendar ---------------- */
-const skill = new URL('.agents/skills/calendar-easter-eggs/scripts/', root);
-const cal = spawnSync(process.execPath, [fileURLToPath(new URL('test_holidays.mjs', skill)), fileURLToPath(new URL('src/site/seasonal/holidays.js', root))], { encoding: 'utf8' });
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const cal = spawnSync(process.execPath, [path.join(repoRoot, '.agents/skills/calendar-easter-eggs/scripts/test_holidays.mjs'), path.join(repoRoot, 'src/site/seasonal/holidays.js')], { encoding: 'utf8' });
 report.check('CAL', "the skill's calendar test passes on the port", cal.status === 0, (cal.stdout + (cal.status ? cal.stderr : '')).trim());
 report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${new Set(SITE_DAYS.map((h) => h.id)).size} days`);
 report.check('CAL', 'every day module is in the catalogue, once', allDays.every((d) => SITE_DAYS.some((h) => h.id === d.id)) && new Set(allDays.map((d) => d.id)).size === allDays.length, allDays.map((d) => d.id).join(', ') || 'no day modules');
+report.check('CAL', 'every day filename stem matches its exported id', files.every((f, i) => f.slice(0, -3) === allDays[i].id), `${files.length} day files`);
 
 // a catalogue day with no egg of its own must not hide one that has, and Halloween itself and the whole
 // of Easter are kept even once the other day has one
@@ -248,6 +249,101 @@ for (const [date, id, hider] of [['2027-10-31', 'halloween', 'Grandparents Day']
     report.check('PRI', 'a broken overlay does not take the base day with it', on(broken) === 'ruok', broken.rig.seasonal.state.error);
   } finally {
     broken.dispose();
+  }
+}
+
+/* ---------------- lazy loading, caching, stale completions, and import failure ---------------- */
+{
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  const makeStub = (id, starts) => ({
+    id,
+    start({ group, still }) {
+      starts.push({ id, still });
+      group.add(new THREE.Object3D());
+      return { active: true };
+    },
+  });
+
+  // Ordinary day invokes zero loaders
+  const calls = [];
+  const lazyAll = Object.fromEntries(
+    [...new Set(SITE_DAYS.map((h) => h.id))].map((id) => [id, () => { calls.push(id); return Promise.resolve(makeStub(id, [])); }]),
+  );
+  const ord = makeSite({ date: ORDINARY, days: lazyAll });
+  try {
+    ord.run(1);
+    await flush();
+    report.check('LAZY', 'ordinary day invokes zero lazy loaders', calls.length === 0 && !ord.rig.seasonal.state.running, `${calls.length} loaders called`);
+  } finally {
+    ord.dispose();
+  }
+
+  // Matched base day + overlay load once, cache across stop/start
+  const loaded = [];
+  const starts = [];
+  const cachedMap = {
+    easter: () => { loaded.push('easter'); return Promise.resolve(makeStub('easter', starts)); },
+    'suicide-prevention': () => { loaded.push('suicide-prevention'); return Promise.resolve(makeStub('suicide-prevention', starts)); },
+    halloween: () => { loaded.push('halloween'); return Promise.resolve(makeStub('halloween', starts)); },
+  };
+  const hit = makeSite({ date: ORDINARY, search: '?egg=easter&egg_overlay=suicide-prevention', days: cachedMap });
+  try {
+    hit.run(DT);
+    await flush();
+    hit.run(DT);
+    const firstRun = hit.rig.seasonal.state.running === 'easter' && hit.rig.seasonal.state.overlays.includes('suicide-prevention');
+    hit.rig.site.enabled = false;
+    hit.run(DT);
+    hit.rig.site.enabled = true;
+    hit.run(DT);
+    const cachedRun = hit.rig.seasonal.state.running === 'easter' && hit.rig.seasonal.state.overlays.includes('suicide-prevention');
+    report.check('LAZY', 'loads only matched base/overlay chunks once and caches across restarts', firstRun && cachedRun && loaded.length === 2 && !loaded.includes('halloween'), `loaded: ${loaded.join(', ')}`);
+  } finally {
+    hit.dispose();
+  }
+
+  // Stale completions ignored for Live mode, site life off, reduced motion change, and date change
+  for (const [label, mutate, afterFrameStarts] of [
+    ['Live mode', (s) => s.rig.animator.setMode('live'), false],
+    ['site life off', (s) => { s.rig.site.enabled = false; }, false],
+    ['reduced motion change', (s) => { s.visitor.reduced = true; }, true],
+    ['active date change', (s) => { s.calendar.date = dateOf(ORDINARY); }, false],
+  ]) {
+    const def = deferred();
+    const sStarts = [];
+    const s = makeSite({ date: '2026-04-05', days: { easter: () => def.promise } });
+    try {
+      s.run(DT);
+      mutate(s);
+      def.resolve(makeStub('easter', sStarts));
+      await flush();
+      const staleIgnored = !running(s.rig, 'easter') && eggGroups(s.rig).length === 0 && sStarts.length === 0;
+      let recovered = true;
+      if (afterFrameStarts) {
+        s.run(DT);
+        recovered = running(s.rig, 'easter') && sStarts.length === 1 && sStarts[0].still === true;
+      }
+      report.check('LAZY', `stale completion ignored when ${label} changes while loading`, staleIgnored && recovered, `starts immediately: ${sStarts.length}`);
+    } finally {
+      s.dispose();
+    }
+  }
+
+  // Dynamic import failure routes through fail() and does not disrupt simulator or retry
+  let failCalls = 0;
+  const brokenSite = makeSite({ date: ORDINARY, search: '?egg=easter', days: { easter: () => { failCalls++; return Promise.reject(new Error('chunk 404')); } } });
+  try {
+    brokenSite.run(DT);
+    await flush();
+    brokenSite.run(1);
+    report.check('LAZY', 'dynamic import failure routes through fail() without retry', failCalls === 1 && brokenSite.rig.seasonal.state.error === 'easter: chunk 404' && !running(brokenSite.rig, 'easter'), `${failCalls} attempt(s), error=${brokenSite.rig.seasonal.state.error}`);
+  } finally {
+    brokenSite.dispose();
   }
 }
 

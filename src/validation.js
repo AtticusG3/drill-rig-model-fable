@@ -63,7 +63,6 @@ export function collectBoxes(roots) {
 export function runValidation(rig) {
   const { scene, mast, sub, hoist, drawworks, pipe, mud, bop, string, animator } = rig;
   const L = LAYOUT;
-  const s = animator.state;
   const results = [];
   const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
   scene.updateMatrixWorld(true);
