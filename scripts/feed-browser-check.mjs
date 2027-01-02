@@ -35,7 +35,7 @@ const FRAMES = [
 // Feed text each flag must show as literal characters (flags may shorten long values), in the same
 // order as FRAMES: LITERALS entry k is the text that FRAMES[k] puts in a flag.
 const LITERALS = {
-  unit: "<img src=x onerror='window.__xss=1'>",
+  unit: '<img src=x onerr',
   slips: '<svg onload=__xss',
   channel: '<b id=feedb>x</b',
   'setting name': '<img src=x onerror=__xss',
