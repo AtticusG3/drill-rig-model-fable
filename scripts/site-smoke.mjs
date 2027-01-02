@@ -166,4 +166,23 @@ let oilFail = 0;
   if (!ok) oilFail++;
   console.log(ok ? 'PASS' : 'FAIL', `No oil on the ground: ${n[2]} oil texels on the pad (tyre wear ${n[0]}, mud ${n[1]}, contact shade ${n[3]})`);
 }
+// The same for the finish shader, which draws the ground and the deck. This reads its source, as the
+// checks cannot render: it must not read the mask's oil channel, blend in a near-black colour of its
+// own, use the grease colour anywhere new, or pool machine grease by height above the floor.
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/finish/shader.js', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const faults = [];
+  if (/\bmk\.(b\b|[rgba]*b)/.test(src)) faults.push('reads the oil channel of the pad mask');
+  if (/FIN_OIL/.test(src)) faults.push('has an oil colour');
+  for (const m of src.matchAll(/mix\(\s*col\s*,\s*vec3\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)/g)) {
+    if (Math.max(+m[1], +m[2], +m[3]) < 0.05) faults.push(`blends in near-black ${m[1]}, ${m[2]}, ${m[3]}`);
+  }
+  const grease = (src.match(/FIN_GREASE/g) || []).length;
+  if (grease !== 5) faults.push(`uses the grease colour ${grease} times, not 5 (its value, wire rope, machine parts, crown, rubbed mast members)`);
+  const mach = src.split('\n').filter((l) => /mach\s*>\s*0\.0/.test(l));
+  if (mach.length !== 1 || /\bh\b/.test(mach[0])) faults.push('machine grease pools at the foot of the machines');
+  if (faults.length) oilFail++;
+  console.log(faults.length ? 'FAIL' : 'PASS', `No oil drawn by the finish shader: ${faults.join('; ') || 'none found'}`);
+}
 process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail || oilFail ? 1 : 0);

@@ -672,16 +672,20 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
     }
   });
   const rows = grids.map((G) => {
-    let shared = 0;
-    for (const list of G.cells.values()) {
+    let shared = 0, bare = 0;
+    for (const [id, list] of G.cells) {
       const top = Math.max(...list.map((q) => q[0]));
+      // inside the 10 cm rim the top must be mud or walkway, never the tank's own top showing through a hole
+      const x = G.x0 + (Math.floor(id / G.nz) + 0.5) * STEP, z = G.z0 + ((id % G.nz) + 0.5) * STEP;
+      const inside = Math.abs(x - G.t.x) < G.t.length / 2 - 0.12 && z > G.z0 + 0.12 && z < G.z0 + G.t.width - 0.02;
+      if (inside && top < L.mudTankHeight + 0.055) bare++;
       if (new Set(list.filter((q) => top - q[0] < 0.003).map((q) => q[1])).size > 1) shared++;
     }
-    return { z: G.t.z, covered: G.cells.size, all: G.nx * G.nz, shared };
+    return { z: G.t.z, covered: G.cells.size, all: G.nx * G.nz, shared, bare };
   });
-  report.check('FX-36', 'nothing flickers on top of the mud tanks: every tank top is covered, and no two different level surfaces there are within 3 mm in height',
-    rows.length === L.mudTankZs.length + 1 && rows.every((r) => r.covered === r.all && r.shared === 0),
-    rows.map((r) => `tank z ${r.z}: ${r.covered} of ${r.all} points covered, ${(r.shared * STEP * STEP).toFixed(2)} m2 shared`).join('; '));
+  report.check('FX-36', 'nothing flickers on top of the mud tanks: every tank top is covered by mud or walkway with no hole, and no two different level surfaces there are within 3 mm in height',
+    rows.length === L.mudTankZs.length + 1 && rows.every((r) => r.covered === r.all && r.shared === 0 && r.bare === 0),
+    rows.map((r) => `tank z ${r.z}: ${r.covered} of ${r.all} points covered, ${(r.shared * STEP * STEP).toFixed(2)} m2 shared, ${(r.bare * STEP * STEP).toFixed(2)} m2 bare tank top`).join('; '));
 }
 
 process.exit(report.print() ? 1 : 0);
