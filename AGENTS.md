@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> **Type:** Reference · **Audience:** agents · **Last reviewed:** 2026-12-28 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** agents · **Last reviewed:** 2027-01-02 · **Owner:** @kevyn
 
 Rules for any coding agent working in this repo.
 
@@ -56,7 +56,9 @@ Follow the `kevyn-docs-standard` skill.
 
 ## Commits and PRs
 
-- Work on a branch and open the PR in Gitea against `main`.
+- Work on a branch and open the PR in Gitea against `main`. PRs opened on the public GitHub copy
+  are also fine, because Kevyn's githinge tool syncs GitHub and Gitea both ways. Everyone else
+  opens their PR in Gitea.
 - Use Conventional Commit titles, for example `fix(telemetry): hold the last good value`.
 - Put `Closes #n` in the body when the PR finishes an issue.
 - Review on two axes: does it meet these rules, and does it match the ticket without extra scope?
