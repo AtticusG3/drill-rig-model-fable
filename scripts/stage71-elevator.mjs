@@ -4,6 +4,8 @@
 // simulator. Main's elevator is ported below as a labelled reference, measured by the same code.
 //
 //   node scripts/stage71-elevator.mjs [--only <run name part>] [--steps <file>]
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { writeFileSync } from 'node:fs';
 import { makeRig, run, DT, fmt, L, RS } from './lib/stage7-harness.mjs';
@@ -12,12 +14,7 @@ import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { partGapWith } from './lib/elevator-gap.mjs';
-let idleFloor = null;
-
-const args = process.argv.slice(2);
-const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const ONLY = argOf('--only');
-const STEPS_OUT = argOf('--steps');
+import { runContract } from './lib/stage71-runs.mjs';
 
 /* ---------------- pipe sizes (contract inputs.pipe), held by the check ---------------- */
 const PIPE_R = 0.127 / 2;
@@ -207,7 +204,6 @@ function newRec(name) {
     fails: [], missing: new Set(), bores: [Infinity, -Infinity], lowFails: 0, lowMin: Infinity, prevQ: null, end: null };
 }
 const fail = (rec, msg) => { if (rec.fails.length < 12) rec.fails.push(msg); else rec.failsMore = (rec.failsMore || 0) + 1; };
-const MEASURE_MAIN = !args.includes('--no-main');
 
 /** Bore diameter on the drawn faces: twice the least distance from the bore axis to a face point. */
 function boreOnFaces(shape) {
@@ -224,7 +220,28 @@ function boreOnFaces(shape) {
   return 2 * r;
 }
 
-function measure(rec, s, label) {
+const PHASE_BY_SCENARIO = {
+  drilling: 'drilling',
+  tripOut: 'trip out until full',
+  tripIn: 'trip in',
+  tripOut8: 'trip out 8',
+  build: 'build stands',
+  idle: 'idle hoist',
+  liveDrilling: 'live drilling',
+  liveTrip: 'live trip',
+};
+const offBottom = (s) => s.holeDepth - s.bitDepth;
+
+export function createElevatorObserver({ measureMain = true, trackSteps = false } = {}) {
+  const steps = [];
+  const recordStep = (phaseName, label) => {
+    if (!trackSteps) return;
+    const id = `${phaseName} | ${label}`;
+    const last = steps[steps.length - 1];
+    if (last && last[0] === id) last[1]++; else steps.push([id, 1]);
+  };
+
+  function measure(rec, s, label) {
   rec.ticks++;
   const shape = elevatorShape(s);
   const names = new Set(shape.parts.map((p) => p.name));
@@ -285,7 +302,7 @@ function measure(rec, s, label) {
     if (a > TURN_MAX) fail(rec, `B1-02 turned ${fmt(a, 2)} deg in one tick at "${label}"`);
   }
   rec.prevQ = q;
-  if (MEASURE_MAIN && pieces.length) {
+  if (measureMain && pieces.length) {
     for (const p of mainShape(s).parts) {
       const { gap, who } = partGap(p, pieces);
       if (gap < rec.mainMin) { rec.mainMin = gap; rec.mainAt = `${p.name} to ${who}, "${label}"`; }
@@ -293,214 +310,154 @@ function measure(rec, s, label) {
   }
 }
 
-/* ---------------- runs ---------------- */
-const recs = [];
-const steps = [];
-let phase = '';
-const want = (name) => !ONLY || name.includes(ONLY);
-function tick(rec) {
-  return (r, g) => {
-    measure(rec, g.state, r.label);
-    const id = `${phase} | ${r.label}`;
-    const last = steps[steps.length - 1];
-    if (last && last[0] === id) last[1]++; else steps.push([id, 1]);
+  const observer = {
+    id: 'elevator',
+    newRec: (name) => newRec(name),
+    onTick: (rec, rig, label, meta) => {
+      measure(rec, rig.state, label);
+      if (trackSteps) {
+        const phaseName = (meta && meta.phase) || PHASE_BY_SCENARIO[meta && meta.scenario] || '';
+        recordStep(phaseName, label);
+      }
+    },
+    onRestart: (rec) => { rec.prevQ = null; },
+    scenarioOptions: {
+      idle: {
+        endState: (rec, g, { seen }) => ({
+          ok: Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35,
+          text: `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m, off bottom ${fmt(offBottom(g.state), 2)} m`,
+        }),
+      },
+    },
   };
-}
-const offBottom = (s) => s.holeDepth - s.bitDepth;
-function endState(rec, ok, text) { rec.end = { ok: !!ok, text }; }
-function go(rec, rig, name, mode, maxTime, stop) {
-  phase = name;
-  rig.setMode(mode);
-  run(rig, { maxTime, until: (r, g) => stop(g), onTick: tick(rec) });
+
+  function runExtraRuns(recs, { want = () => true } = {}) {
+    const endState = (rec, ok, text) => { rec.end = { ok: !!ok, text }; };
+    const tick = (rec, phaseName) => (r, g) => {
+      measure(rec, g.state, r.label);
+      recordStep(phaseName, r.label);
+    };
+    if (want('Idle')) {
+      // 9.35 m from a legal state with the bit well off bottom. Trip in has no safe point, so the state
+      // is taken from a real run: trip out from reset stopped after 8 stands are racked (bit inside the
+      // casing), then Trip in, which makes up to the string to fill the pipe at the shoe. The state on
+      // the first tick of that circulation (string made up, no stand in hand, bit about 190 m off bottom)
+      // is loaded with the controller's loadState, as the checks load saved states, and Idle is started
+      // from it. The load tick sets the state directly, so no turn is measured across it.
+      const rec = newRec('Idle manual hoist 9.35 to 39.8 to 20 m with the bit off bottom');
+      const rig = makeRig();
+      const r0 = rig.state.standsRacked;
+      rig.setMode('hoisting');
+      run(rig, { maxTime: 4000, recordTicks: false, until: (r, g) => { if (r.racked - r0 >= 8 && !g.seq.stopRequested) g.seq.requestStop(); return false; } });
+      rig.setMode('tripIn');
+      let saved = null;
+      run(rig, { maxTime: 4000, recordTicks: false, until: (r, g) => { const s = g.state; if (s.connected && s.flow > 0 && !s.stand && !s.single && !s.build) saved = structuredClone(s); return !!saved; } });
+      const fresh = makeRig();
+      if (saved) fresh.loadState(saved);
+      fresh.setMode('idle');
+      run(fresh, { maxTime: 600, recordTicks: false, onTick: tick(rec, 'idle setup') });
+      const setup = saved ? `${fresh.state.connected ? 'made up' : 'in the slips'}, ${fmt(offBottom(fresh.state), 2)} m off bottom, floor ${fmt(fresh.manualFloor(), 2)} m` : 'no state saved';
+      const seen = [];
+      for (const y of [9.35, 39.8, 20]) {
+        fresh.setHoistTarget(y);
+        run(fresh, { maxTime: 600, stopWhenIdle: false, recordTicks: false, onTick: tick(rec, 'idle hoist off bottom'), until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6 });
+        seen.push(fresh.state.q);
+      }
+      endState(rec, !!saved && [9.35, 39.8, 20].every((v, i) => Math.abs(seen[i] - v) < 1e-6), `setup ${setup}; reached ${seen.map((v) => fmt(v, 2)).join(' ')} m`);
+      const idleIdx = recs.findIndex((x) => x.name.includes('Idle manual hoist 9.35 to 39.8 to 20 m from reset'));
+      if (idleIdx >= 0) recs.splice(idleIdx + 1, 0, rec); else recs.push(rec);
+    }
+    if (want('Live')) {
+      // Live, the block drops away while the doors are still closing on a picked-up stand: the stand
+      // must go back to its slot with nothing left latched. The feed is the trip program, seed 7. Once a
+      // stand is in the elevator and the doors are part way closed, the reported block height is held
+      // 5 m lower.
+      const rec = newRec('Live trip, block drops away before the doors close');
+      const feed = new RigFeed({ program: 'trip', seed: 7 });
+      const v = new TelemetryValidator();
+      const rig = makeRig();
+      rig.live = new LiveDriver(v);
+      rig.setMode('live');
+      let now = 0, next = 0, slot = -1, dropQ = null, dropElev = 0, after = 0, n = 0;
+      const t = tick(rec, 'live drop away');
+      for (; n < 1500 * 30 && after < 10 * 30; n++) {
+        feed.step(DT); now += DT * 1000;
+        if (now >= next) {
+          next += 200;
+          const m = feed.sample();
+          if (dropQ !== null) m.blockHeight = +(dropQ - L.rotaryTopY).toFixed(3);
+          m.ts = 1.7e12 + Math.round(now);
+          v.ingest(JSON.stringify(m), now);
+        }
+        rig.update(DT, now);
+        t({ label: rig.state.label }, rig);
+        const st = rig.live.stand;
+        if (dropQ === null && st && !st.held && rig.state.elevator > 0.3) { slot = st.slot; dropQ = rig.state.q - 5; dropElev = rig.state.elevator; }
+        if (dropQ !== null) after++;
+      }
+      const s = rig.state;
+      const latched = ['stand', 'single', 'build'].filter((k) => s[k] && s[k].latched);
+      const ok = slot >= 0 && !rig.live.stand && !s.stand && s.setback[slot] && latched.length === 0 && s.elevator < 0.5;
+      endState(rec, ok, slot < 0 ? 'no stand was picked up' : `dropped with the doors ${fmt(dropElev, 2)} closed; slot ${slot} ${s.setback[slot] ? 'full' : 'empty'}, stand ${s.stand ? 'still shown' : 'none'}, latched ${latched.join(' ') || 'none'}, elevator ${fmt(s.elevator, 3)}`);
+      recs.push(rec);
+    }
+    return recs;
+  }
+
+  function report(recs, { print = true, stepsOut = null } = {}) {
+    if (stepsOut) writeFileSync(stepsOut, JSON.stringify(steps));
+    let failed = 0;
+    const lines = [];
+    let weight = 0;
+    let mainWorst = Infinity, mainAt = '';
+    for (const rec of recs) {
+      weight += rec.weightTicks;
+      if (rec.mainMin < mainWorst) { mainWorst = rec.mainMin; mainAt = `${rec.name}: ${rec.mainAt}`; }
+      const probs = [...rec.fails];
+      if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
+      if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
+      if (rec.ticks === 0) probs.push('no ticks');
+      if (rec.lowFails) probs.push(`${rec.lowFails} shape points more than 0.06 m under the seat point within 0.3 m of the well centre (lowest ${fmt(rec.lowMin)} m, ${rec.lowAt})`);
+      const ok = probs.length === 0;
+      if (!ok) failed++;
+      lines.push(`${ok ? 'PASS' : 'FAIL'}  B1-01/B1-02 ${rec.name}: ${rec.ticks} ticks, ${rec.weightTicks} carrying weight, end ${rec.end ? rec.end.text : '-'}`);
+      lines.push(`      smallest gap ${fmt(rec.minGap)} m (${rec.minAt}); largest turn ${fmt(rec.maxTurn, 2)} deg ("${rec.turnAt}"); closed bore ${rec.weightTicks ? `${fmt(rec.bores[0])} to ${fmt(rec.bores[1])} m` : '-'}; lowest point within 0.3 m of the bore ${fmt(rec.lowMin)} m; over the well near the slips ${fmt(rec.lowWorld ?? NaN)} m`);
+      for (const p of probs) lines.push(`      ${p}`);
+      if (rec.failsMore) lines.push(`      and ${rec.failsMore} more`);
+    }
+    let n = recs.length;
+    const wOk = weight > 0;
+    if (!wOk) failed++;
+    n++;
+    lines.push(`${wOk ? 'PASS' : 'FAIL'}  B1-02 ticks carrying weight: ${weight}`);
+    if (measureMain) {
+      n++;
+      const mOk = -mainWorst >= MAIN_OVERLAP;
+      if (!mOk) failed++;
+      lines.push(`${mOk ? 'PASS' : 'FAIL'}  B1-01 main's elevator (reference) overlaps handled pipe by ${fmt(-mainWorst)} m, need at least ${MAIN_OVERLAP} (${mainAt})`);
+    }
+    const summary = `${n - failed}/${n} Stage 7 B1 elevator checks passed`;
+    if (print) {
+      console.log(lines.join('\n'));
+      console.log(`\n${summary}`);
+    }
+    return { failed, total: n, lines, summary };
+  }
+
+  return { observer, runExtraRuns, report };
 }
 
-if (want('Drilling')) {
-  const rec = newRec('Drilling from reset through 2 connections');
-  const rig = makeRig();
-  go(rec, rig, 'drilling', 'drilling', 900, (g) => g.state.connections >= 2);
-  endState(rec, rig.state.connections >= 2, `connections ${rig.state.connections}`);
-  recs.push(rec);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const ONLY = argOf('--only');
+  const STEPS_OUT = argOf('--steps');
+  const MEASURE_MAIN = !args.includes('--no-main');
+  const want = (name) => !ONLY || name.includes(ONLY);
+  const { observer, runExtraRuns, report } = createElevatorObserver({ measureMain: MEASURE_MAIN, trackSteps: !!STEPS_OUT });
+  const recs = runContract({ want, ...observer });
+  runExtraRuns(recs, { want });
+  const { failed } = report(recs, { stepsOut: STEPS_OUT });
+  process.exit(failed ? 1 : 0);
 }
-if (want('Trip')) {
-  const rig = makeRig();
-  let rec = newRec('Trip out from reset until the setback is full');
-  go(rec, rig, 'trip out until full', 'hoisting', 9000, (g) => !!g.state.halt);
-  endState(rec, /Setback full/.test(rig.state.halt || '') && rig.state.setback.every(Boolean), `halt "${(rig.state.halt || 'none').slice(0, 40)}", setback ${rig.state.setback.filter(Boolean).length}/${rig.state.setback.length}`);
-  recs.push(rec);
-  rec = newRec('Trip in from there until the bit is back on bottom');
-  go(rec, rig, 'trip in', 'tripIn', 9000, () => false);
-  endState(rec, !rig.busy && rig.state.connected && offBottom(rig.state) <= 0.6, `busy ${rig.busy}, connected ${rig.state.connected}, off bottom ${fmt(offBottom(rig.state), 2)} m`);
-  recs.push(rec);
-}
-if (want('Build')) {
-  const rig = makeRig();
-  let rec = newRec('Trip out from reset stopped after 8 stands are racked');
-  go(rec, rig, 'trip out 8', 'hoisting', 4000, (g) => g.state.standsRacked >= 8);
-  endState(rec, rig.state.standsRacked >= 8, `racked ${rig.state.standsRacked}`);
-  recs.push(rec);
-  const set0 = rig.state.setback.filter(Boolean).length;
-  rec = newRec('Then Build stands until 1 stand is built and racked');
-  go(rec, rig, 'build stands', 'pipe', 2500, (g) => g.state.standsBuilt >= 1 && !g.state.stand && !g.state.build);
-  const s = rig.state;
-  endState(rec, s.standsBuilt >= 1 && !s.stand && !s.build && s.setback.filter(Boolean).length > set0, `built ${s.standsBuilt}, setback ${set0} to ${s.setback.filter(Boolean).length}`);
-  recs.push(rec);
-}
-/* ---------------- extra runs (contract inputs.extra) ---------------- */
-if (want('Idle')) {
-  // the contract's hoist from reset: 9.35 m is below the manual floor there, because the bit reaches bottom
-  const rec = newRec('Idle manual hoist 9.35 to 39.8 to 20 m from reset');
-  const rig = makeRig();
-  phase = 'idle hoist';
-  const seen = [];
-  for (const y of [9.35, 39.8, 20]) {
-    rig.setHoistTarget(y);
-    run(rig, { maxTime: 240, stopWhenIdle: false, onTick: tick(rec), until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6 });
-    seen.push(rig.state.q);
-  }
-  // end state: the hoist reached each target it was allowed (the first is held at the bit-on-bottom floor)
-  endState(rec, Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35, `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m, off bottom ${fmt(offBottom(rig.state), 2)} m`);
-  recs.push(rec);
-  idleFloor = seen[0];
-}
-if (want('Idle')) {
-  // 9.35 m from a legal state with the bit well off bottom. Trip in has no safe point, so the state
-  // is taken from a real run: trip out from reset stopped after 8 stands are racked (bit inside the
-  // casing), then Trip in, which makes up to the string to fill the pipe at the shoe. The state on
-  // the first tick of that circulation (string made up, no stand in hand, bit about 190 m off bottom)
-  // is loaded with the controller's loadState, as the checks load saved states, and Idle is started
-  // from it. The load tick sets the state directly, so no turn is measured across it.
-  const rec = newRec('Idle manual hoist 9.35 to 39.8 to 20 m with the bit off bottom');
-  const rig = makeRig();
-  const r0 = rig.state.standsRacked;
-  phase = 'idle setup';
-  rig.setMode('hoisting');
-  run(rig, { maxTime: 4000, until: (r, g) => { if (r.racked - r0 >= 8 && !g.seq.stopRequested) g.seq.requestStop(); return false; } });
-  rig.setMode('tripIn');
-  let saved = null;
-  run(rig, { maxTime: 4000, until: (r, g) => { const s = g.state; if (s.connected && s.flow > 0 && !s.stand && !s.single && !s.build) saved = structuredClone(s); return !!saved; } });
-  const fresh = makeRig();
-  if (saved) fresh.loadState(saved);
-  fresh.setMode('idle');
-  run(fresh, { maxTime: 600, onTick: tick(rec) });
-  const setup = saved ? `${fresh.state.connected ? 'made up' : 'in the slips'}, ${fmt(offBottom(fresh.state), 2)} m off bottom, floor ${fmt(fresh.manualFloor(), 2)} m` : 'no state saved';
-  phase = 'idle hoist off bottom';
-  const seen = [];
-  for (const y of [9.35, 39.8, 20]) {
-    fresh.setHoistTarget(y);
-    run(fresh, { maxTime: 600, stopWhenIdle: false, onTick: tick(rec), until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6 });
-    seen.push(fresh.state.q);
-  }
-  endState(rec, !!saved && [9.35, 39.8, 20].every((v, i) => Math.abs(seen[i] - v) < 1e-6), `setup ${setup}; reached ${seen.map((v) => fmt(v, 2)).join(' ')} m`);
-  recs.push(rec);
-}
-if (want('switch')) {
-  const rec = newRec('The 12 mode switches out of Drilling in the clearance check');
-  let ok = 0;
-  for (const next of ['hoisting', 'pipe']) for (const at of [20, 45, 75, 120, 160, 210]) {
-    const rig = makeRig();
-    phase = `switch ${next} at ${at}`;
-    rig.setMode('drilling');
-    run(rig, { maxTime: at, stopWhenIdle: false, onTick: tick(rec) });
-    rig.setMode(next);
-    const c0 = rig.state.standsRacked + rig.state.standsBuilt;
-    run(rig, { maxTime: 1200, onTick: tick(rec), until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2 });
-    // end state as in the clearance check: two stands handled, or a refusal (Build stands below the shoe)
-    if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) ok++;
-    rec.prevQ = null;   // each switch starts a new rig: no turn is measured across the restart
-  }
-  endState(rec, ok === 12, `${ok}/12 switches handled 2 stands or were refused`);
-  recs.push(rec);
-}
-if (want('Live')) {
-  for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['trip', (f) => f.state.standsRacked >= 4]]) {
-    const rec = newRec(`Live ${program} from the RigFeed simulator, seed 7`);
-    const feed = new RigFeed({ program, seed: 7 });
-    const v = new TelemetryValidator();
-    const rig = makeRig();
-    rig.live = new LiveDriver(v);
-    rig.setMode('live');
-    phase = `live ${program}`;
-    let now = 0, next = 0, n = 0;
-    const t = tick(rec);
-    for (; n < 1500 * 30; n++) {
-      feed.step(DT); now += DT * 1000;
-      if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
-      rig.update(DT, now);
-      t({ label: rig.state.label }, rig);
-      if (stop(feed)) break;
-    }
-    endState(rec, stop(feed), `${n} ticks, feed connections ${feed.state.connections}, racked ${feed.state.standsRacked}`);
-    recs.push(rec);
-  }
-}
-if (want('Live')) {
-  // Live, the block drops away while the doors are still closing on a picked-up stand: the stand
-  // must go back to its slot with nothing left latched. The feed is the trip program, seed 7. Once a
-  // stand is in the elevator and the doors are part way closed, the reported block height is held
-  // 5 m lower.
-  const rec = newRec('Live trip, block drops away before the doors close');
-  const feed = new RigFeed({ program: 'trip', seed: 7 });
-  const v = new TelemetryValidator();
-  const rig = makeRig();
-  rig.live = new LiveDriver(v);
-  rig.setMode('live');
-  phase = 'live drop away';
-  let now = 0, next = 0, slot = -1, dropQ = null, dropElev = 0, after = 0, n = 0;
-  const t = tick(rec);
-  for (; n < 1500 * 30 && after < 10 * 30; n++) {
-    feed.step(DT); now += DT * 1000;
-    if (now >= next) {
-      next += 200;
-      const m = feed.sample();
-      if (dropQ !== null) m.blockHeight = +(dropQ - L.rotaryTopY).toFixed(3);
-      m.ts = 1.7e12 + Math.round(now);
-      v.ingest(JSON.stringify(m), now);
-    }
-    rig.update(DT, now);
-    t({ label: rig.state.label }, rig);
-    const st = rig.live.stand;
-    if (dropQ === null && st && !st.held && rig.state.elevator > 0.3) { slot = st.slot; dropQ = rig.state.q - 5; dropElev = rig.state.elevator; }
-    if (dropQ !== null) after++;
-  }
-  const s = rig.state;
-  const latched = ['stand', 'single', 'build'].filter((k) => s[k] && s[k].latched);
-  const ok = slot >= 0 && !rig.live.stand && !s.stand && s.setback[slot] && latched.length === 0 && s.elevator < 0.5;
-  endState(rec, ok, slot < 0 ? 'no stand was picked up' : `dropped with the doors ${fmt(dropElev, 2)} closed; slot ${slot} ${s.setback[slot] ? 'full' : 'empty'}, stand ${s.stand ? 'still shown' : 'none'}, latched ${latched.join(' ') || 'none'}, elevator ${fmt(s.elevator, 3)}`);
-  recs.push(rec);
-}
-if (STEPS_OUT) writeFileSync(STEPS_OUT, JSON.stringify(steps));
-
-/* ---------------- report ---------------- */
-let failed = 0;
-const lines = [];
-let weight = 0;
-let mainWorst = Infinity, mainAt = '';
-for (const rec of recs) {
-  weight += rec.weightTicks;
-  if (rec.mainMin < mainWorst) { mainWorst = rec.mainMin; mainAt = `${rec.name}: ${rec.mainAt}`; }
-  const probs = [...rec.fails];
-  if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
-  if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
-  if (rec.ticks === 0) probs.push('no ticks');
-  if (rec.lowFails) probs.push(`${rec.lowFails} shape points more than 0.06 m under the seat point within 0.3 m of the well centre (lowest ${fmt(rec.lowMin)} m, ${rec.lowAt})`);
-  const ok = probs.length === 0;
-  if (!ok) failed++;
-  lines.push(`${ok ? 'PASS' : 'FAIL'}  B1-01/B1-02 ${rec.name}: ${rec.ticks} ticks, ${rec.weightTicks} carrying weight, end ${rec.end ? rec.end.text : '-'}`);
-  lines.push(`      smallest gap ${fmt(rec.minGap)} m (${rec.minAt}); largest turn ${fmt(rec.maxTurn, 2)} deg ("${rec.turnAt}"); closed bore ${rec.weightTicks ? `${fmt(rec.bores[0])} to ${fmt(rec.bores[1])} m` : '-'}; lowest point within 0.3 m of the bore ${fmt(rec.lowMin)} m; over the well near the slips ${fmt(rec.lowWorld ?? NaN)} m`);
-  for (const p of probs) lines.push(`      ${p}`);
-  if (rec.failsMore) lines.push(`      and ${rec.failsMore} more`);
-}
-console.log(lines.join('\n'));
-let n = recs.length;
-const wOk = weight > 0;
-if (!wOk) failed++;
-n++;
-console.log(`${wOk ? 'PASS' : 'FAIL'}  B1-02 ticks carrying weight: ${weight}`);
-if (MEASURE_MAIN) {
-  n++;
-  const mOk = -mainWorst >= MAIN_OVERLAP;
-  if (!mOk) failed++;
-  console.log(`${mOk ? 'PASS' : 'FAIL'}  B1-01 main's elevator (reference) overlaps handled pipe by ${fmt(-mainWorst)} m, need at least ${MAIN_OVERLAP} (${mainAt})`);
-}
-console.log(`\n${n - failed}/${n} Stage 7 B1 elevator checks passed`);
-process.exit(failed ? 1 : 0);

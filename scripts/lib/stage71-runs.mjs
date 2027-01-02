@@ -111,96 +111,258 @@ export const WANT_RUNS = ['Drilling', 'Trip out from reset until', 'Trip in', 's
 const offBottom = (s) => s.holeDepth - s.bitDepth;
 
 /**
- * Run every contract run wanted by `want(name)`. For each run, `newRec(name, main)` makes a record
- * and `onTick(rec, rig, label)` measures one tick. `onRestart(rec)` is called when a run starts a
- * new rig part way (the mode switches), so no movement is measured across it. Each record gets
- * rec.end = { ok, text } for its end state. Returns the records in run order.
+ * Run each contract scenario wanted by `want(group)` once, fanning every tick, restart, and end
+ * state out to every observer in `observers` that opts into that scenario.
+ *
+ * Each observer is `{ want?, newRec, onTick, onRestart?, scenarioOptions? }`:
+ * - `want(group, scenarioKey)` (optional, default `() => true`) selects which scenarios the observer
+ *   tracks.
+ * - `newRec(name, main, scenarioKey)` creates the observer's record for a scenario.
+ * - `onTick(rec, rig, label, meta)` measures one tick.
+ * - `onRestart(rec, scenarioKey)` is called when a scenario starts a new rig part way (mode switches).
+ * - `scenarioOptions[scenarioKey]` (optional) may override `{ name, main, maxTime, until, endState }`
+ *   to support prefix-compatible stop points (e.g. drilling 2 connections as a prefix of drilling
+ *   until the setback is empty).
+ *
+ * Returns an array of record arrays, one per observer in `observers` order.
  */
-export function runContract({ want = () => true, newRec, onTick, onRestart = () => {} }) {
-  const recs = [];
-  const endState = (rec, ok, text) => { rec.end = { ok: !!ok, text }; };
-  const go = (rec, rig, mode, maxTime, stop) => { rig.setMode(mode); run(rig, { maxTime, until: (r, g) => stop(g), onTick: (r, g) => onTick(rec, g, r.label) }); };
-  if (want('Drilling')) {
-    const rec = newRec(RUN_NAMES.drilling, true);
+export function runContractMulti(observers, { want = () => true } = {}) {
+  const results = observers.map(() => []);
+  const obsWant = (obs, group, key) => (obs.want ? obs.want(group, key) : true);
+  const activeFor = (group, key, defaultName, defaultMain) => {
+    const out = [];
+    observers.forEach((obs, i) => {
+      if (!obsWant(obs, group, key)) return;
+      const opts = (obs.scenarioOptions && obs.scenarioOptions[key]) || {};
+      const rec = obs.newRec(opts.name ?? defaultName, opts.main ?? defaultMain, key);
+      results[i].push(rec);
+      out.push({ obs, rec, opts });
+    });
+    return out;
+  };
+  const anyWant = (group, keys) => want(group) && observers.some((obs) => keys.some((k) => obsWant(obs, group, k)));
+
+  const runStage = (rig, mode, scenarioKey, entries, defaultMaxTime, defaultUntil, defaultEndState, ctx = {}) => {
+    if (mode) rig.setMode(mode);
+    const states = entries.map(({ obs, rec, opts }) => ({
+      obs,
+      rec,
+      maxTime: opts.maxTime ?? defaultMaxTime,
+      until: opts.until ?? defaultUntil,
+      endState: opts.endState ?? defaultEndState,
+      done: false,
+    }));
+    const maxTime = states.length ? Math.max(...states.map((st) => st.maxTime)) : defaultMaxTime;
+    const finish = (st, g) => {
+      if (st.done) return;
+      st.done = true;
+      const res = st.endState(st.rec, g, ctx);
+      st.rec.end = { ok: !!res.ok, text: res.text };
+    };
+    const meta = { scenario: scenarioKey };
+    run(rig, {
+      maxTime,
+      recordTicks: false,
+      onTick: (r, g) => {
+        for (const st of states) {
+          if (st.done) continue;
+          st.obs.onTick(st.rec, g, r.label, meta);
+          if (st.until(r, g) || r.t >= st.maxTime - 1e-9) finish(st, g);
+        }
+      },
+      until: (r, g) => (states.length ? states.every((st) => st.done) : defaultUntil(r, g)),
+    });
+    for (const st of states) finish(st, rig);
+  };
+
+  if (anyWant('Drilling', ['drilling'])) {
+    const entries = activeFor('Drilling', 'drilling', RUN_NAMES.drilling, true);
     const rig = makeRig();
-    go(rec, rig, 'drilling', 900, (g) => g.state.connections >= 2);
-    endState(rec, rig.state.connections >= 2, `connections ${rig.state.connections}`);
-    recs.push(rec);
+    runStage(
+      rig,
+      'drilling',
+      'drilling',
+      entries,
+      900,
+      (r, g) => g.state.connections >= 2,
+      (rec, g) => ({ ok: g.state.connections >= 2, text: `connections ${g.state.connections}` }),
+    );
   }
-  if (want('Trip')) {
+
+  if (anyWant('Trip', ['tripOut', 'tripIn'])) {
     const rig = makeRig();
-    let rec = newRec(RUN_NAMES.tripOut, true);
-    go(rec, rig, 'hoisting', 9000, (g) => !!g.state.halt);
-    endState(rec, /Setback full/.test(rig.state.halt || '') && rig.state.setback.every(Boolean), `halt "${(rig.state.halt || 'none').slice(0, 40)}", setback ${rig.state.setback.filter(Boolean).length}/${rig.state.setback.length}`);
-    recs.push(rec);
-    rec = newRec(RUN_NAMES.tripIn, true);
-    go(rec, rig, 'tripIn', 9000, () => false);
-    endState(rec, !rig.busy && rig.state.connected && offBottom(rig.state) <= 0.6, `busy ${rig.busy}, connected ${rig.state.connected}, off bottom ${fmt(offBottom(rig.state), 2)} m`);
-    recs.push(rec);
+    const outEntries = activeFor('Trip', 'tripOut', RUN_NAMES.tripOut, true);
+    runStage(
+      rig,
+      'hoisting',
+      'tripOut',
+      outEntries,
+      9000,
+      (r, g) => !!g.state.halt,
+      (rec, g) => ({
+        ok: /Setback full/.test(g.state.halt || '') && g.state.setback.every(Boolean),
+        text: `halt "${(g.state.halt || 'none').slice(0, 40)}", setback ${g.state.setback.filter(Boolean).length}/${g.state.setback.length}`,
+      }),
+    );
+    const inEntries = activeFor('Trip', 'tripIn', RUN_NAMES.tripIn, true);
+    if (inEntries.length) {
+      runStage(
+        rig,
+        'tripIn',
+        'tripIn',
+        inEntries,
+        9000,
+        () => false,
+        (rec, g) => ({
+          ok: !g.busy && g.state.connected && offBottom(g.state) <= 0.6,
+          text: `busy ${g.busy}, connected ${g.state.connected}, off bottom ${fmt(offBottom(g.state), 2)} m`,
+        }),
+      );
+    }
   }
-  if (want('Build')) {
+
+  if (anyWant('Build', ['tripOut8', 'build'])) {
     const rig = makeRig();
-    let rec = newRec(RUN_NAMES.tripOut8, true);
-    go(rec, rig, 'hoisting', 4000, (g) => g.state.standsRacked >= 8);
-    endState(rec, rig.state.standsRacked >= 8, `racked ${rig.state.standsRacked}`);
-    recs.push(rec);
+    const t8Entries = activeFor('Build', 'tripOut8', RUN_NAMES.tripOut8, true);
+    runStage(
+      rig,
+      'hoisting',
+      'tripOut8',
+      t8Entries,
+      4000,
+      (r, g) => g.state.standsRacked >= 8,
+      (rec, g) => ({ ok: g.state.standsRacked >= 8, text: `racked ${g.state.standsRacked}` }),
+    );
     const set0 = rig.state.setback.filter(Boolean).length;
-    rec = newRec(RUN_NAMES.build, true);
-    go(rec, rig, 'pipe', 2500, (g) => g.state.standsBuilt >= 1 && !g.state.stand && !g.state.build);
-    const s = rig.state;
-    endState(rec, s.standsBuilt >= 1 && !s.stand && !s.build && s.setback.filter(Boolean).length > set0, `built ${s.standsBuilt}, setback ${set0} to ${s.setback.filter(Boolean).length}`);
-    rec.buildRun = true;
-    recs.push(rec);
+    const bEntries = activeFor('Build', 'build', RUN_NAMES.build, true);
+    for (const e of bEntries) e.rec.buildRun = true;
+    if (bEntries.length) {
+      runStage(
+        rig,
+        'pipe',
+        'build',
+        bEntries,
+        2500,
+        (r, g) => g.state.standsBuilt >= 1 && !g.state.stand && !g.state.build,
+        (rec, g) => {
+          const s = g.state;
+          return {
+            ok: s.standsBuilt >= 1 && !s.stand && !s.build && s.setback.filter(Boolean).length > set0,
+            text: `built ${s.standsBuilt}, setback ${set0} to ${s.setback.filter(Boolean).length}`,
+          };
+        },
+        { set0 },
+      );
+    }
   }
-  if (want('Idle')) {
-    const rec = newRec(RUN_NAMES.idle, false);
+
+  if (anyWant('Idle', ['idle'])) {
+    const entries = activeFor('Idle', 'idle', RUN_NAMES.idle, false);
     const rig = makeRig();
     const seen = [];
+    const meta = { scenario: 'idle' };
     for (const y of [9.35, 39.8, 20]) {
       rig.setHoistTarget(y);
-      run(rig, { maxTime: 240, stopWhenIdle: false, onTick: (r, g) => onTick(rec, g, r.label), until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6 });
+      run(rig, {
+        maxTime: 240,
+        stopWhenIdle: false,
+        recordTicks: false,
+        onTick: (r, g) => {
+          for (const { obs, rec } of entries) obs.onTick(rec, g, r.label, meta);
+        },
+        until: (r, g) => Math.abs(g.state.q - g.hoistTarget) < 1e-6,
+      });
       seen.push(rig.state.q);
     }
-    endState(rec, Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35, `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m`);
-    recs.push(rec);
-  }
-  if (want('switch')) {
-    const rec = newRec(RUN_NAMES.switches, false);
-    let ok = 0;
-    for (const next of ['hoisting', 'pipe']) for (const at of [20, 45, 75, 120, 160, 210]) {
-      const rig = makeRig();
-      rig.setMode('drilling');
-      run(rig, { maxTime: at, stopWhenIdle: false, onTick: (r, g) => onTick(rec, g, r.label) });
-      rig.setMode(next);
-      const c0 = rig.state.standsRacked + rig.state.standsBuilt;
-      run(rig, { maxTime: 1200, onTick: (r, g) => onTick(rec, g, r.label), until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2 });
-      if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) ok++;
-      onRestart(rec);
+    const defaultEnd = (rec, g) => ({
+      ok: Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35,
+      text: `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m`,
+    });
+    for (const { rec, opts } of entries) {
+      const res = (opts.endState || defaultEnd)(rec, rig, { seen });
+      rec.end = { ok: !!res.ok, text: res.text };
     }
-    endState(rec, ok === 12, `${ok}/12 switches handled 2 stands or were refused`);
-    recs.push(rec);
   }
-  if (want('Live')) {
-    for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['trip', (f) => f.state.standsRacked >= 4]]) {
-      const rec = newRec(program === 'drilling' ? RUN_NAMES.liveDrilling : RUN_NAMES.liveTrip, false);
+
+  if (anyWant('switch', ['switches'])) {
+    const entries = activeFor('switch', 'switches', RUN_NAMES.switches, false);
+    let ok = 0;
+    for (const next of ['hoisting', 'pipe']) {
+      for (const at of [20, 45, 75, 120, 160, 210]) {
+        const rig = makeRig();
+        rig.setMode('drilling');
+        const metaBefore = { scenario: 'switches', phase: `switch ${next} at ${at}`, switchPhase: 'drilling', switchNext: next, switchAt: at };
+        run(rig, {
+          maxTime: at,
+          stopWhenIdle: false,
+          recordTicks: false,
+          onTick: (r, g) => {
+            for (const { obs, rec } of entries) obs.onTick(rec, g, r.label, metaBefore);
+          },
+        });
+        rig.setMode(next);
+        const c0 = rig.state.standsRacked + rig.state.standsBuilt;
+        const metaAfter = { scenario: 'switches', phase: `switch ${next} at ${at}`, switchPhase: 'after', switchNext: next, switchAt: at };
+        run(rig, {
+          maxTime: 1200,
+          recordTicks: false,
+          onTick: (r, g) => {
+            for (const { obs, rec } of entries) obs.onTick(rec, g, r.label, metaAfter);
+          },
+          until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2,
+        });
+        if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) ok++;
+        for (const { obs, rec } of entries) if (obs.onRestart) obs.onRestart(rec, 'switches');
+      }
+    }
+    const defaultEnd = () => ({ ok: ok === 12, text: `${ok}/12 switches handled 2 stands or were refused` });
+    for (const { rec, opts } of entries) {
+      const res = (opts.endState || defaultEnd)(rec, null, { ok });
+      rec.end = { ok: !!res.ok, text: res.text };
+    }
+  }
+
+  if (anyWant('Live', ['liveDrilling', 'liveTrip'])) {
+    for (const [key, program, defaultName, stop] of [
+      ['liveDrilling', 'drilling', RUN_NAMES.liveDrilling, (f) => f.state.connections >= 4],
+      ['liveTrip', 'trip', RUN_NAMES.liveTrip, (f) => f.state.standsRacked >= 4],
+    ]) {
+      const entries = activeFor('Live', key, defaultName, false);
+      if (!entries.length) continue;
       const feed = new RigFeed({ program, seed: 7 });
       const v = new TelemetryValidator();
       const rig = makeRig();
       rig.live = new LiveDriver(v);
       rig.setMode('live');
+      const meta = { scenario: key, phase: `live ${program}` };
       let now = 0, next = 0, n = 0;
       for (; n < 1500 * 30; n++) {
         feed.step(DT); now += DT * 1000;
         if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
         rig.update(DT, now);
-        onTick(rec, rig, rig.state.label);
+        for (const { obs, rec } of entries) obs.onTick(rec, rig, rig.state.label, meta);
         if (stop(feed)) break;
       }
-      endState(rec, stop(feed), `${n} ticks, feed connections ${feed.state.connections}, racked ${feed.state.standsRacked}`);
-      recs.push(rec);
+      const stopped = stop(feed);
+      const defaultEnd = () => ({ ok: stopped, text: `${n} ticks, feed connections ${feed.state.connections}, racked ${feed.state.standsRacked}` });
+      for (const { rec, opts } of entries) {
+        const res = (opts.endState || defaultEnd)(rec, rig, { n, feed, stopped, program });
+        rec.end = { ok: !!res.ok, text: res.text };
+      }
     }
   }
-  return recs;
+
+  return results;
+}
+
+/**
+ * Run every contract run wanted by `want(name)`. For each run, `newRec(name, main)` makes a record
+ * and `onTick(rec, rig, label)` measures one tick. `onRestart(rec)` is called when a run starts a
+ * new rig part way (the mode switches), so no movement is measured across it. Each record gets
+ * rec.end = { ok, text } for its end state. Returns the records in run order.
+ */
+export function runContract({ want = () => true, newRec, onTick, onRestart = () => {}, scenarioOptions = null }) {
+  return runContractMulti([{ newRec, onTick, onRestart, scenarioOptions }], { want })[0];
 }
 
 /** Name of the step running on a rig this tick ('' when no program step runs, as in Live). */

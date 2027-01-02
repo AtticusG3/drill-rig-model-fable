@@ -7,15 +7,12 @@
 // below as a labelled reference and must fail the same measurements.
 //
 //   node scripts/stage71-roughneck.mjs [--only <run name part>] [--no-old]
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS, roughneckGripFor } from '../src/sim/roughneckShape.js';
-import { PIPE_R, TJ_R, V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
-
-const args = process.argv.slice(2);
-const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const ONLY = argOf('--only');
-const OLD = !args.includes('--no-old');
+import { PIPE_R, TJ_R, V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContractMulti, stepKey, lostRuns } from './lib/stage71-runs.mjs';
 
 /* ---------------- limits, held by the check ---------------- */
 const TOUCH = 0.005, OVERLAP = 0.002, TRAVEL_CLEAR = 0.03, SCALE_TOL = 1e-6;                      // B1-04
@@ -168,97 +165,31 @@ function oldShape(s) {
 }
 
 /* ---------------- drawn meshes: world scale ---------------- */
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
-}
-globalThis.document = globalThis.document || { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
-globalThis.window = globalThis.window || { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
-const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
-const floor = buildFloorEquipment();
-const fscene = new THREE.Scene();
-fscene.add(floor.group);
-const rnMeshes = [];
-floor.roughneck.traverse((o) => { if (o.isMesh) rnMeshes.push(o); });
-const _sc = V(), _pos = V(), _qt = new THREE.Quaternion();
-const scaleSeen = new Set();
-/** Largest change of world scale of any drawn roughneck mesh from 1, for a state (cached by pose key). */
-function drawnScale(s, key) {
-  if (scaleSeen.has(key)) return null;
-  scaleSeen.add(key);
-  floor.update(s);
-  fscene.updateMatrixWorld(true);
-  let worst = 0, who = '';
-  for (const m of rnMeshes) {
-    m.matrixWorld.decompose(_pos, _qt, _sc);
-    const d = Math.max(Math.abs(_sc.x - 1), Math.abs(_sc.y - 1), Math.abs(_sc.z - 1));
-    if (!(d <= worst)) { worst = Number.isFinite(d) ? d : Infinity; who = m.name; }
+let _buildFloorEquipment = null;
+async function getBuildFloorEquipment() {
+  if (_buildFloorEquipment) return _buildFloorEquipment;
+  const grad = { addColorStop() {} };
+  const ctxStub = new Proxy({}, {
+    get(t, k) {
+      if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+      if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
+      if (k === 'measureText') return () => ({ width: 10 });
+      if (k in t) return t[k];
+      return () => {};
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+  function makeEl(tag) {
+    return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
   }
-  return { worst, who };
+  globalThis.document = globalThis.document || { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
+  globalThis.window = globalThis.window || { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+  const mod = await import('../src/rig/floorEquipment.js');
+  _buildFloorEquipment = mod.buildFloorEquipment;
+  return _buildFloorEquipment;
 }
 
-/* ---------------- per pose: shape, joints and pipe gaps ---------------- */
-let poseLast = null;
-/** Shape for a state. key: the pose to 5 places with the spin to 4; base: the same without the spin,
- * which only the roller stripes depend on. */
-function poseOf(fn, s) {
-  const grip = Number.isFinite(s.roughneckGrip) ? s.roughneckGrip : NaN;
-  const base = `${fn === oldShape ? 'o' : 'n'}|${k5(s.roughneck)}|${k5(s.roughneckSwing || 0)}|${k5(grip)}`;
-  const key = `${base}|${k4(s.roughneckSpin || 0)}`;
-  if (poseLast && poseLast.key === key) return { ...poseLast, cached: true };
-  const shape = fn(s);
-  const byName = new Map(shape.parts.map((p) => [p.name, p]));
-  // a point near the head, for the pipe filter: the jaw centre (a ring centre sits at height 0, its
-  // profile carries the heights), raised to the wrenches
-  const jaw = shape.parts.find((p) => p.kind === 'jaw' || p.kind === 'die');
-  const near = jaw ? bound(jaw.prims[0]).c.clone().setY(9.2) : V(0, 9.2, 0);
-  poseLast = { shape, byName, near, key, base };
-  return { ...poseLast, cached: false };
-}
 const pin = (part) => (part ? part.prims.find((q) => q.joint === 'pin') : null);
-const gapCache = new Map();
-let gapHits = 0, gapMisses = 0;
-/** Gap of every part to the pipe (each part cached on its pose key and the pipe key). */
-function gaps(P, pieces, pkey) {
-  const out = new Map();
-  // the whole roughneck in one sphere: when even that is clear of every piece by more than the travel
-  // limit and REFINE, each part's gap is at least that sphere's gap (a lower bound, used as is)
-  if (!P.sphere) {
-    const pts = P.shape.parts.flatMap((q) => q.prims.map(bound));
-    const c = pts.reduce((a, b) => a.add(b.c), V()).divideScalar(pts.length);
-    P.sphere = { c, r: Math.max(...pts.map((b) => b.c.distanceTo(c) + b.r)) };
-    if (poseLast && poseLast.key === P.key) poseLast.sphere = P.sphere;
-  }
-  let far = Infinity;
-  for (const pc of pieces) far = Math.min(far, finite(segDist(P.sphere.c, pc.a, pc.b) - P.sphere.r - pc.r, 'roughneck bound to pipe'));
-  if (far > TRAVEL_CLEAR + REFINE) {
-    for (const part of P.shape.parts) out.set(part.name, { lo: far, hi: Infinity, who: 'all pipe (whole roughneck bound)' });
-    return out;
-  }
-  for (const part of P.shape.parts) {
-    const key = `${part.kind === 'mark' ? P.key : P.base}#${pkey}#${part.name}`;
-    let g = gapCache.get(key);
-    if (g) gapHits++;
-    else {
-      gapMisses++;
-      g = partPipe(part, pieces, part.kind === 'hose' ? HOSE_CLEAR : TRAVEL_CLEAR);
-      if (gapCache.size > 200000) gapCache.clear();
-      gapCache.set(key, g);
-    }
-    out.set(part.name, g);
-  }
-  return out;
-}
 
 /* ---------------- per run record ---------------- */
 const newRec = (name, main) => ({ name, main, ticks: 0, fails: [], more: 0, missing: new Set(), steps: new Map(),
@@ -267,10 +198,82 @@ const newRec = (name, main) => ({ name, main, ticks: 0, fails: [], more: 0, miss
   lenDev: 0, rodLeft: Infinity, rodLeftAt: '', pinMiss: 0, pinAt: '', rodRange: new Map(), restWorst: 0, fitMiss: 0, fitAt: '', hoseGap: Infinity, hoseAt: '',
   scale: 0, scaleAt: '', poses: 0, skipped: 0, partTravel: new Map(), prev: null, end: null });
 const fail = (rec, msg) => { if (rec.fails.length < 12) rec.fails.push(msg); else rec.more++; };
-const len0 = new Map();
 const isOld = (fn) => fn === oldShape;
 
-function measure(rec, fn, rig, label) {
+export async function createRoughneckObserver({ only = null, old = true } = {}) {
+  const buildFloorEquipment = await getBuildFloorEquipment();
+  const floor = buildFloorEquipment();
+  const fscene = new THREE.Scene();
+  fscene.add(floor.group);
+  const rnMeshes = [];
+  floor.roughneck.traverse((o) => { if (o.isMesh) rnMeshes.push(o); });
+  const _sc = V(), _pos = V(), _qt = new THREE.Quaternion();
+  const scaleSeen = new Set();
+  /** Largest change of world scale of any drawn roughneck mesh from 1, for a state (cached by pose key). */
+  function drawnScale(s, key) {
+    if (scaleSeen.has(key)) return null;
+    scaleSeen.add(key);
+    floor.update(s);
+    fscene.updateMatrixWorld(true);
+    let worst = 0, who = '';
+    for (const m of rnMeshes) {
+      m.matrixWorld.decompose(_pos, _qt, _sc);
+      const d = Math.max(Math.abs(_sc.x - 1), Math.abs(_sc.y - 1), Math.abs(_sc.z - 1));
+      if (!(d <= worst)) { worst = Number.isFinite(d) ? d : Infinity; who = m.name; }
+    }
+    return { worst, who };
+  }
+
+  const poseLastByFn = new Map();
+  function poseOf(fn, s) {
+    const grip = Number.isFinite(s.roughneckGrip) ? s.roughneckGrip : NaN;
+    const base = `${fn === oldShape ? 'o' : 'n'}|${k5(s.roughneck)}|${k5(s.roughneckSwing || 0)}|${k5(grip)}`;
+    const key = `${base}|${k4(s.roughneckSpin || 0)}`;
+    const prev = poseLastByFn.get(fn);
+    if (prev && prev.key === key) return { ...prev, cached: true };
+    const shape = fn(s);
+    const byName = new Map(shape.parts.map((p) => [p.name, p]));
+    const jaw = shape.parts.find((p) => p.kind === 'jaw' || p.kind === 'die');
+    const near = jaw ? bound(jaw.prims[0]).c.clone().setY(9.2) : V(0, 9.2, 0);
+    const entry = { shape, byName, near, key, base };
+    poseLastByFn.set(fn, entry);
+    return { ...entry, cached: false };
+  }
+  const gapCache = new Map();
+  let gapHits = 0, gapMisses = 0;
+  function gaps(P, pieces, pkey, fn) {
+    const out = new Map();
+    if (!P.sphere) {
+      const pts = P.shape.parts.flatMap((q) => q.prims.map(bound));
+      const c = pts.reduce((a, b) => a.add(b.c), V()).divideScalar(pts.length);
+      P.sphere = { c, r: Math.max(...pts.map((b) => b.c.distanceTo(c) + b.r)) };
+      const prev = poseLastByFn.get(fn);
+      if (prev && prev.key === P.key) prev.sphere = P.sphere;
+    }
+    let far = Infinity;
+    for (const pc of pieces) far = Math.min(far, finite(segDist(P.sphere.c, pc.a, pc.b) - P.sphere.r - pc.r, 'roughneck bound to pipe'));
+    if (far > TRAVEL_CLEAR + REFINE) {
+      for (const part of P.shape.parts) out.set(part.name, { lo: far, hi: Infinity, who: 'all pipe (whole roughneck bound)' });
+      return out;
+    }
+    for (const part of P.shape.parts) {
+      const key = `${part.kind === 'mark' ? P.key : P.base}#${pkey}#${part.name}`;
+      let g = gapCache.get(key);
+      if (g) gapHits++;
+      else {
+        gapMisses++;
+        g = partPipe(part, pieces, part.kind === 'hose' ? HOSE_CLEAR : TRAVEL_CLEAR);
+        if (gapCache.size > 200000) gapCache.clear();
+        gapCache.set(key, g);
+      }
+      out.set(part.name, g);
+    }
+    return out;
+  }
+
+  const len0 = new Map();
+
+  function measure(rec, fn, rig, label) {
   const s = rig.state;
   rec.ticks++;
   const key = stepKey(rig);
@@ -350,7 +353,7 @@ function measure(rec, fn, rig, label) {
   // pipe gaps
   const pieces = pipeNow(s, P.near);
   if (!pieces.length) return;
-  const G = gaps(P, pieces, pipeKey(pieces));
+  const G = gaps(P, pieces, pipeKey(pieces), fn);
   const gripStep = GRIP_STEPS.includes(key), travelStep = TRAVEL_STEPS.includes(key);
   const jawsMoving = s.roughneckGrip > 0;   // jaws opening, closing or closed round the joint
   for (const part of parts) {
@@ -383,63 +386,84 @@ function measure(rec, fn, rig, label) {
   }
 }
 
-/* ---------------- runs ---------------- */
-const want = (name) => !ONLY || name.includes(ONLY);
-const recs = runContract({
-  want,
-  newRec,
-  onTick: (rec, rig, label) => measure(rec, roughneckShape, rig, label),
-  onRestart: (rec) => { rec.prev = null; },   // a new rig: no rod movement is measured across the restart
-});
-let oldRec = null;
-if (OLD && want('Drilling')) {
-  oldRec = runContract({ want: (n) => n === 'Drilling', newRec: (name) => newRec(`Old box roughneck (6613589, reference), ${name.toLowerCase()}`, false), onTick: (rec, rig, label) => measure(rec, oldShape, rig, label) })[0];
+  const observer = {
+    id: 'roughneck',
+    newRec,
+    onTick: (rec, rig, label) => measure(rec, roughneckShape, rig, label),
+    onRestart: (rec) => { rec.prev = null; },   // a new rig: no rod movement is measured across the restart
+  };
+  const oldObserver = old ? {
+    id: 'roughneck-old',
+    want: (group, key) => key === 'drilling',
+    newRec: (name) => newRec(`Old box roughneck (6613589, reference), ${name.toLowerCase()}`, false),
+    onTick: (rec, rig, label) => measure(rec, oldShape, rig, label),
+    onRestart: (rec) => { rec.prev = null; },
+  } : null;
+
+  function report(recs, oldRecs = [], { print = true } = {}) {
+    const oldRec = oldRecs && oldRecs.length ? oldRecs[0] : null;
+    const lines = [];
+    let failed = 0, n = 0;
+    const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
+    const r4 = (a) => fmt(a, 4);
+    const stepsMain = new Map(), travelMain = new Map(), partMain = new Map();
+    for (const rec of recs) {
+      if (rec.main) for (const [k, v] of rec.steps) stepsMain.set(k, (stepsMain.get(k) || 0) + v);
+      if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
+      if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
+      const probs = [...rec.fails];
+      if (rec.more) probs.push(`and ${rec.more} more`);
+      if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
+      if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
+      if (!rec.ticks) probs.push('no ticks');
+      const steps = [...rec.steps].map(([k, v]) => `${k} ${v}`).join(', ') || 'no roughneck steps';
+      row(!probs.length, `B1-04/05/06 ${rec.main ? 'built-in' : 'extra'} run "${rec.name}": ${rec.ticks} ticks, ${rec.poses} poses measured, ${rec.skipped} reused, end ${rec.end ? rec.end.text : '-'}`, [
+        `steps: ${steps}`,
+        `grip: lower dies ${r4(rec.grip.lower[0])} to ${r4(rec.grip.lower[1])} m, upper dies ${r4(rec.grip.upper[0])} to ${r4(rec.grip.upper[1])} m, rollers ${r4(rec.grip.roller[0])} to ${r4(rec.grip.roller[1])} m (touch within ${TOUCH}, overlap at most ${OVERLAP})`,
+        `travel: least ${r4(rec.travel)} m (${rec.travelAt || 'no travel ticks'}, limit ${TRAVEL_CLEAR}); ${rec.exempt} gripping-part ticks exempt while the jaws open or close, worst overlap then ${r4(Math.max(0, rec.exemptOver))} m; any part into pipe ${r4(Math.max(0, rec.partOver))} m (${rec.partOverAt || '-'})`,
+        `cylinders: length change ${fmt(rec.lenDev, 6)} m, least rod in barrel ${r4(rec.rodLeft)} m (${rec.rodLeftAt || '-'}), worst pin miss ${r4(rec.pinMiss)} m (${rec.pinAt || '-'}), rod move with part still ${fmt(rec.restWorst, 6)} m`,
+        `hoses: worst fitting miss ${r4(rec.fitMiss)} m (${rec.fitAt || '-'}), least gap to pipe ${r4(rec.hoseGap)} m (${rec.hoseAt || '-'}); drawn mesh world scale off by at most ${rec.scale} (${rec.scaleAt || '-'})`,
+        ...probs]);
+    }
+    if (!only || only === 'Drilling' || only === 'Trip' || only === 'Build') {
+      const need = only ? [] : [...GRIP_STEPS, ...TRAVEL_STEPS];
+      const never = need.filter((k) => !stepsMain.get(k));
+      row(!never.length, `B1-04 every named roughneck step ran in inputs.runs: ${[...stepsMain].map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}${never.length ? `; never ran: ${never.join(', ')}` : ''}`);
+    }
+    const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
+    const due = (c) => !only || (partMain.get(c) || 0) >= ROD_MOVE;
+    const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
+    row(cylNames.length > 0 && !still.length && (!only || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each roughneck rod moves at least ${ROD_MOVE} m in inputs.runs${only ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${only ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}`);
+    if (oldRec) {
+      const why = [...new Set(oldRec.fails.map((f) => f.split(' at ')[0]))].slice(0, 6);
+      const oldFails = oldRec.fails.length > 0 || oldRec.missing.size > 0;
+      row(oldFails, `old box roughneck (reference) fails the same measurements: grip lower ${r4(oldRec.grip.lower[0])} m, upper ${r4(oldRec.grip.upper[0])} m, rollers ${r4(oldRec.grip.roller[0])} to ${r4(oldRec.grip.roller[1])} m, travel ${r4(oldRec.travel)} m (${oldRec.travelAt || '-'}), any part into pipe ${r4(Math.max(0, oldRec.partOver))} m, missing ${[...oldRec.missing].join(', ') || 'nothing'}`, why);
+    }
+    if (!only) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
+    lines.push(`INFO  part to pipe gaps: ${gapMisses} measured, ${gapHits} reused from a key`);
+    lines.push(`INFO  skipped poses are within ${fmt(KEY_ERR, 6)} m of one measured (KEY_ERR); ring surfaces sampled every ${STEP} m, lower bounds padded by the sample cell`);
+    lines.push(`INFO  grip state check: roughneckGripFor(1) = ${roughneckGripFor(1)}, roughneckGripFor(${L.roughneckTravelEnd}) = ${roughneckGripFor(L.roughneckTravelEnd)}`);
+    const summary = `${n - failed}/${n} Stage 7 B1 roughneck checks passed`;
+    if (print) {
+      console.log(lines.join('\n'));
+      console.log(`\n${summary}`);
+    }
+    return { failed, total: n, lines, summary };
+  }
+
+  return { observer, oldObserver, report };
 }
 
-/* ---------------- report ---------------- */
-const lines = [];
-let failed = 0, n = 0;
-const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
-const r4 = (a) => fmt(a, 4);
-const stepsMain = new Map(), travelMain = new Map(), partMain = new Map();
-for (const rec of recs) {
-  if (rec.main) for (const [k, v] of rec.steps) stepsMain.set(k, (stepsMain.get(k) || 0) + v);
-  if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
-  if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
-  const probs = [...rec.fails];
-  if (rec.more) probs.push(`and ${rec.more} more`);
-  if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
-  if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
-  if (!rec.ticks) probs.push('no ticks');
-  const steps = [...rec.steps].map(([k, v]) => `${k} ${v}`).join(', ') || 'no roughneck steps';
-  row(!probs.length, `B1-04/05/06 ${rec.main ? 'built-in' : 'extra'} run "${rec.name}": ${rec.ticks} ticks, ${rec.poses} poses measured, ${rec.skipped} reused, end ${rec.end ? rec.end.text : '-'}`, [
-    `steps: ${steps}`,
-    `grip: lower dies ${r4(rec.grip.lower[0])} to ${r4(rec.grip.lower[1])} m, upper dies ${r4(rec.grip.upper[0])} to ${r4(rec.grip.upper[1])} m, rollers ${r4(rec.grip.roller[0])} to ${r4(rec.grip.roller[1])} m (touch within ${TOUCH}, overlap at most ${OVERLAP})`,
-    `travel: least ${r4(rec.travel)} m (${rec.travelAt || 'no travel ticks'}, limit ${TRAVEL_CLEAR}); ${rec.exempt} gripping-part ticks exempt while the jaws open or close, worst overlap then ${r4(Math.max(0, rec.exemptOver))} m; any part into pipe ${r4(Math.max(0, rec.partOver))} m (${rec.partOverAt || '-'})`,
-    `cylinders: length change ${fmt(rec.lenDev, 6)} m, least rod in barrel ${r4(rec.rodLeft)} m (${rec.rodLeftAt || '-'}), worst pin miss ${r4(rec.pinMiss)} m (${rec.pinAt || '-'}), rod move with part still ${fmt(rec.restWorst, 6)} m`,
-    `hoses: worst fitting miss ${r4(rec.fitMiss)} m (${rec.fitAt || '-'}), least gap to pipe ${r4(rec.hoseGap)} m (${rec.hoseAt || '-'}); drawn mesh world scale off by at most ${rec.scale} (${rec.scaleAt || '-'})`,
-    ...probs]);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const ONLY = argOf('--only');
+  const OLD = !args.includes('--no-old');
+  const want = (name) => !ONLY || name.includes(ONLY);
+  const { observer, oldObserver, report } = await createRoughneckObserver({ only: ONLY, old: OLD });
+  const obsList = oldObserver ? [observer, oldObserver] : [observer];
+  const [recs, oldRecs] = runContractMulti(obsList, { want });
+  const { failed } = report(recs, oldRecs);
+  process.exit(failed ? 1 : 0);
 }
-if (!ONLY || ONLY === 'Drilling' || ONLY === 'Trip' || ONLY === 'Build') {
-  const need = ONLY ? [] : [...GRIP_STEPS, ...TRAVEL_STEPS];
-  const never = need.filter((k) => !stepsMain.get(k));
-  row(!never.length, `B1-04 every named roughneck step ran in inputs.runs: ${[...stepsMain].map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}${never.length ? `; never ran: ${never.join(', ')}` : ''}`);
-}
-const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
-// with --only, the rule applies to each rod whose driven part travelled at least ROD_MOVE in the
-// selected built-in runs (that run should move the rod); a full run applies it to every rod
-const due = (c) => !ONLY || (partMain.get(c) || 0) >= ROD_MOVE;
-const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
-row(cylNames.length > 0 && !still.length && (!ONLY || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each roughneck rod moves at least ${ROD_MOVE} m in inputs.runs${ONLY ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${ONLY ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}`);
-if (oldRec) {
-  const why = [...new Set(oldRec.fails.map((f) => f.split(' at ')[0]))].slice(0, 6);
-  const oldFails = oldRec.fails.length > 0 || oldRec.missing.size > 0;
-  row(oldFails, `old box roughneck (reference) fails the same measurements: grip lower ${r4(oldRec.grip.lower[0])} m, upper ${r4(oldRec.grip.upper[0])} m, rollers ${r4(oldRec.grip.roller[0])} to ${r4(oldRec.grip.roller[1])} m, travel ${r4(oldRec.travel)} m (${oldRec.travelAt || '-'}), any part into pipe ${r4(Math.max(0, oldRec.partOver))} m, missing ${[...oldRec.missing].join(', ') || 'nothing'}`, why);
-}
-if (!ONLY) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
-lines.push(`INFO  part to pipe gaps: ${gapMisses} measured, ${gapHits} reused from a key`);
-lines.push(`INFO  skipped poses are within ${fmt(KEY_ERR, 6)} m of one measured (KEY_ERR); ring surfaces sampled every ${STEP} m, lower bounds padded by the sample cell`);
-lines.push(`INFO  grip state check: roughneckGripFor(1) = ${roughneckGripFor(1)}, roughneckGripFor(${L.roughneckTravelEnd}) = ${roughneckGripFor(L.roughneckTravelEnd)}`);
-console.log(lines.join('\n'));
-console.log(`\n${n - failed}/${n} Stage 7 B1 roughneck checks passed`);
-process.exit(failed ? 1 : 0);

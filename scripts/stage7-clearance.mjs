@@ -14,17 +14,17 @@
 // obstacle at LIMIT; scripts/stage71-hydraulics.mjs measures them against handled pipe and the slips.
 //   node scripts/stage7-clearance.mjs [--json out.json]
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { makeRig, run, fmt, DT, L, RS } from './lib/stage7-harness.mjs';
-import { TelemetryValidator } from '../src/telemetry/validator.js';
-import { LiveDriver } from '../src/telemetry/liveDriver.js';
-import { RigFeed } from './lib/rig-feed.mjs';
+import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { fingerboardGeometry, standpipeClamps, gooseneckElbow, hoseFixedEndFittings, hoseInletFittings, topDriveInletMount } from '../src/structure.js';
 import { hoseSag } from '../src/hoseSag.js';
 import { elevatorShape, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.js';
 import { roughneckShape } from '../src/sim/roughneckShape.js';
 import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { handledPipe, partPipeGap, primCover, primBound } from './lib/elevator-gap.mjs';
+import { runContractMulti } from './lib/stage71-runs.mjs';
 
 const LIMIT = 0.03;
 // Handled pipe against the drawn elevator (contract B1-01 and B1-08): 0.010 m, and the named gripping
@@ -38,8 +38,6 @@ const PAIR_LIMIT = { 'handled pipe | elevator': ELEV_PIPE_LIMIT };
 // contract S7-08). The handled stand, elevator and derrickman work along x = 0 from well centre to
 // the derrickman's position, so the lane is measured from x = 0 on each side.
 const LANE = 1.3;
-const t0 = Date.now();
-const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const SQ2 = Math.SQRT2;
 const { getElevatorPoint, tubularBottom, troughFrame, slotPos, STAND, MOUSE_Z } = RS;
@@ -296,14 +294,11 @@ const inletFittingSegs = (q) => fitSegs(INLET_FIT, q);
 // the iron roughneck from the shared shape: a two level bound (whole machine, then each part) over
 // its primitives, so far ticks cost one sphere test. Parts that close round the pipe are kept apart.
 const RN_GRIPPING = new Set(['jaw', 'die', 'spinner', 'roller', 'mark']);
-let rnLast = null;
 function sphereOf(items) {
   const c = items.reduce((a, b) => a.add(b.c), V(0, 0, 0)).divideScalar(items.length);
   return { c, r: Math.max(...items.map((b) => b.c.distanceTo(c) + b.r)) };
 }
-function roughneckParts(s) {
-  const key = [s.roughneck, s.roughneckSwing || 0, s.roughneckGrip, s.roughneckSpin].join('|');
-  if (rnLast && rnLast.key === key) return rnLast.v;
+function buildRoughneckParts(s) {
   const shape = roughneckShape(s);
   const groups = { grip: [], rest: [] };
   for (const part of shape.parts) {
@@ -312,9 +307,7 @@ function roughneckParts(s) {
     groups[RN_GRIPPING.has(part.kind) ? 'grip' : 'rest'].push({ t: 'group', c: sp.c, r: sp.r, kids, name: part.name });
   }
   const top = (kids) => { const sp = sphereOf(kids); return { t: 'group', c: sp.c, r: sp.r, kids }; };
-  const v = { all: [top([...groups.grip, ...groups.rest])], rest: [top(groups.rest)] };
-  rnLast = { key, v };
-  return v;
+  return { all: [top([...groups.grip, ...groups.rest])], rest: [top(groups.rest)] };
 }
 // elevator door and link tilt hydraulics from the shared shape (src/sim/hydraulicsShape.js), one bound
 // group per part, measured as a mover against every obstacle at LIMIT
@@ -374,7 +367,32 @@ function note(rec, mover, obst, d, label, q) {
   const lim = PAIR_LIMIT[k] ?? LIMIT;
   if (d < lim && rec.fails.length < 20) rec.fails.push(`${fmt(d)} m ${k} (limit ${lim}) at q ${fmt(q, 2)} "${label}"`);
 }
-function measure(rec, s, label) {
+const GOOSENECK = gooseneckElbow().map(([a, b, r]) => seg(V(...a), V(...b), r));
+const offBottom = (s) => s.holeDepth - s.bitDepth;
+const setbackOf = (s) => `${s.setback.filter(Boolean).length}/${s.setback.length}`;
+const snapState = (s) => ({ setback: s.setback.slice(), standsRacked: s.standsRacked, standsBuilt: s.standsBuilt, connections: s.connections });
+
+export function createClearanceObserver() {
+  const t0 = Date.now();
+  let rnLast = null;
+  const NEW_PARTS = {};
+  let NEW_NONFINITE = 0, NEW_NONFINITE_AT = '';
+
+  function roughneckParts(s) {
+    const key = [s.roughneck, s.roughneckSwing || 0, s.roughneckGrip, s.roughneckSpin].join('|');
+    if (rnLast && rnLast.key === key) return rnLast.v;
+    const v = buildRoughneckParts(s);
+    rnLast = { key, v };
+    return v;
+  }
+
+  function noteNew(k, d, label, q) {
+    if (d === Infinity) return;   // nothing of that kind this tick
+    if (!Number.isFinite(d)) { NEW_NONFINITE++; if (!NEW_NONFINITE_AT) NEW_NONFINITE_AT = `${k} at q ${fmt(q, 2)} "${label}"`; return; }
+    if (!NEW_PARTS[k] || d < NEW_PARTS[k].d) NEW_PARTS[k] = { d, label, q };
+  }
+
+  function measure(rec, s, label) {
   rec.ticks++;
   const racked = [];
   for (let i = 0; i < SLOTS; i++) {
@@ -485,118 +503,114 @@ function measure(rec, s, label) {
     if (best < Infinity) noteNew(`top drive hose fittings | ${on}`, best, label, s.q);
   }
 }
-const GOOSENECK = gooseneckElbow().map(([a, b, r]) => seg(V(...a), V(...b), r));
-const NEW_PARTS = {};
-let NEW_NONFINITE = 0, NEW_NONFINITE_AT = '';
-function noteNew(k, d, label, q) {
-  if (d === Infinity) return;   // nothing of that kind this tick
-  if (!Number.isFinite(d)) { NEW_NONFINITE++; if (!NEW_NONFINITE_AT) NEW_NONFINITE_AT = `${k} at q ${fmt(q, 2)} "${label}"`; return; }
-  if (!NEW_PARTS[k] || d < NEW_PARTS[k].d) NEW_PARTS[k] = { d, label, q };
-}
-/* ---------------- runs (contract S7-08 run list) ---------------- */
-const recs = [];
-// L3: each run proves it reached its end state, so a run that stops early cannot pass on the ticks
-// it did measure. end(rig) returns [ok, text].
-const offBottom = (s) => s.holeDepth - s.bitDepth;
-const setbackOf = (s) => `${s.setback.filter(Boolean).length}/${s.setback.length}`;
-function measured(name, rig, opts, end) {
-  const rec = makeRec(name);
-  run(rig, { ...opts, onTick: (r, g) => measure(rec, g.state, r.label) });
-  const [ok, text] = end(rig);
-  rec.end = { ok: !!ok, text };
-  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
-  recs.push(rec);
-  return rec;
-}
-// 1. drilling until the setback is empty
-{
-  const rig = makeRig();
-  rig.setMode('drilling');
-  measured('Drilling until the setback is empty', rig, { maxTime: 6000 }, (g) => [g.state.setback.every((x) => !x) && !g.busy, `setback ${setbackOf(g.state)}, connections ${g.state.connections}, busy ${g.busy}`]);
-  // 2. trip out until full, from that state: the setback refills with what was drilled
-  const tripRig = makeRig();
-  tripRig.setMode('hoisting');
-  measured('Trip out from reset until the setback is full', tripRig, { maxTime: 4000 }, (g) => [/Setback full/.test(g.state.halt || '') && g.state.setback.every(Boolean), `halt "${(g.state.halt || 'none').slice(0, 40)}", setback ${setbackOf(g.state)}`]);
-  // 6. the S7-04 trip in back to bottom
-  tripRig.setMode('tripIn');
-  measured('Trip in back to bottom (S7-04)', tripRig, { maxTime: 4000 }, (g) => [!g.busy && g.state.connected && offBottom(g.state) <= 0.6, `busy ${g.busy}, connected ${g.state.connected}, off bottom ${fmt(offBottom(g.state), 2)} m`]);
-}
-// 3. build stands until full from the start state (trip out stopped after 8 racked)
-{
-  const rig = makeRig();
-  const r0 = rig.state.standsRacked;
-  rig.setMode('hoisting');
-  run(rig, { maxTime: 4000, until: (r, g) => { if (r.racked - r0 >= 8 && !g.seq.stopRequested) g.seq.requestStop(); return false; } });
-  rig.setMode('pipe');
-  measured('Build stands until the setback is full', rig, { maxTime: 3000 }, (g) => [g.state.setback.every(Boolean) && !g.busy && g.state.standsBuilt >= 1, `setback ${setbackOf(g.state)}, built ${g.state.standsBuilt}, busy ${g.busy}`]);
-}
-// 4. the 12 panel-route switches of the layout study's probe: drilling to trip out or build stands
-{
-  const rec = makeRec('Panel-route switches out of Drilling (12)');
-  let handled = 0;
-  for (const next of ['hoisting', 'pipe']) {
-    for (const tSwitch of [20, 45, 75, 120, 160, 210]) {
-      const rig = makeRig();
-      rig.setMode('drilling');
-      run(rig, { maxTime: tSwitch, stopWhenIdle: false, onTick: (r, g) => measure(rec, g.state, r.label) });
-      rig.setMode(next);
-      const c0 = rig.state.standsRacked + rig.state.standsBuilt;
-      run(rig, { maxTime: 1200, until: (r, g) => g.refusal || r.racked + r.built - c0 >= 2, onTick: (r, g) => measure(rec, g.state, `${next} after ${tSwitch} s: ${r.label}`) });
-      if (rig.refusal || rig.state.standsRacked + rig.state.standsBuilt - c0 >= 2) handled++;
+  const observer = {
+    id: 'clearance',
+    want: (group, key) => key !== 'tripOut8' && key !== 'idle',
+    newRec: (name) => makeRec(name),
+    onTick: (rec, rig, label, meta) => {
+      const lbl = meta && meta.switchPhase === 'after' ? `${meta.switchNext} after ${meta.switchAt} s: ${label}` : label;
+      measure(rec, rig.state, lbl);
+    },
+    scenarioOptions: {
+      drilling: {
+        name: 'Drilling until the setback is empty',
+        maxTime: 6000,
+        until: () => false,
+        endState: (rec, g) => {
+          rec.state = snapState(g.state);
+          return { ok: g.state.setback.every((x) => !x) && !g.busy, text: `setback ${setbackOf(g.state)}, connections ${g.state.connections}, busy ${g.busy}` };
+        },
+      },
+      tripOut: {
+        name: 'Trip out from reset until the setback is full',
+        endState: (rec, g) => {
+          rec.state = snapState(g.state);
+          return { ok: /Setback full/.test(g.state.halt || '') && g.state.setback.every(Boolean), text: `halt "${(g.state.halt || 'none').slice(0, 40)}", setback ${setbackOf(g.state)}` };
+        },
+      },
+      tripIn: {
+        name: 'Trip in back to bottom (S7-04)',
+        endState: (rec, g) => {
+          rec.state = snapState(g.state);
+          return { ok: !g.busy && g.state.connected && offBottom(g.state) <= 0.6, text: `busy ${g.busy}, connected ${g.state.connected}, off bottom ${fmt(offBottom(g.state), 2)} m` };
+        },
+      },
+      build: {
+        name: 'Build stands until the setback is full',
+        maxTime: 3000,
+        until: () => false,
+        endState: (rec, g) => {
+          rec.state = snapState(g.state);
+          return { ok: g.state.setback.every(Boolean) && !g.busy && g.state.standsBuilt >= 1, text: `setback ${setbackOf(g.state)}, built ${g.state.standsBuilt}, busy ${g.busy}` };
+        },
+      },
+      switches: {
+        name: 'Panel-route switches out of Drilling (12)',
+      },
+      liveDrilling: {
+        name: 'Live drilling from the simulated feed',
+        endState: (rec, g, { feed, stopped }) => {
+          rec.state = snapState(g.state);
+          return { ok: stopped, text: `feed connections ${feed.state.connections}, racked ${feed.state.standsRacked} (needs 4 connections)` };
+        },
+      },
+      liveTrip: {
+        name: 'Live trip from the simulated feed',
+        endState: (rec, g, { feed, stopped }) => {
+          rec.state = snapState(g.state);
+          return { ok: stopped, text: `feed connections ${feed.state.connections}, racked ${feed.state.standsRacked} (needs 4 racked)` };
+        },
+      },
+    },
+  };
+
+  function report(recs, { print = true, jsonOut = null } = {}) {
+    let failed = 0;
+    const lines = [];
+    const needPairs = ['handled pipe | elevator', 'handled pipe | racked stands', 'handled pipe | fingerboard', 'links | rotary hose', 'elevator | mousehole scabbard and collar', 'links | mast bracing'];
+    for (const rec of recs) {
+      const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
+      const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
+      if (rec.laneTicks === 0) missing.push('clear lane (no racked stand measured)');
+      const ok = rec.ticks > 100 && rec.fails.length === 0 && !rec.nonFinite && rec.laneFails.length === 0 && missing.length === 0 && !!rec.end && rec.end.ok;
+      if (!ok) failed++;
+      lines.push(`${ok ? 'PASS' : 'FAIL'}  S7-08 ${rec.name}: ${rec.ticks} ticks, closest ${entries.length ? `${fmt(entries[0][1].d)} m ${entries[0][0]} ("${entries[0][1].label}")` : 'nothing measured'}`);
+      lines.push(`      clear lane between racked stands: narrowest ${fmt(rec.lane)} m over ${rec.laneTicks} ticks (at least ${LANE} m)`);
+      if (rec.state) lines.push(`      setback ${rec.state.setback.filter(Boolean).length}/${SLOTS}, racked ${rec.state.standsRacked}, built ${rec.state.standsBuilt}, connections ${rec.state.connections}`);
+      lines.push(`      end state: ${rec.end ? `${rec.end.ok ? 'reached' : 'NOT reached'}, ${rec.end.text}` : 'not checked (fails)'}`);
+      if (rec.nonFinite) lines.push(`      ${rec.nonFinite} non-finite distances`);
+      for (const f of rec.fails.slice(0, 6)) lines.push(`      below ${LIMIT}: ${f}`);
+      for (const f of rec.laneFails.slice(0, 3)) lines.push(`      ${f}`);
+      if (missing.length) lines.push(`      pairs never measured: ${missing.join(', ')}`);
+      for (const [k, v] of entries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
     }
+    const newEntries = Object.entries(NEW_PARTS).sort((a, b) => a[1].d - b[1].d);
+    const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT && NEW_NONFINITE === 0;
+    if (!newOk) failed++;
+    lines.push(`${newOk ? 'PASS' : 'FAIL'}  S7-08 gooseneck elbow and rotary hose end fittings, all runs: closest ${newEntries.length ? `${fmt(newEntries[0][1].d)} m ${newEntries[0][0]} at q ${fmt(newEntries[0][1].q, 2)} ("${newEntries[0][1].label}")` : 'nothing measured'}`);
+    for (const [k, v] of newEntries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+    if (NEW_NONFINITE) lines.push(`      ${NEW_NONFINITE} non-finite distances, first ${NEW_NONFINITE_AT}`);
+    const summary = `${recs.length + 1 - failed}/${recs.length + 1} clearance results passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+    if (print) {
+      console.log(lines.join('\n'));
+      console.log(`\n${summary}`);
+    }
+    if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
+    return { failed, total: recs.length + 1, lines, summary };
   }
-  rec.end = { ok: handled === 12, text: `${handled}/12 switches handled 2 stands or were refused` };
-  recs.push(rec);
-}
-// 5. Live drilling and tripping from the simulated feed
-for (const [program, stop] of [['drilling', (f) => f.state.connections >= 4], ['trip', (f) => f.state.standsRacked >= 4]]) {
-  const rec = makeRec(`Live ${program} from the simulated feed`);
-  const feed = new RigFeed({ program, seed: 7 });
-  const v = new TelemetryValidator();
-  const rig = makeRig();
-  rig.live = new LiveDriver(v);
-  rig.setMode('live');
-  let now = 0, next = 0;
-  for (let i = 0; i < 1500 * 30; i++) {
-    feed.step(DT); now += DT * 1000;
-    if (now >= next) { next += 200; const m = feed.sample(); m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
-    rig.update(DT, now);
-    measure(rec, rig.state, rig.state.label);
-    if (stop(feed)) break;
-  }
-  rec.end = { ok: stop(feed), text: `feed connections ${feed.state.connections}, racked ${feed.state.standsRacked} (needs ${program === 'drilling' ? '4 connections' : '4 racked'})` };
-  rec.state = { setback: rig.state.setback.slice(), standsRacked: rig.state.standsRacked, standsBuilt: rig.state.standsBuilt, connections: rig.state.connections };
-  recs.push(rec);
+
+  return { observer, report };
 }
 
-/* ---------------- report ---------------- */
-let failed = 0;
-const lines = [];
-const needPairs = ['handled pipe | elevator', 'handled pipe | racked stands', 'handled pipe | fingerboard', 'links | rotary hose', 'elevator | mousehole scabbard and collar', 'links | mast bracing'];
-for (const rec of recs) {
-  const entries = Object.entries(rec.pairs).sort((a, b) => a[1].d - b[1].d);
-  const missing = rec.name.startsWith('Live') || rec.name.startsWith('Trip in') ? [] : needPairs.filter((k) => !(k in rec.pairs));
-  if (rec.laneTicks === 0) missing.push('clear lane (no racked stand measured)');
-  const ok = rec.ticks > 100 && rec.fails.length === 0 && !rec.nonFinite && rec.laneFails.length === 0 && missing.length === 0 && !!rec.end && rec.end.ok;
-  if (!ok) failed++;
-  lines.push(`${ok ? 'PASS' : 'FAIL'}  S7-08 ${rec.name}: ${rec.ticks} ticks, closest ${entries.length ? `${fmt(entries[0][1].d)} m ${entries[0][0]} ("${entries[0][1].label}")` : 'nothing measured'}`);
-  lines.push(`      clear lane between racked stands: narrowest ${fmt(rec.lane)} m over ${rec.laneTicks} ticks (at least ${LANE} m)`);
-  if (rec.state) lines.push(`      setback ${rec.state.setback.filter(Boolean).length}/${SLOTS}, racked ${rec.state.standsRacked}, built ${rec.state.standsBuilt}, connections ${rec.state.connections}`);
-  lines.push(`      end state: ${rec.end ? `${rec.end.ok ? 'reached' : 'NOT reached'}, ${rec.end.text}` : 'not checked (fails)'}`);
-  if (rec.nonFinite) lines.push(`      ${rec.nonFinite} non-finite distances`);
-  for (const f of rec.fails.slice(0, 6)) lines.push(`      below ${LIMIT}: ${f}`);
-  for (const f of rec.laneFails.slice(0, 3)) lines.push(`      ${f}`);
-  if (missing.length) lines.push(`      pairs never measured: ${missing.join(', ')}`);
-  for (const [k, v] of entries.slice(0, 8)) lines.push(`        ${fmt(v.d).padStart(7)} m  ${k}`);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const ONLY = argOf('--only');
+  const jsonOut = argOf('--json');
+  const want = (name) => !ONLY || name.includes(ONLY);
+  const { observer, report } = createClearanceObserver();
+  const [recs] = runContractMulti([observer], { want });
+  const { failed } = report(recs, { jsonOut });
+  process.exit(failed ? 1 : 0);
 }
-console.log(lines.join('\n'));
-// gooseneck elbow and hose end fittings, over every run
-const newEntries = Object.entries(NEW_PARTS).sort((a, b) => a[1].d - b[1].d);
-const newOk = newEntries.length > 0 && newEntries[0][1].d >= LIMIT && NEW_NONFINITE === 0;
-if (!newOk) failed++;
-console.log(`${newOk ? 'PASS' : 'FAIL'}  S7-08 gooseneck elbow and rotary hose end fittings, all runs: closest ${newEntries.length ? `${fmt(newEntries[0][1].d)} m ${newEntries[0][0]} at q ${fmt(newEntries[0][1].q, 2)} ("${newEntries[0][1].label}")` : 'nothing measured'}`);
-for (const [k, v] of newEntries.slice(0, 8)) console.log(`        ${fmt(v.d).padStart(7)} m  ${k}`);
-if (NEW_NONFINITE) console.log(`      ${NEW_NONFINITE} non-finite distances, first ${NEW_NONFINITE_AT}`);
-console.log(`\n${recs.length + 1 - failed}/${recs.length + 1} clearance results passed in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(recs.map((r) => ({ name: r.name, ticks: r.ticks, lane: +r.lane.toFixed(4), pairs: Object.fromEntries(Object.entries(r.pairs).map(([k, v]) => [k, +v.d.toFixed(4)])) })), null, 1));
-process.exit(failed ? 1 : 0);
