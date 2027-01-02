@@ -35,18 +35,12 @@ const KEYS = { ...CHAR_KEYS, ...ARROW_KEYS };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-const isTextOrSelect = (target) => {
-  if (!target) return false;
-  if (target.isContentEditable || /^(SELECT|TEXTAREA)$/.test(target.tagName || '')) return true;
-  return target.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|reset)$/.test(target.type || '');
-};
-
-/** True where a key press belongs to an interactive control or the panel, not the camera. */
+/** True where a key press belongs to a form control, not the camera. */
 export function isTyping(target, code = '') {
   if (!target) return false;
-  if (target.isContentEditable) return true;
-  if (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(target.tagName || '')) return true;
-  return Boolean(target.closest?.('#ui'));
+  if (target.isContentEditable || /^(SELECT|TEXTAREA)$/.test(target.tagName || '')) return true;
+  if (target.tagName !== 'INPUT' || target.type === 'checkbox') return false;
+  return target.type === 'range' ? code.startsWith('Arrow') : true;      // a slider uses the arrows only
 }
 
 /** Keep the orbiting camera above the ground and inside the sky. Call after the orbit controls update. */
@@ -323,12 +317,8 @@ export class FlyCamera {
 
     win.addEventListener('keydown', (e) => {
       this.fast = e.shiftKey;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.code === 'Escape') {
-        if (this.active && !isTextOrSelect(e.target)) this.leave();
-        return;
-      }
-      if (isTyping(e.target, e.code)) return;
+      if (isTyping(e.target, e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Escape') { this.leave(); return; }
       const move = ARROW_KEYS[e.code] || (this.shortcutsEnabled ? CHAR_KEYS[e.code] : undefined);
       if (!move) return;
       e.preventDefault();

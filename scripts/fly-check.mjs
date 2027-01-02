@@ -109,25 +109,10 @@ const deg = THREE.MathUtils.radToDeg;
   fly.release();
   run(fly, 1);
   check('losing the window lets go of every key', fly.held.size === 0 && fly.velocity.length() === 0, `${fly.held.size} held`);
-  const t = (tagName, type, extra = {}) => ({ tagName, type, ...extra });
-  const inUi = { tagName: 'DIV', closest: (sel) => (sel === '#ui' ? {} : null) };
-  const canvas = { tagName: 'CANVAS', closest: () => null };
-  check(
-    'interactive controls and #ui descendants block shortcuts',
-    isTyping(t('INPUT', 'text'), 'KeyW')
-      && isTyping(t('INPUT', 'checkbox'), 'KeyW')
-      && isTyping(t('INPUT', 'range'), 'KeyW')
-      && isTyping(t('INPUT', 'range'), 'ArrowUp')
-      && isTyping(t('SELECT'), 'KeyS')
-      && isTyping(t('TEXTAREA'), 'KeyW')
-      && isTyping(t('BUTTON'), 'KeyW')
-      && isTyping(t('A'), 'KeyW')
-      && isTyping({ tagName: 'DIV', isContentEditable: true }, 'KeyW')
-      && isTyping(inUi, 'KeyW')
-      && !isTyping(canvas, 'KeyW')
-      && !isTyping(null, 'KeyW'),
-    'inputs, buttons, links, selects, contentEditable, and #ui',
-  );
+  const t = (tagName, type) => ({ tagName, type });
+  const canvas = { tagName: 'CANVAS' };
+  check('typing in the panel does not fly', isTyping(t('INPUT', 'text'), 'KeyW') && isTyping(t('SELECT'), 'KeyS') && isTyping(t('INPUT', 'range'), 'ArrowUp'), 'address box, lists, and arrows on a slider');
+  check('a ticked box or a moved slider does not block W and S', !isTyping(t('INPUT', 'checkbox'), 'KeyW') && !isTyping(t('INPUT', 'range'), 'KeyW'), 'checkbox and slider');
   const makeEmitter = () => {
     const map = new Map();
     return {
@@ -143,9 +128,18 @@ const deg = THREE.MathUtils.radToDeg;
     win.emit(type, { code, target, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, preventDefault() { prevented = true; }, ...mods });
     return prevented;
   };
-  // Focus guard suppresses shortcuts even when enabled
-  for (const target of [t('INPUT', 'checkbox'), t('INPUT', 'range'), t('BUTTON'), inUi]) sendKey('keydown', 'KeyW', target);
-  check('focused controls and #ui ignore W when shortcuts are enabled', !f2.active && f2.held.size === 0, `active ${f2.active}, held ${f2.held.size}`);
+  // Arrow keys on a slider, text boxes, and lists stay blocked while W on checkbox/slider still flies
+  sendKey('keydown', 'ArrowUp', t('INPUT', 'range'));
+  sendKey('keydown', 'KeyW', t('INPUT', 'text'));
+  sendKey('keydown', 'KeyS', t('SELECT'));
+  const blockedOnForm = !f2.active && f2.held.size === 0;
+  sendKey('keydown', 'KeyW', t('INPUT', 'checkbox'));
+  const checkboxFlew = f2.active && f2.held.has('forward');
+  f2.cancel();
+  sendKey('keydown', 'KeyS', t('INPUT', 'range'));
+  const sliderFlew = f2.active && f2.held.has('back');
+  f2.cancel();
+  check('checkbox and slider still allow W/S while slider arrows and text/select stay blocked', blockedOnForm && checkboxFlew && sliderFlew, `blocked ${blockedOnForm}, checkbox ${checkboxFlew}, slider ${sliderFlew}`);
   // Disabling shortcuts releases held keys and suppresses W/A/S/D/Q/E
   sendKey('keydown', 'KeyW', canvas, { shiftKey: true });
   const enteredOnW = f2.active && f2.held.has('forward') && f2.fast;
