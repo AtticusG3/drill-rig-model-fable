@@ -32,12 +32,14 @@ import { createSunShadowFit } from './sunShadow.js';
 import { loadFinishTextures, whenFinishTexturesReady } from './finish/textures.js';
 import { finishUnmerged } from './finish/assign.js';
 import { buildPadMask } from './finish/padMask.js';
+import { buildFloorContactCards } from './finish/floorContact.js';
+import { createPostProcessing } from './postprocessing.js';
 import { collectBoxes } from './validation.js';
 import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
 import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
-const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
+const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale, setResizeListener } = createScene(container);
 // stage 5: photo-scanned texture sets, half size on phones; downloads while the site is built
 loadFinishTextures(renderer, { phone: IS_TOUCH });
 
@@ -79,8 +81,11 @@ const site = { enabled: true, time: 0 };
 // stage 5: finish the parts left unmerged, and bake the pad's tyre tracks, mud, oil and contact shade
 finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group]);
 buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group]) });
+if (IS_TOUCH) scene.add(buildFloorContactCards());
 const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
+const post = createPostProcessing({ renderer, scene, camera, isTouch: IS_TOUCH, dayNight });
+setResizeListener((w, h, pr) => post.setSize(w, h, pr));
 
 /* ---------------- Sun shadow fit ----------------
  * Before every render of the scene, fit the sun's (or moon's) shadow camera to what the view camera
@@ -171,7 +176,7 @@ function frame() {
 
   cameraRig.update(dt);
   cameraFrame(fly, dt);
-  renderer.render(scene, camera);
+  post.render(dt);
   // hidden labels cost nothing: the main render has already updated the matrices
   if (labels.visible) labelRenderer.render(scene, camera);
   ui.update(dt, performance.now());
@@ -192,5 +197,5 @@ whenFinishTexturesReady().then(() => {
 
   // expose for console inspection / scripted testing
   window.rig = rig;
-  window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
+  window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit, post };
 });

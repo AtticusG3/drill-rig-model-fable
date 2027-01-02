@@ -50,8 +50,9 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
   /* ---- light fittings: floodlight towers (existing lamps), mast legs, racking board, crown beacon ---- */
   const spots = [];
   for (const [x, z] of [[-46, -36], [46, -36], [-46, 36], [46, 36]]) {
-    const s = new THREE.SpotLight(0xf3f6ff, 0, 0, 0.72, 0.75, 2);
-    s.position.set(x, 18.9, z);
+    const s = new THREE.SpotLight(0xf3f6ff, 0, 105, 0.78, 0.96, 2);
+    // offset slightly inward from the lamp bar (at y = 18.8) so inverse-square decay never blows up on the lamp mesh
+    s.position.set(x * 0.98, 18.5, z * 0.98);
     s.target.position.set(x * 0.08, 4, z * 0.08);
     group.add(s, s.target);
     spots.push(s);
@@ -148,11 +149,11 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     /* ---- artificial lighting comes on at dusk ---- */
     const on = 1 - smooth(day, 0.25, 0.6);
     state.lights = on;
-    for (const s of spots) s.intensity = 2400 * on;
+    for (const s of spots) s.intensity = 2800 * on;
     lampGlow.setLights(on);
     for (const p of points) p.intensity = p.userData.k * on;
-    MATERIALS.lightFixture.emissiveIntensity = 0.6 + 9 * on;
-    MATERIALS.glassDark.emissiveIntensity = 0.6 * on;
+    MATERIALS.lightFixture.emissiveIntensity = 0.6 + 6.4 * on;
+    MATERIALS.glassDark.emissiveIntensity = 1.65 * on;
     beaconMat.emissiveIntensity = on > 0.5 && Math.sin(wall * 4.2) > 0.2 ? 6 : 0.2 * on;
 
     /* ---- unlit effects follow the daylight ---- */

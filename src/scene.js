@@ -165,6 +165,11 @@ export function createScene(container) {
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     labelRenderer.setSize(w, h);
+    if (resizeListener) resizeListener(w, h, renderer.getPixelRatio());
+  }
+  let resizeListener = null;
+  function setResizeListener(fn) {
+    resizeListener = fn;
   }
   let viewShiftX = 0;
   let viewShiftY = 0;
@@ -188,7 +193,7 @@ export function createScene(container) {
   window.addEventListener('orientationchange', () => setTimeout(resize, 250));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
-  return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale };
+  return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale, setResizeListener };
 }
 
 /** Furthest the orbit camera may zoom out from its target, metres. The sun's shadow fit
