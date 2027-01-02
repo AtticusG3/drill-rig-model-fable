@@ -1,7 +1,7 @@
 import { LoadingManager } from 'three';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import transcoderJs from 'three/examples/jsm/libs/basis/basis_transcoder.js?url';
-import transcoderWasm from 'three/examples/jsm/libs/basis/basis_transcoder.wasm?url';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import transcoderJs from 'three/addons/libs/basis/basis_transcoder.js?url';
+import transcoderWasm from 'three/addons/libs/basis/basis_transcoder.wasm?url';
 
 /*
  * KTX2 loader for the site textures (stage 5). Loaded on demand by src/finish/textures.js, so the
