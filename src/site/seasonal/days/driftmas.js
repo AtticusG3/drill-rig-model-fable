@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { terrainHeight, roadCenterX, WIND, GATE_X } from '../../terrain.js';
+import { buildRoadRoute, pointAtRoute } from '../../route.js';
 import { paint, once, mesh, loft, bake } from '../kit.js';
 
 /*
@@ -211,26 +212,22 @@ function buildLamps(material, list) {
 
 /* ---------------- route ---------------- */
 function buildRoute() {
-  const pts = [];
-  for (let z = FAR_Z; z > 100; z -= 14) pts.push(new THREE.Vector3(roadCenterX(z) - LANE, 0, z));
-  pts.push(new THREE.Vector3(roadCenterX(92) - LANE, 0, 92));
-  for (const [x, z] of LOOP) pts.push(new THREE.Vector3(x, 0, z));
-  for (let z = 100; z <= FAR_Z; z += 14) pts.push(new THREE.Vector3(roadCenterX(z) + LANE, 0, z));
-  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-  curve.arcLengthDivisions = pts.length * 40;
-  const length = curve.getLength();
-  const n = Math.ceil(length / DS);
-  const ds = length / n;
-  const at = curve.getSpacedPoints(n);
-  const vmax = at.map((b, i) => {
-    const a = at[Math.max(0, i - 6)], c = at[Math.min(n, i + 6)];
-    let dh = Math.abs(Math.atan2(c.x - b.x, c.z - b.z) - Math.atan2(b.x - a.x, b.z - a.z));
-    if (dh > Math.PI) dh = 2 * Math.PI - dh;
-    return Math.min(b.z < ZONE[1] ? TURN_SPEED * 1.6 : ROAD_SPEED, Math.max(TURN_SPEED, Math.sqrt(CORNER / Math.max(1e-4, dh / (6 * ds)))));
+  const route = buildRoadRoute({
+    startZ: FAR_Z,
+    inboundEndZ: 100,
+    outboundStartZ: 100,
+    stepZ: 14,
+    lane: LANE,
+    middlePoints: [[roadCenterX(92) - LANE, 92], ...LOOP],
+    sampleSpacing: DS,
+    divisionsPerPoint: 40,
+    baseSpeed: (b) => (b.z < ZONE[1] ? TURN_SPEED * 1.6 : ROAD_SPEED),
+    minSpeed: TURN_SPEED,
+    cornerAccel: CORNER,
+    brakeDecel: BRAKE,
   });
-  for (let i = n - 1; i >= 0; i--) vmax[i] = Math.min(vmax[i], Math.sqrt(vmax[i + 1] ** 2 + 2 * BRAKE * ds));
-  const inZone = at.map((p, i) => p.z < ZONE[1] && i > 0);
-  return { at, n, ds, length, vmax, sIn: inZone.indexOf(true) * ds, sOut: inZone.lastIndexOf(true) * ds };
+  const inZone = route.samples.map((p, i) => p.z < ZONE[1] && i > 0);
+  return { ...route, sIn: inZone.indexOf(true) * route.ds, sOut: inZone.lastIndexOf(true) * route.ds };
 }
 
 export default {
@@ -252,10 +249,6 @@ export default {
     group.visible = false;
 
     const front = new THREE.Vector3(), rear = new THREE.Vector3(), hitch = new THREE.Vector3(), axle = new THREE.Vector3();
-    const point = (s, out) => {
-      const f = THREE.MathUtils.clamp(s / route.ds, 0, route.n - 1e-6);
-      return out.copy(route.at[Math.floor(f)]).lerp(route.at[Math.floor(f) + 1], f % 1);
-    };
     const ground = (x, z) => terrainHeight(x, z) + 0.05;
     let running = false;
     let wait = FIRST_AFTER;
@@ -344,8 +337,8 @@ export default {
     }
 
     function place(dt, first) {
-      point(s + WHEELBASE / 2, front);
-      point(s - WHEELBASE / 2, rear);
+      pointAtRoute(route, s + WHEELBASE / 2, front);
+      pointAtRoute(route, s - WHEELBASE / 2, rear);
       spin += v * dt;
       pose(first);
       setLamps();
