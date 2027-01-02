@@ -94,7 +94,7 @@ export const CHECK_MANIFEST = [
     estimatedSec: 15.6,
   },
 
-  // --- Fast tier (13 scripts from `check`, < 10 s each) ---
+  // --- Fast tier (14 scripts from `check`, < 10 s each) ---
   {
     id: 'stage7-livefeed',
     script: 'scripts/stage7-livefeed.mjs',
@@ -186,6 +186,14 @@ export const CHECK_MANIFEST = [
   {
     id: 'sky-check',
     script: 'scripts/sky-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.3,
+  },
+  {
+    id: 'skin-cache-check',
+    script: 'scripts/skin-cache-check.mjs',
     args: [],
     tier: 'fast',
     suites: ['check', 'fast'],

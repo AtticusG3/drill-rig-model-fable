@@ -249,6 +249,7 @@ function poseRoo(it, pose, root) {
   } else {
     poseRooBody(it, P);
     if (key) {
+      P.pelvis.oy -= Math.min(0, lowestVertex(P, null, true));
       if (_poseCache.size > 4000) _poseCache.clear();
       const c = ROO_SKELETON.pose();
       for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) c[i][k] = P[i][k];
@@ -267,7 +268,7 @@ function poseRoo(it, pose, root) {
   const ed = LIE_SHAPE.crouch ? -1.6 : 1;
   P.earL.rx += 0.9 * dz * ed; P.earR.rx += 0.75 * dz * ed;
   P.pelvis.oy += it.flight;
-  blendFrom(it, P, it.mode);
+  blendFrom(it, P, it.mode, lie, Boolean(hit));
   root.makeTranslation(it.px, it.py, it.pz).multiply(_r.makeRotationY(it.heading));
   // it sits, lies and hops along the slope under it (at most a couple of degrees where they go)
   root.multiply(_r.makeRotationX(it.pitch || 0)).multiply(_r.makeRotationZ(it.roll || 0));
@@ -426,7 +427,7 @@ function poseRooBody(it, pose) {
       // ground by pitching it a little less, keeping the feet flat
       const base = P.pelvis.rx;
       const oy0 = P.pelvis.oy + lowestVertex(P, FEET);
-      const clear = (d) => { P.pelvis.rx = base - d; flatFeet(); P.pelvis.oy = oy0; P.pelvis.oy -= lowestVertex(P, FEET); return lowestVertex(P, BELLY); };
+      const clear = (d) => { P.pelvis.rx = base - d; flatFeet(); P.pelvis.oy = oy0; P.pelvis.oy -= lowestVertex(P, FEET, false, false, true); return lowestVertex(P, BELLY, false, false, true); };
       if (clear(0) < 0.01) {
         let lo = 0, hi = 0.5;
         if (clear(hi) < 0.01) lo = hi;
@@ -455,6 +456,7 @@ function poseRooBody(it, pose) {
 const FIELDS = ['rx', 'ry', 'rz', 'ox', 'oy', 'oz', 'sx', 'sy', 'sz'];
 const LIE = ROO_SKELETON.pose();
 const FEET = ['footL', 'footR'].map((n) => ROO_SKELETON.index[n]);
+const HEAD_EARS = ['head', 'earL', 'earR'].map((n) => ROO_SKELETON.index[n]);
 const BELLY = ['pelvis', 'chest', 'thighL', 'thighR', 'shinL', 'shinR'].map((n) => ROO_SKELETON.index[n]);
 const TAIL = ['tail1', 'tail2', 'tail3'].map((n) => ROO_SKELETON.index[n]);
 const NOT_FOOT = ROO_SKELETON.bones.map((b, i) => i).filter((i) => !/^(foot|shin|tail)/.test(ROO_SKELETON.bones[i].name));
@@ -699,7 +701,7 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
   const q = P.tail1;
   // the sitting tail's line in the world, so the aim starts where the sitting tail lies
   q.rx = from[0]; q.ry = from[1]; q.rz = from[2];
-  updateBoneMatrices(ROO_SKELETON, P);
+  updateBoneMatrices(ROO_SKELETON, P, ROO_ANCESTORS[ROO_SKELETON.index.pelvis]);
   _tq.setFromRotationMatrix(_tm.extractRotation(_pm[ROO_SKELETON.index.pelvis]));
   _ts.copy(_tb).applyEuler(_te.set(from[0], from[1], from[2], 'XYZ')).applyQuaternion(_tq);
   const yaw0 = Math.atan2(_ts.x, -_ts.z);
@@ -710,7 +712,7 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
     _td.set(Math.sin(yaw) * Math.cos(a), -Math.sin(a), -Math.cos(yaw) * Math.cos(a)).applyQuaternion(_tq);
     _te.setFromQuaternion(_tq2.setFromUnitVectors(_tb, _td), 'XYZ');
     q.rx = _te.x; q.ry = _te.y; q.rz = _te.z;
-    return lowestVertex(P, TAIL);
+    return lowestVertex(P, TAIL, false, false, true);
   };
   let lo = -0.6, hi = 1.2;
   if (set(lo) <= 0) return;
@@ -738,11 +740,11 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
   for (const [name, turn] of [['tail1', 0], ['tail2', 0.55], ['tail3', 1.2]]) {
     const i = sk.index[name], a = sk.bones[i].pivot, [b, r] = ends[name];
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    updateBoneMatrices(sk, P);
+    updateBoneMatrices(sk, P, ROO_ANCESTORS[i]);
     const y0 = _pv.setFromMatrixPosition(_pm[i]).y;
     const down = Math.asin(clamp((y0 - r) / L, -0.05, 0.99)), yaw = yaw0b + turn * curve * k;
     const own = [i];
-    const h = (x) => { aimBone(P, name, dir(yaw, x)); return lowestVertex(P, own, true); };
+    const h = (x) => { aimBone(P, name, dir(yaw, x)); return lowestVertex(P, own, true, false, true); };
     if (h(down) < 0) {
       let up = down - 0.4, dn = down;
       if (h(up) < 0) { h(up); continue; }
@@ -759,12 +761,12 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
       P[n].rx = _se.x; P[n].ry = _se.y; P[n].rz = _se.z;
     });
     // and kept out of the ground while it eases in
-    if (lowestVertex(P, TAIL) < 0) {
+    if (lowestVertex(P, TAIL, false, false, true) < 0) {
       // lift the root about the line across the body until the tail is clear, whichever way that is
       const q0 = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
-      updateBoneMatrices(sk, P);
+      updateBoneMatrices(sk, P, ROO_ANCESTORS[sk.index.pelvis]);
       const across = _ts.set(_sp.z, 0, -_sp.x);
-      const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL); };
+      const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL, false, false, true); };
       const way = h(0.1) > h(-0.1) ? 1 : -1;
       let lo = 0, hi = 0.8;
       for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (h(way * m) < 0) lo = m; else hi = m; }
@@ -826,10 +828,10 @@ function settleLie(P, side, lie) {
   const w = smooth01((lie - 0.5) / 0.5);
   // turned about the line of the body (forward, flat), which on a body rolled onto its side lifts a
   // limb straight up off the ground; the joint's own bend barely moves it once rolled
-  updateBoneMatrices(sk, P);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[B.chest]);
   const fwd = _sa.setFromMatrixPosition(_pm[B.chest]).sub(_sp.setFromMatrixPosition(_pm[B.pelvis])).setY(0).normalize().clone();
   for (let pass = 0; pass < 2; pass++) {
-    const flank = lowestVertex(P, flankBones, true);
+    const flank = lowestVertex(P, flankBones, true, false, true);
     for (const [bone, tip, lift] of [[`shin${D}`, [B[`foot${D}`], B[`shin${D}`]], 0.004], [`arm${D}`, [B[`fore${D}`], B[`arm${D}`]], 0.004],
       [`shin${U}`, [B[`foot${U}`], B[`shin${U}`]], 0.004], [`arm${U}`, [B[`fore${U}`], B[`arm${U}`]], 0.004],
       // dozing, the chest goes down further and the elbow itself can prop it: lift that arm at the
@@ -837,7 +839,7 @@ function settleLie(P, side, lie) {
       [`arm${D}`, [B[`arm${D}`], B[`fore${D}`]], 0.004]]) {
       const want = flank + lift * w;
       const q0 = [P[bone].rx, P[bone].ry, P[bone].rz];
-      const gap = (a) => { turnWorld(P, bone, q0, fwd, a); return lowestVertex(P, tip, true) - want; };
+      const gap = (a) => { turnWorld(P, bone, q0, fwd, a); return lowestVertex(P, tip, true, false, true) - want; };
       if (gap(0) >= 0) { gap(0); continue; }
       const way = gap(0.1) > gap(-0.1) ? 1 : -1;
       // a small turn only: a large one swings the limb up over the body (the upper shin stood up
@@ -872,7 +874,7 @@ const _tw = new THREE.Quaternion(), _tw2 = new THREE.Quaternion(), _tw3 = new TH
 function turnWorld(P, name, q0, axis, angle) {
   const sk = ROO_SKELETON, i = sk.index[name], par = sk.parent[i];
   P[name].rx = q0[0]; P[name].ry = q0[1]; P[name].rz = q0[2];
-  updateBoneMatrices(sk, P);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[par]);
   _tw.setFromRotationMatrix(_am.extractRotation(_pm[par]));          // parent's world turn
   _tw2.setFromEuler(_ae.set(q0[0], q0[1], q0[2], 'XYZ'));
   _tw3.setFromAxisAngle(axis, angle).multiply(_tw).multiply(_tw2);    // new world turn of the bone
@@ -888,7 +890,7 @@ function aimBone(P, name, d, end = null) {
   const child = sk.parent.indexOf(i);
   const a = sk.bones[i].pivot, b = end || (child >= 0 ? sk.bones[child].pivot : [0, 0.04, -1.32]);
   _ab.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-  updateBoneMatrices(sk, P);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[par]);
   _aq.setFromRotationMatrix(_am.extractRotation(_pm[par]));
   _aq2.setFromUnitVectors(_ab, _td.copy(d).normalize());
   _aq.invert().multiply(_aq2);
@@ -906,7 +908,7 @@ const BLEND_S = 0.5;
 // 0.17 m a frame at the middle of it, so that change takes a full second
 const BLEND_FEED_S = 1.0;
 const feedRest = (a, b) => (a === 'rest' && (b === 'graze' || b === 'crawl')) || (b === 'rest' && (a === 'graze' || a === 'crawl'));
-function blendFrom(it, P, key) {
+function blendFrom(it, P, key, lie, cached = false) {
   const t = it.t || 0;
   if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; it.shownAt = -1e9; it.blendS = BLEND_S; }
   if (it.poseKey !== key) {
@@ -925,8 +927,13 @@ function blendFrom(it, P, key) {
     // a grounded pose stays down on the ground while it changes
     if (!(it.flight > 0)) P.pelvis.oy -= lowestVertex(P);
   }
-  // last, against the drawn model: nothing goes into the ground
-  P.pelvis.oy -= Math.min(0, lowestVertex(P, null, true));
+  // last, against the drawn model: nothing goes into the ground. Cached poses are pre-lifted before
+  // storing in _poseCache, so when not blending only lying/dozing head turns need a head+ears check.
+  if (w < 1 || !cached) {
+    P.pelvis.oy -= Math.min(0, lowestVertex(P, null, true));
+  } else if (lie > 0 && (it.doze || 0) > 0) {
+    P.pelvis.oy -= Math.min(0, lowestVertex(P, HEAD_EARS, true));
+  }
   for (let i = 0; i < ROO_SKELETON.n; i++) for (const k of FIELDS) it.shown[i][k] = P[i][k];
 }
 
@@ -935,7 +942,7 @@ function reachGround(P, bone, contacts, lo, hi, axis = 'rx') {
   const q = P[bone];
   // contacts by vertex: the lowest point of the named bones' own skin, not a few marked points
   const ids = contacts.map((n) => ROO_SKELETON.index[n]);
-  const at = (a) => { q[axis] = a; return lowestVertex(P, ids); };
+  const at = (a) => { q[axis] = a; return lowestVertex(P, ids, false, false, true); };
   // lo and hi in either order: find the end that goes lower, then search towards the other
   let down = at(lo) < at(hi) ? lo : hi, upA = down === lo ? hi : lo;
   if (at(down) > 0) { q[axis] = down; return; }      // cannot reach: leave it as low as it goes
@@ -955,7 +962,7 @@ function reachGround(P, bone, contacts, lo, hi, axis = 'rx') {
 function reachArc(P, bone, contacts, lo, hi, axis = 'rx') {
   const q = P[bone];
   const ids = contacts.map((n) => ROO_SKELETON.index[n]);
-  const at = (a) => { q[axis] = a; return lowestVertex(P, ids); };
+  const at = (a) => { q[axis] = a; return lowestVertex(P, ids, false, false, true); };
   // coarse scan, then golden section around the lowest sample
   const n = 22, step = (hi - lo) / n;
   let bi = 0, bh = Infinity;
@@ -1112,38 +1119,106 @@ function geometries() {
  * lift onto the ground uses the near model, so the drawn kangaroo never sinks.
  */
 let ROO_VERTS = null;
-const _bv = new THREE.Vector3(), _bw = new THREE.Vector3();
-function rooVerts(g) {
-  const p = g.attributes.position, b = g.attributes.aBone, w = g.attributes.aBlend;
-  const by = ROO_SKELETON.bones.map(() => []);
-  for (let i = 0; i < p.count; i++) {
-    const b0 = b.getX(i), b1 = w ? w.getX(i) : b0, wt = w ? w.getY(i) : 0;
-    by[Math.round(wt > 0.5 ? b1 : b0)].push(b0, b1, wt, p.getX(i), p.getY(i), p.getZ(i));
+let ROO_PROXIES = null;
+let ROO_MASKS = null;
+let ROO_PROXY_MASKS = null;
+const ROO_ANCESTORS = ROO_SKELETON.bones.map((_, i) => {
+  let m = 0;
+  for (let k = i; k >= 0; k = ROO_SKELETON.parent[k]) m |= 1 << k;
+  return m;
+});
+const PROXY_DIRS = (() => {
+  const dirs = [], seen = new Set();
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+    if (!dx && !dy && !dz) continue;
+    const L = Math.hypot(dx, dy, dz);
+    const nx = dx / L, ny = dy / L, nz = dz / L;
+    const k = `${nx.toFixed(4)},${ny.toFixed(4)},${nz.toFixed(4)}`;
+    if (!seen.has(k)) { seen.add(k); dirs.push([nx, ny, nz]); }
   }
-  return by.map((a) => Float32Array.from(a));
+  return dirs;
+})();
+function rooVerts(g) {
+  const sk = ROO_SKELETON;
+  const p = g.attributes.position, b = g.attributes.aBone, w = g.attributes.aBlend;
+  const by = sk.bones.map(() => []);
+  const masks = new Int32Array(sk.n);
+  for (let i = 0; i < p.count; i++) {
+    const b0 = Math.round(b.getX(i)), b1 = w ? Math.round(w.getX(i)) : b0, wt = w ? w.getY(i) : 0;
+    const owner = wt > 0.5 ? b1 : b0;
+    const pv0 = sk.bones[b0].pivot, pv1 = sk.bones[b1].pivot;
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    by[owner].push(b0, b1, wt, x - pv0[0], y - pv0[1], z - pv0[2], x - pv1[0], y - pv1[1], z - pv1[2]);
+    masks[owner] |= ROO_ANCESTORS[b0] | (wt > 0 ? ROO_ANCESTORS[b1] : 0);
+  }
+  return { verts: by.map((a) => Float32Array.from(a)), masks };
+}
+function rooProxies(verts) {
+  const sk = ROO_SKELETON;
+  const proxies = [];
+  const masks = new Int32Array(sk.n);
+  for (let bi = 0; bi < sk.n; bi++) {
+    const V = verts[bi];
+    const picked = new Set();
+    for (let d = 0; d < PROXY_DIRS.length; d++) {
+      const [nx, ny, nz] = PROXY_DIRS[d];
+      let best = -1, bestDot = -Infinity;
+      for (let o = 0; o < V.length; o += 9) {
+        const pv0 = sk.bones[V[o]].pivot;
+        const dot = nx * (V[o + 3] + pv0[0]) + ny * (V[o + 4] + pv0[1]) + nz * (V[o + 5] + pv0[2]);
+        if (dot > bestDot) { bestDot = dot; best = o; }
+      }
+      if (best >= 0) picked.add(best);
+    }
+    const out = new Float32Array(picked.size * 9);
+    let k = 0;
+    for (const o of picked) {
+      for (let j = 0; j < 9; j++) out[k + j] = V[o + j];
+      masks[bi] |= ROO_ANCESTORS[V[o]] | (V[o + 2] > 0 ? ROO_ANCESTORS[V[o + 1]] : 0);
+      k += 9;
+    }
+    proxies.push(out);
+  }
+  return { verts: proxies, masks };
 }
 const ALL_BONES = ROO_SKELETON.bones.map((b, i) => i);
 /** The highest point of some bones' skin (far model), as lowestVertex. */
 function highestVertex(P, bones) {
   return -lowestVertex(P, bones, false, true);
 }
-function lowestVertex(P, bones = null, exact = false, flip = false) {
-  if (!ROO_VERTS) { const g = geometries().roo; ROO_VERTS = [rooVerts(g[1]), rooVerts(g[0])]; }
-  updateBoneMatrices(ROO_SKELETON, P);
-  const sk = ROO_SKELETON, by = ROO_VERTS[exact ? 1 : 0];
+function lowestVertex(P, bones = null, exact = false, flip = false, proxy = false) {
+  if (!ROO_VERTS) {
+    const g = geometries().roo;
+    const far = rooVerts(g[1]), near = rooVerts(g[0]);
+    const farP = rooProxies(far.verts), nearP = rooProxies(near.verts);
+    ROO_VERTS = [far.verts, near.verts];
+    ROO_MASKS = [far.masks, near.masks];
+    ROO_PROXIES = [farP.verts, nearP.verts];
+    ROO_PROXY_MASKS = [farP.masks, nearP.masks];
+  }
+  const idx = exact ? 1 : 0;
+  const by = proxy ? ROO_PROXIES[idx] : ROO_VERTS[idx];
+  let mask = -1;
+  if (bones) {
+    const mTable = proxy ? ROO_PROXY_MASKS[idx] : ROO_MASKS[idx];
+    mask = 0;
+    for (let j = 0; j < bones.length; j++) mask |= mTable[bones[j]];
+  }
+  updateBoneMatrices(ROO_SKELETON, P, mask);          // fills only the needed bone matrices
   let lo = Infinity;
-  for (const bi of bones || ALL_BONES) {
-    const V = by[bi];
-    for (let o = 0; o < V.length; o += 6) {
-      const b0 = V[o], b1 = V[o + 1], w = V[o + 2];
-      const pv = sk.bones[b0].pivot;
-      _bv.set(V[o + 3] - pv[0], V[o + 4] - pv[1], V[o + 5] - pv[2]).applyMatrix4(_pm[b0]);
+  const list = bones || ALL_BONES;
+  for (let j = 0; j < list.length; j++) {
+    const V = by[list[j]];
+    for (let o = 0; o < V.length; o += 9) {
+      const e0 = _pm[V[o]].elements;
+      let y = e0[1] * V[o + 3] + e0[5] * V[o + 4] + e0[9] * V[o + 5] + e0[13];
+      const w = V[o + 2];
       if (w > 0) {
-        const pw = sk.bones[b1].pivot;
-        _bw.set(V[o + 3] - pw[0], V[o + 4] - pw[1], V[o + 5] - pw[2]).applyMatrix4(_pm[b1]);
-        _bv.lerp(_bw, w);
+        const e1 = _pm[V[o + 1]].elements;
+        const y1 = e1[1] * V[o + 6] + e1[5] * V[o + 7] + e1[9] * V[o + 8] + e1[13];
+        y += (y1 - y) * w;
       }
-      const yy = flip ? -_bv.y : _bv.y;
+      const yy = flip ? -y : y;
       if (yy < lo) lo = yy;
     }
   }
@@ -1161,8 +1236,9 @@ export function buildEmus(rows) {
 
 /** World bone matrices `_pm` for a pose, with the root at the origin. */
 const _pm = [], _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _ps = new THREE.Vector3(), _pl = new THREE.Matrix4(), _pp = new THREE.Vector3();
-function updateBoneMatrices(sk, pose) {
+function updateBoneMatrices(sk, pose, mask = -1) {
   for (let i = 0; i < sk.n; i++) {
+    if (mask !== -1 && !(mask & (1 << i))) continue;
     const b = sk.bones[i], q = pose[i], par = sk.parent[i];
     const pv = par < 0 ? null : sk.bones[par].pivot;
     _pq.setFromEuler(_pe.set(q.rx, q.ry, q.rz));

@@ -267,6 +267,12 @@ export class SkinnedKind {
     this.items = [];
     this.order = [];
     this.dirty = true;
+    const poseLen = skeleton.n * 9;
+    this._rowCache = Array.from({ length: rows }, () => ({
+      item: null,
+      pose: new Float64Array(poseLen),
+      root: new Float64Array(16),
+    }));
     const ensure = () => this.ensure();
     const blend = !!near.attributes.aBlend;
     this.meshes = [near, far].filter(Boolean).map((geom, d) => {
@@ -332,17 +338,69 @@ export class SkinnedKind {
     if (!this.dirty) return;
     this.dirty = false;
     const root = _f;
+    const re = root.elements;
+    const nBones = this.skeleton.n;
+    const colLen = COLOURS * 4;
+    let changed = false;
     for (let row = 0; row < this.order.length; row++) {
       const it = this.order[row];
       root.identity();
       this.poser(it, it.pose, root);
-      this.writeRow(row, it.pose, root);
-      this.data.set(it.colours, (row * this.width + this.colBase) * 4);
+      const cache = this._rowCache[row];
+      const rowMoved = !cache || cache.item !== it;
+      let poseChanged = rowMoved;
+      if (!poseChanged) {
+        const cr = cache.root;
+        for (let i = 0; i < 16; i++) {
+          if (cr[i] !== re[i]) { poseChanged = true; break; }
+        }
+        if (!poseChanged) {
+          const cp = cache.pose;
+          for (let i = 0, o = 0; i < nBones; i++, o += 9) {
+            const q = it.pose[i];
+            if (cp[o] !== q.rx || cp[o + 1] !== q.ry || cp[o + 2] !== q.rz
+              || cp[o + 3] !== q.ox || cp[o + 4] !== q.oy || cp[o + 5] !== q.oz
+              || cp[o + 6] !== q.sx || cp[o + 7] !== q.sy || cp[o + 8] !== q.sz) {
+              poseChanged = true;
+              break;
+            }
+          }
+        }
+      }
+      if (poseChanged) {
+        this.writeRow(row, it.pose, root);
+        if (cache) {
+          const cp = cache.pose;
+          for (let i = 0, o = 0; i < nBones; i++, o += 9) {
+            const q = it.pose[i];
+            cp[o] = q.rx; cp[o + 1] = q.ry; cp[o + 2] = q.rz;
+            cp[o + 3] = q.ox; cp[o + 4] = q.oy; cp[o + 5] = q.oz;
+            cp[o + 6] = q.sx; cp[o + 7] = q.sy; cp[o + 8] = q.sz;
+          }
+          cache.root.set(re);
+        }
+        changed = true;
+      }
+      const colOff = (row * this.width + this.colBase) * 4;
+      const cols = it.colours;
+      let colsChanged = rowMoved;
+      if (!colsChanged) {
+        const d = this.data;
+        for (let k = 0; k < colLen; k++) {
+          if (d[colOff + k] !== cols[k]) { colsChanged = true; break; }
+        }
+      }
+      if (colsChanged) {
+        this.data.set(cols, colOff);
+        changed = true;
+      }
+      if (cache) cache.item = it;
     }
-    this.texture.needsUpdate = true;
+    if (changed) this.texture.needsUpdate = true;
   }
 
   writeRow(row, pose, root) {
+    if (this._rowCache && this._rowCache[row]) this._rowCache[row].item = null;
     const sk = this.skeleton;
     const o0 = row * this.width * 4;
     const d = this.data;
