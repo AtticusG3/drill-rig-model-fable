@@ -7,7 +7,7 @@
 // never say Live.
 // Part 3 interrupts the hand-over at every step with another mode, Live, the same mode again or Reset.
 //   node scripts/stage7-handback.mjs [--part 1|2|3|all] [--quick]
-import { makeRig, run, fmt, Report, DT, L } from './lib/stage7-harness.mjs';
+import { makeRig, fmt, Report, DT, L } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';

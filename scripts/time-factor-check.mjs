@@ -87,7 +87,7 @@ if (afterOut) {
   // a drilled-down stand then Trip out: the short pick-up to slip height
   const rig = makeRig();
   rig.setMode('drilling');
-  run(rig, { maxTime: 900, until: (r, g) => r.act === 'drilling' && r.conns >= 1 && r.q <= 9.65 + 0.05 });
+  run(rig, { maxTime: 900, until: (r) => r.act === 'drilling' && r.conns >= 1 && r.q <= 9.65 + 0.05 });
   rig.setMode('hoisting');
   runs.push(['Drilling down a stand, then Trip out to the first stand racked', record(rig, { maxTime: 900, until: (r) => r.racked >= 1 && r.act === 'slips' })]);
 }

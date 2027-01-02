@@ -856,7 +856,7 @@ function addSplitHelpers() {
       found.push({ geometry: o.geometry.type, count: o.count, near: near.length, far: far.length, hidden: o });
     }
     S._split = found;
-    return found.map(({ hidden, ...f }) => f);
+    return found.map(({ hidden: _hidden, ...f }) => f);
   };
   S.unsplitFarShadows = () => {
     for (const c of made) { c.parent.remove(c); c.dispose(); }

@@ -14,7 +14,6 @@
 // scripts/stage7-clearance.mjs.
 //
 //   node scripts/stage71-hydraulics.mjs [--only <run name part>]
-import * as THREE from 'three';
 import { fmt, L } from './lib/stage7-harness.mjs';
 import { hydraulicsShape, drivenParts, HYDRAULICS_REQUIRED } from '../src/sim/hydraulicsShape.js';
 import { elevatorShape, elevatorFrame, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.js';

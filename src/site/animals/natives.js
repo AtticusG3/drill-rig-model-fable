@@ -906,7 +906,7 @@ const BLEND_S = 0.5;
 // 0.17 m a frame at the middle of it, so that change takes a full second
 const BLEND_FEED_S = 1.0;
 const feedRest = (a, b) => (a === 'rest' && (b === 'graze' || b === 'crawl')) || (b === 'rest' && (a === 'graze' || a === 'crawl'));
-function blendFrom(it, P, key, lie) {
+function blendFrom(it, P, key) {
   const t = it.t || 0;
   if (!it.shown) { it.shown = ROO_SKELETON.pose(); it.from = ROO_SKELETON.pose(); it.poseKey = key; it.blendAt = -1e9; it.shownAt = -1e9; it.blendS = BLEND_S; }
   if (it.poseKey !== key) {
@@ -1027,7 +1027,7 @@ function emuGeometry(far) {
     { c: [0, 1.45, 0.35], rx: 0.042, ry: 0.042 },
     { c: [0, 1.6, 0.36], rx: 0.038, ry: 0.04 },
     { c: [0, 1.72, 0.36], rx: 0.04, ry: 0.042, cap: 0.4 },
-  ], seg, { up: [0, 0, 1] }), B.neck2, (x, y) => paint(0.35, 0, 0.75));
+  ], seg, { up: [0, 0, 1] }), B.neck2, () => paint(0.35, 0, 0.75));
   // head: small, flat-crowned, with a short broad bill
   S.add(blob([0, 1.75, 0.4], [0.055, 0.058, 0.085], far ? 6 : 10, far ? 5 : 7), B.head, () => paint(0.8));
   S.add(loft([{ c: [0, 1.74, 0.45], rx: 0.024, ry: 0.016 }, { c: [0, 1.73, 0.52], rx: 0.018, ry: 0.01, cap: 0.8 }], far ? 5 : 7), B.head, () => fixed(0x2a2622));
@@ -1158,13 +1158,6 @@ export function buildEmus(rows) {
   const g = geometries();
   return new SkinnedKind({ name: 'Emus', skeleton: EMU_SKELETON, near: g.emu[0], far: g.emu[1], rows, nearDistance: 60, reach: 1.6, poser: poseEmu });
 }
-
-/** Points that touch the ground: [bone, x, y, z] in the bind pose. */
-const ROO_CONTACTS = [
-  ['footL', 0.12, 0.012, 0.28], ['footR', -0.12, 0.012, 0.28], ['footL', 0.12, 0.012, -0.12], ['footR', -0.12, 0.012, -0.12],
-  ['foreL', 0.11, 0.59, 0.38], ['foreR', -0.11, 0.59, 0.38], ['tail3', 0, 0.035, -1.3], ['tail2', 0, 0.12, -1.0],
-];
-const ROO_HOP_CONTACTS = ['footL', 'footR'];
 
 /**
  * Lowest height of a set of contact points in a pose, with the root at the origin. `only` limits it

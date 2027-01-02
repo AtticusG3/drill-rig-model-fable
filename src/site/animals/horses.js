@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { Skeleton, SkinnedKind, PartSet, loft, blob, blade, setCoat, band, resetPose } from './skin.js';
 import { quadBones, addLegs, poseGait, earsAndTail, placeRoot, fixed, LEG_NAMES, EYE, KIND_GAITS, legReach } from './cattle.js';
 

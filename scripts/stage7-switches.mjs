@@ -2,7 +2,7 @@
 // panel modes, 50 seeded switch moments through the panel route: request a stop, run to the next safe
 // point, start the new mode. Depth rules are applied on every tick of both modes.
 //   node scripts/stage7-switches.mjs [--seeds N] [--pairs drilling:hoisting,...]
-import { makeRig, run, snap, fmt, DepthRules, DT, RS, L } from './lib/stage7-harness.mjs';
+import { makeRig, run, fmt, DepthRules, DT } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
@@ -82,6 +82,7 @@ function oneRun(first, second, tSwitch) {
     rig.update(DT, t * 1000);
     depth.tick(lightSnap(rig, t));
   };
+  // oxlint-disable-next-line no-unmodified-loop-condition -- tick() advances t via closure
   while (t < tSwitch - 1e-9) tick();
   const s = rig.state;
   landed = {
@@ -142,7 +143,6 @@ for (const [a, b] of pairs) {
   const quota = a === 'drilling' ? 20 : 0;
   let onBottomCount = 0;
   const bad = [];
-  let refused = 0;
   const ends = {};
   for (let seed = 1; seed <= SEEDS; seed++) {
     const r = rng(seed * 1000 + MODES.indexOf(a) * 10 + MODES.indexOf(b));
@@ -153,6 +153,7 @@ for (const [a, b] of pairs) {
       tSwitch = T_MIN + r() * (tHi - T_MIN);
       tries++;
       // drawn again until the Drilling on-bottom quota can still be met
+    // oxlint-disable-next-line no-unmodified-loop-condition -- tries and tSwitch advance each iteration
     } while (needBottom && tries < 5000 && !P.onBottom.some((x) => Math.abs(x - tSwitch) < DT / 2));
     const res = oneRun(a, b, tSwitch);
     if (res.error) { bad.push(`seed ${seed}: ${res.error}`); continue; }
@@ -160,7 +161,6 @@ for (const [a, b] of pairs) {
     if (res.landed.onBottom) onBottomCount++;
     (labelsByFirst[a] ??= new Set()).add(res.landed.label);
     ends[res.end] = (ends[res.end] || 0) + 1;
-    if (res.end === 'refused') refused++;
     if (!res.depth.ok) bad.push(`seed ${seed} at ${fmt(tSwitch, 1)} s ("${res.landed.label}"): ${res.depth.summary()}`);
   }
   const quotaOk = !quota || onBottomCount >= quota;

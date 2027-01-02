@@ -413,15 +413,12 @@ export function buildEnvironment() {
   pad.receiveShadow = true;
   g.add(pad);
 
-  const hx = LAYOUT.siteX / 2;
-  const hz = LAYOUT.siteZ / 2;
   /* the windrow a grader leaves round the pad edge: one continuous bank (src/site/padWindrow.js).
      The old row of lumps drew from rnd(); the same draws are made here, so nothing placed later moves */
   skipOldBermDraws(rnd);
   const berm = buildPadWindrow();
   registerMaterial(berm.material);
   g.add(berm);
-  const bermMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }));   // termite mounds below
 
   /* ---- Rig mats around the substructure (instanced, slight tone variation) ---- */
   const matGeom = new THREE.BoxGeometry(2.4, 0.2, 8);

@@ -187,7 +187,7 @@ export function roughneckShape(s) {
     const axes = [-RN.rollerX, RN.rollerX].map((x) => ({ x, z: q * (Math.sqrt(R * R - x * x) + out) }));
     // arms from the rollers back to a carrier plate that rides the two guide rails on sleeves, so the
     // arm is held by the head frame through its whole travel
-    const az = q * (c + sa.out), [cx0, cx1] = sl.carrierX, ch = sl.carrierHalf;
+    const az = q * (c + sa.out), [cx0] = sl.carrierX, ch = sl.carrierHalf;
     add(`spin${S}Arm`, 'spinner', side, 'grey', [
       ...[s1 + sa.past, s0 - sa.past].map((y) => box(H((cx0 - sa.back) / 2, y, az), [(cx0 + sa.back) / 2, sa.half[0], sa.half[1]])),
       box(H(cx0 + sc.t, (s0 + s1) / 2, az), [sc.t, (s1 - s0) / 2 + sc.pad, ch]),

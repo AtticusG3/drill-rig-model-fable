@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS, roughneckGripFor } from '../src/sim/roughneckShape.js';
-import { PIPE_R, TJ_R, V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
+import { V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };

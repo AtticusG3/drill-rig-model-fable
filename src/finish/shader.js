@@ -51,7 +51,7 @@ const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth, th = L.mudT
 const tankZ0 = Math.min(...L.mudTankZs) - tw / 2, tankZ1 = Math.max(...L.mudTankZs) + tw / 2;
 const pumpX0 = Math.min(...L.mudPumpXs) - 1.9, pumpX1 = Math.max(...L.mudPumpXs) + 1.9;
 const genZ0 = Math.min(...L.generatorZs) - 1.7, genZ1 = Math.max(...L.generatorZs) + 1.7;
-const [dwX, dwY, dwZ] = L.drawworksPos;
+const [dwX, , dwZ] = L.drawworksPos;
 
 const GLSL_COMMON = /* glsl */ `
 uniform sampler2D finGravelA;
@@ -783,8 +783,10 @@ export { FINISH_QUALITY };
 
 /** The one onBeforeCompile shared by every material finished from a uniform. src/merge.js tests for it. */
 export function FINISH_HOOK(shader) {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- Three.js invokes onBeforeCompile with `this` bound to the material
   shader.uniforms.finishParams = this.userData.finishUniform;
   patch(shader, false);
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- Three.js invokes onBeforeCompile with `this` bound to the material
   if (isPad(this)) shader.defines = { ...(shader.defines || {}), FINISH_PAD: '' };
 }
 const isPad = (m) => !!(m.userData.finish && m.userData.finish[3] === KIND.pad);

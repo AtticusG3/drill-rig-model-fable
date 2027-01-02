@@ -42,8 +42,8 @@ export function fbm(x, z, scale, seed = 0, octaves = 4) {
 
 /** Noise stretched along the south-west to north-east grain of the drainage, as seen from the air. */
 export function grainNoise(x, z, scale, seed = 0, octaves = 3) {
-  const u = (x - z) * 0.7071;       // along the grain
-  const v = (x + z) * 0.7071;       // across it
+  const u = (x - z) * Math.SQRT1_2;       // along the grain
+  const v = (x + z) * Math.SQRT1_2;       // across it
   return fbm(u * 0.35, v, scale, seed, octaves);
 }
 

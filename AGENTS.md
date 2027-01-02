@@ -16,6 +16,9 @@ covers the architecture, world layout, procedures and telemetry format.
 |---|---|---|
 | Install | `npm ci` | CI uses Node 22 |
 | Dev server | `npm run dev` | Needs a WebGL2 browser |
+| Static analysis | `npm run lint` | Runs `oxlint` across `src/` and `scripts/` |
+| Dependency audit | `npm run audit` | Fails on high or critical `npm audit` findings |
+| Install Git hooks | `npm run hooks:install` | Points `core.hooksPath` to `.githooks` for pre-commit checks |
 | Procedure and telemetry checks | `npm run check` | No browser needed |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
 | Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
@@ -23,9 +26,9 @@ covers the architecture, world layout, procedures and telemetry format.
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
-`check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
-or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
-in the PR what you looked at.
+`lint`, `audit`, `check`, `smoke` and `build` must pass before you push. CI runs the same five
+across the `checks` and `static-analysis` jobs. There is no typecheck. The smoke test does not
+render anything, so check visual changes in a browser and say in the PR what you looked at.
 
 ## Code rules
 

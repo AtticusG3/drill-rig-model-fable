@@ -22,7 +22,6 @@ const onlyTriples = argv.includes('--triples') ? arg('--triples').split(',') : n
 const MODES = ['idle', 'drilling', 'hoisting', 'pipe', 'tripIn', 'live'];
 const TRIPS = new Set(['hoisting', 'tripIn']);
 // held in the test
-const Q_SLIPS = 9.65;
 const SHOE = 800;
 const T_MIN = 5;
 const T_MAX = 900;
@@ -130,6 +129,7 @@ function oneRun(a, b, c, r) {
   if (sA !== 'started') return { skip: `first mode ${a} ${sA}` };
   if (a === 'idle') manual = idleHands();
   const tA = T_MIN + r() * (T_MAX - T_MIN);
+  // oxlint-disable-next-line no-unmodified-loop-condition -- tick() advances t and rig.busy via closure
   while (t < tA - 1e-9 && (a === 'idle' || a === 'live' || rig.busy)) tick();
   const aTicks = ticks.length;
   phase = 'B';
@@ -141,6 +141,7 @@ function oneRun(a, b, c, r) {
   const aPrepared = a === 'hoisting' && ticks.slice(0, bStart ? bStart.i : ticks.length).some((x, i, arr) => x.act === 'slugSettle' && arr[i + 1] && arr[i + 1].act !== 'slugSettle');
   if (b === 'idle' && sB === 'started') manual = idleHands();
   const tB = t + T_MIN + r() * (B_MAX - T_MIN);
+  // oxlint-disable-next-line no-unmodified-loop-condition -- tick() advances t and rig.busy via closure
   if (sB === 'started') while (t < tB - 1e-9 && (b === 'idle' || b === 'live' || rig.busy)) tick();
   phase = 'C';
   const cStartIndex = ticks.length;
@@ -229,7 +230,7 @@ for (let seed = 1; seed <= RETURN_SEEDS; seed++) {
   const go = (until, max) => { for (let i = 0; i < max * 30; i++) { t += DT; rig.update(DT, t * 1000); const x = rec(rig, t, 'P'); ticks.push(x); depth.tick(x); if (until(x)) return; } };
   rig.setMode('hoisting');
   const stopAfter = 1 + Math.floor(r() * 7);
-  go((x) => rig.state.tripRacked >= stopAfter, 3000);
+  go(() => rig.state.tripRacked >= stopAfter, 3000);
   rig.seq.requestStop();
   go(() => !rig.busy, 600);
   const i0 = ticks.length;

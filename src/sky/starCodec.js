@@ -18,7 +18,7 @@ export const EPOCH = 2025;
 const FIELDS = 6;
 
 const toB64 = (u8) => {
-  if (typeof Buffer !== 'undefined') return Buffer.from(u8).toString('base64');
+  if (typeof globalThis.Buffer !== 'undefined') return globalThis.Buffer.from(u8).toString('base64');
   let s = '';
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(s);

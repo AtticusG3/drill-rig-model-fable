@@ -118,7 +118,7 @@ const toward = (x, goal, step) => x + Math.sign(goal - x) * Math.min(Math.abs(go
  */
 function buildState(c, tick) {
   const L0 = liveRig(c.setback, tick);
-  const { rig, feed } = L0;
+  const { feed } = L0;
   const H = c.top + SAVER;
   const bitEnd = HOLE - c.off;
   let q = 20;

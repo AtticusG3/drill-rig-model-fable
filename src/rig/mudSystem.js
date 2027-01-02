@@ -292,7 +292,7 @@ export function buildMudSystem(hoist, bop) {
   pumps.name = 'MudPumps';
   const ponyRods = [];
   const pumpCentres = [];
-  L.mudPumpXs.forEach((px, i) => {
+  L.mudPumpXs.forEach((px) => {
     const p = new THREE.Group();
     p.position.set(px, 0.02, pumpZ);
     pumpCentres.push(v3(px, 1.5, pumpZ));

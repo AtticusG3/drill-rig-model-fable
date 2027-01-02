@@ -12,7 +12,6 @@ import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
 import { partGapWith } from './lib/elevator-gap.mjs';
-let idleFloor = null;
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -62,12 +61,6 @@ function handledPipe(s) {
 
 /* ---------------- distances ---------------- */
 const _ab = V(), _ap = V(), _q = V();
-function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
-}
 const _d = V();
 function pointBoxDist(p, bx) {
   _d.subVectors(p, bx.centre);
@@ -360,7 +353,6 @@ if (want('Idle')) {
   // end state: the hoist reached each target it was allowed (the first is held at the bit-on-bottom floor)
   endState(rec, Math.abs(seen[1] - 39.8) < 1e-6 && Math.abs(seen[2] - 20) < 1e-6 && seen[0] > 9.35, `reached ${seen.map((v) => fmt(v, 2)).join(' ')} m, off bottom ${fmt(offBottom(rig.state), 2)} m`);
   recs.push(rec);
-  idleFloor = seen[0];
 }
 if (want('Idle')) {
   // 9.35 m from a legal state with the bit well off bottom. Trip in has no safe point, so the state
