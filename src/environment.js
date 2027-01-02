@@ -116,7 +116,7 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
 export function makeSkyEnvScene() {
   const s = new THREE.Scene();
   const m = makeSkyMaterial({ sunIntensity: 3 });
-  m.uniforms.groundCol.value.set(0x7d6a5f);
+  m.uniforms.groundCol.value.set(0xb45e36);
   s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), m));
   return { scene: s, material: m };
 }

@@ -83,8 +83,8 @@ export function createScene(container) {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = IS_TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.0;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
@@ -141,7 +141,7 @@ export function createScene(container) {
   scene.add(sun);
   scene.add(sun.target);
 
-  const hemi = new THREE.HemisphereLight(0x9fc6ff, 0x8a6650, 0.25);
+  const hemi = new THREE.HemisphereLight(0x9fc6ff, 0xb45e36, 0.25);
   scene.add(hemi);
   const ambient = new THREE.AmbientLight(0xffffff, 0.05);
   scene.add(ambient);
