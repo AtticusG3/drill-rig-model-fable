@@ -29,7 +29,9 @@ npm install
 npm run dev        # Vite dev server -> http://localhost:5173
 npm run build      # production bundle in dist/
 npm run preview    # serve the production bundle
-npm run check      # headless procedure checks + telemetry checks (no browser)
+npm run check      # all 23 headless procedure and telemetry checks in parallel (no browser; set CHECK_CONCURRENCY=n or pass -- --concurrency n to bound workers)
+npm run check:fast # fast tier: 12 headless checks in parallel (< 15 s for local iteration)
+npm run check:slow # slow tier: 11 heavy headless checks in parallel (all check scripts outside check:fast)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
 npm run check:switches # seeded mode switches through the panel route: 30 pairs x 50 seeds, then three-mode sequences (about 2 min)
