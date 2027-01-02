@@ -103,8 +103,42 @@ function checkbox(label, checked, onChange) {
 
 function button(label, onClick, cls = 'btn') {
   const b = el('button', cls, label);
+  b.type = 'button';
   b.addEventListener('click', onClick);
   return b;
+}
+
+function toggleButton(label, onClick, cls = 'btn') {
+  const b = button(label, onClick, cls);
+  b.setAttribute('aria-pressed', 'false');
+  b.setPressed = (on, nextLabel) => {
+    const active = Boolean(on);
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+    if (nextLabel !== undefined && b.textContent !== nextLabel) b.textContent = nextLabel;
+  };
+  return b;
+}
+
+function statusLine(initialText = '', { cls = '', live = true } = {}) {
+  const baseClass = cls ? `status-line ${cls}` : 'status-line';
+  const node = el('div', baseClass, initialText);
+  if (live) {
+    node.setAttribute('role', 'status');
+    node.setAttribute('aria-live', 'polite');
+    node.setAttribute('aria-atomic', 'true');
+  }
+  node.setLevel = (level = '') => {
+    const mod = level === 'warn' ? 'warn' : level === 'ok' ? 'ok' : '';
+    const nextClass = mod ? `${baseClass} ${mod}` : baseClass;
+    if (node.className !== nextClass) node.className = nextClass;
+  };
+  node.set = (text, level = '') => {
+    const nextText = text ?? '';
+    if (node.textContent !== nextText) node.textContent = nextText;
+    node.setLevel(level);
+  };
+  return node;
 }
 
 /**
@@ -121,7 +155,10 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const headerOp = el('span', 'op', '');          // current operation, shown while the panel is collapsed
   headTop.append(headerOp);
   const collapse = el('button', null, '–');
+  collapse.type = 'button';
   collapse.setAttribute('aria-label', 'Show or hide the control panel');
+  collapse.setAttribute('aria-controls', 'panel-body');
+  collapse.setAttribute('aria-expanded', 'true');
   headTop.append(collapse);
   header.append(headTop);
 
@@ -130,6 +167,8 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const now = el('div', 'now');
   const nowLine = el('div', 'now-line', '');
   nowLine.setAttribute('role', 'status');
+  nowLine.setAttribute('aria-live', 'polite');
+  nowLine.setAttribute('aria-atomic', 'true');
   nowLine.setAttribute('aria-label', 'Running activity and time factor');
   const readouts = el('dl', 'readouts');
   readouts.setAttribute('aria-label', 'Rig readings');
@@ -150,6 +189,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   header.append(now);
   root.append(header);
   const body = el('div', 'panel-body');
+  body.id = 'panel-body';
   root.append(body);
 
   // small screens: the panel is a bottom sheet (or a side sheet on a landscape phone) and starts closed
@@ -167,10 +207,14 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   function setCollapsed(on) {
     root.classList.toggle('collapsed', on);
     collapse.textContent = on ? '+' : '–';
+    collapse.setAttribute('aria-expanded', String(!on));
     notifyLayout();
   }
-  headTop.addEventListener('click', () => setCollapsed(!root.classList.contains('collapsed')));
-  if (compact.matches) setCollapsed(true);
+  collapse.addEventListener('click', () => setCollapsed(!root.classList.contains('collapsed')));
+  headTop.addEventListener('click', (e) => {
+    if (!collapse.contains(e.target)) collapse.click();
+  });
+  setCollapsed(compact.matches);
   window.addEventListener('resize', notifyLayout);
 
   /* ---------------- Rig controls ---------------- */
@@ -189,26 +233,25 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   speed.input.setAttribute('aria-describedby', speedHint.id);
   rigSec.append(mode.row, hoist.row, rpm.row, speed.row, speedHint);
 
-  const btnRot = button('Start rotation', () => { animator.toggleRotation(); sync(); });
+  const btnRot = toggleButton('Start rotation', () => { animator.toggleRotation(); sync(); });
   const btnPipe = button('Build stands', () => { animator.startTransfer(); sync(); });
   const btnTripIn = button('Trip in', () => { animator.setMode('tripIn'); sync(); });
   btnTripIn.title = 'Run racked stands back to bottom on the trip tank';
-  const btnPause = button('Pause', () => { animator.paused = !animator.paused; sync(); });
+  const btnPause = toggleButton('Pause', () => { animator.paused = !animator.paused; sync(); });
   const btnReset = button('Reset', () => { animator.reset(); sync(); });
   const btns = el('div', 'btn-row');
   btns.append(btnRot, btnPipe, btnTripIn);
   const btns2 = el('div', 'btn-row');
   btns2.append(btnPause, btnReset);
   rigSec.append(btns, btns2);
-  const opLine = el('div', 'status-line op', '');
+  const opLine = statusLine('', { cls: 'op' });
   rigSec.append(opLine);
-  const status = el('div', 'status-line', 'Ready.');
+  const status = statusLine('Ready.');
   rigSec.append(status);
   body.append(rigSec);
 
   animator.onStatus = (msg, level) => {
-    status.textContent = msg;
-    status.className = `status-line ${level === 'warn' ? 'warn' : level === 'ok' ? 'ok' : ''}`;
+    status.set(msg, level);
   };
 
   /* ---------------- View controls ---------------- */
@@ -242,13 +285,15 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   }));
   const callTruck = (kind, name) => {
     const ok = rig.traffic.call(kind, rig.site.time);
-    siteLine.textContent = ok ? `${name} called: watch the access road.` : 'A truck is already on site; wait for it to leave.';
-    siteLine.className = `status-line ${ok ? 'ok' : 'warn'}`;
+    siteLine.set(
+      ok ? `${name} called: watch the access road.` : 'A truck is already on site; wait for it to leave.',
+      ok ? 'ok' : 'warn',
+    );
   };
   const siteBtns = el('div', 'btn-row');
   siteBtns.append(button('Call water truck', () => callTruck('water', 'Water truck')), button('Call fuel truck', () => callTruck('fuel', 'Fuel truck')));
   siteSec.append(siteBtns);
-  const siteLine = el('div', 'status-line', 'Trucks also arrive on their own every minute or two.');
+  const siteLine = statusLine('Trucks also arrive on their own every minute or two.');
   siteSec.append(siteLine);
   body.append(siteSec);
 
@@ -264,7 +309,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   urlInput.value = savedUrl || 'ws://localhost:8787';
   const urlRow = el('div', 'row');
   urlRow.append(urlInput);
-  const btnConn = button('Connect', () => {
+  const btnConn = toggleButton('Connect', () => {
     if (live.client.state === 'disconnected') {
       const url = urlInput.value.trim();
       try { localStorage.setItem('rigTelemetryUrl', url); } catch { /* storage unavailable */ }
@@ -277,7 +322,13 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   });
   urlRow.append(btnConn);
   liveSec.append(urlRow);
-  const liveLine = el('div', 'status-line', 'Not connected. Run "npm run telemetry" for a simulated rig feed, then Connect.');
+  const liveLine = statusLine('', { live: false });
+  const liveStatus = el('span', null, 'Not connected. Run "npm run telemetry" for a simulated rig feed, then Connect.');
+  liveStatus.setAttribute('role', 'status');
+  liveStatus.setAttribute('aria-live', 'polite');
+  liveStatus.setAttribute('aria-atomic', 'true');
+  const liveMetrics = el('span', null, '');
+  liveLine.append(liveStatus, liveMetrics);
   liveSec.append(liveLine);
   const tele = el('div', 'tele');
   const teleRows = {};
@@ -295,31 +346,37 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
 
   function updateLive(now) {
     const c = live.client;
-    btnConn.textContent = c.state === 'disconnected' ? 'Connect' : 'Disconnect';
-    btnConn.classList.toggle('active', c.state !== 'disconnected');
+    const connected = c.state !== 'disconnected';
+    btnConn.setPressed(connected, connected ? 'Disconnect' : 'Connect');
     const inLive = animator.mode === 'live';
     const snap = inLive && live.driver.snap ? live.driver.snap : live.validator.snapshot(now);
-    let text;
+    let statusText;
+    let metricsText = '';
     let cls = '';
     if (c.state === 'disconnected') {
-      text = c.lastError ? `Not connected. ${c.lastError}.` : 'Not connected. Run "npm run telemetry" for a simulated rig feed, then Connect.';
+      statusText = c.lastError ? `Not connected. ${c.lastError}.` : 'Not connected. Run "npm run telemetry" for a simulated rig feed, then Connect.';
     } else if (c.state === 'connecting') {
-      text = `Connecting to ${c.url}…`;
+      statusText = `Connecting to ${c.url}…`;
     } else if (c.state === 'retrying') {
-      text = 'Connection closed — retrying…';
+      statusText = 'Connection closed — retrying…';
       cls = 'warn';
     } else if (snap.link === 'none') {
-      text = 'Connected — waiting for the first valid message.';
+      statusText = 'Connected — waiting for the first valid message.';
     } else if (snap.link === 'live') {
-      text = `LIVE  ${c.rate.toFixed(1)} msg/s · ${snap.stats.rejectedValues} values rejected · ${snap.stats.clampedValues} clamped · ${snap.stats.dropped + snap.stats.malformed} frames dropped`;
+      statusText = 'LIVE';
+      metricsText = `  ${c.rate.toFixed(1)} msg/s · ${snap.stats.rejectedValues} values rejected · ${snap.stats.clampedValues} clamped · ${snap.stats.dropped + snap.stats.malformed} frames dropped`;
       cls = 'ok';
     } else {
-      text = snap.link === 'stale' ? `STALE  no valid data for ${(snap.ageMs / 1000).toFixed(0)} s — holding` : `LOST  no data for ${(snap.ageMs / 1000).toFixed(0)} s — position held`;
+      statusText = snap.link === 'stale' ? 'STALE' : 'LOST';
+      metricsText = snap.link === 'stale'
+        ? `  no valid data for ${(snap.ageMs / 1000).toFixed(0)} s — holding`
+        : `  no data for ${(snap.ageMs / 1000).toFixed(0)} s — position held`;
       cls = 'warn';
     }
-    if (c.state === 'open' && !inLive) text += ' Mode is not Live: the model is not following the feed.';
-    liveLine.textContent = text;
-    liveLine.className = `status-line ${cls}`;
+    if (c.state === 'open' && !inLive) statusText += ' Mode is not Live: the model is not following the feed.';
+    if (liveStatus.textContent !== statusText) liveStatus.textContent = statusText;
+    if (liveMetrics.textContent !== metricsText) liveMetrics.textContent = metricsText;
+    liveLine.setLevel(cls);
     for (const [key, span] of Object.entries(teleRows)) {
       if (key === 'slips') {
         span.textContent = snap.link === 'none' ? '–' : `${snap.slips ? 'SET' : 'out'}${snap.slipsSource === 'reported' ? '' : ` (${snap.slipsSource})`}`;
@@ -353,13 +410,15 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const btnValidate = button('Run validation', () => {
     const results = runValidation(rig);
     const passed = results.filter((r) => r.pass).length;
-    validationLine.textContent = `${passed}/${results.length} checks passed — details in the browser console (F12).`;
-    validationLine.className = `status-line ${passed === results.length ? 'ok' : 'warn'}`;
+    validationLine.set(
+      `${passed}/${results.length} checks passed — details in the browser console (F12).`,
+      passed === results.length ? 'ok' : 'warn',
+    );
   });
   const vrow = el('div', 'btn-row');
   vrow.append(btnValidate);
   diagSec.append(vrow);
-  const validationLine = el('div', 'status-line', 'Validation runs automatically at start-up; see console.');
+  const validationLine = statusLine('Validation runs automatically at start-up; see console.');
   diagSec.append(validationLine);
   body.append(diagSec);
 
@@ -380,14 +439,14 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   /* ---------------- Fly camera: a switch, and on touch screens buttons to hold ---------------- */
   const flyBox = el('div');
   flyBox.id = 'fly';
-  const flyBtn = button('Fly', () => { if (fly.active && !fly.leaving) fly.leave(); else fly.enter(); });
-  flyBtn.setAttribute('aria-pressed', 'false');
+  const flyBtn = toggleButton('Fly', () => { if (fly.active && !fly.leaving) fly.leave(); else fly.enter(); });
   flyBtn.title = 'Look anywhere, including straight up, and fly around the site';
   const pad = el('div', 'fly-pad');
   pad.hidden = true;
   if (IS_TOUCH) {
     for (const [move, sign, name] of [['forward', 'Fwd', 'Fly forward'], ['up', 'Up', 'Fly up'], ['back', 'Back', 'Fly back'], ['down', 'Down', 'Fly down']]) {
       const b = el('button', 'btn', sign);
+      b.type = 'button';
       b.setAttribute('aria-label', name);
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); fly.hold(move, true); });
       for (const end of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(end, () => fly.hold(move, false));
@@ -408,9 +467,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   portraitSheet.addEventListener?.('change', placeFly);
   placeFly();
   function setFlying(on) {
-    flyBtn.textContent = on ? 'Stop flying' : 'Fly';
-    flyBtn.classList.toggle('active', on);
-    flyBtn.setAttribute('aria-pressed', String(on));
+    flyBtn.setPressed(on, on ? 'Stop flying' : 'Fly');
     pad.hidden = !on || !IS_TOUCH;
     showHint(on);
   }
@@ -418,13 +475,11 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   /* ---------------- sync + per-frame diagnostics ---------------- */
   function sync() {
     const manual = !animator.busy && animator.mode === 'idle';
-    btnRot.textContent = s.manualRotation ? 'Stop rotation' : 'Start rotation';
-    btnRot.classList.toggle('active', s.manualRotation);
+    btnRot.setPressed(s.manualRotation, s.manualRotation ? 'Stop rotation' : 'Start rotation');
     btnRot.disabled = !manual;
     btnPipe.disabled = animator.busy && animator.mode === 'pipe';
     btnTripIn.disabled = animator.busy && animator.mode === 'tripIn';
-    btnPause.textContent = animator.paused ? 'Resume' : 'Pause';
-    btnPause.classList.toggle('active', animator.paused);
+    btnPause.setPressed(animator.paused, animator.paused ? 'Resume' : 'Pause');
     hoist.input.disabled = !manual;
     if (document.activeElement !== mode.select) mode.select.value = animator.pending || animator.mode;
   }
@@ -432,7 +487,8 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
 
   /** Panel line, readouts and notice: every frame, so they follow the state within one frame. */
   function updateNow() {
-    nowLine.textContent = panelLine(animator);
+    const line = panelLine(animator);
+    if (nowLine.textContent !== line) nowLine.textContent = line;
     nowLine.classList.toggle('paused', animator.paused);
     for (const r of READOUTS) {
       const v = s[r.key];
@@ -455,8 +511,8 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
       hoist.input.value = manual ? animator.hoistTarget : s.q;
       hoist.val.textContent = hoist.format(manual ? animator.hoistTarget : s.q);
     }
-    opLine.textContent = `▶ ${animator.operation}`;
-    headerOp.textContent = animator.operation;
+    opLine.set(`▶ ${animator.operation}`);
+    if (headerOp.textContent !== animator.operation) headerOp.textContent = animator.operation;
     updateNow();
     if (now - lastDiag > 250) {
       lastDiag = now;
