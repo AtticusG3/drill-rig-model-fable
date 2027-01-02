@@ -147,6 +147,13 @@ export function createShadowFit(light, { maxSize, zone, casterTop, receiverMin, 
   /** Refit the shadow camera to `camera`. Call before rendering the shadow map. */
   function update(camera) {
     if (!camera.isPerspectiveCamera) return;
+    // Skip the shadow pass when the sun/moon is dark (e.g. moonless night) without toggling
+    // castShadow, avoiding shader recompilation while saving 100% of shadow-pass work.
+    if (light.shadow.map !== null) {
+      const active = light.intensity > 0;
+      light.shadow.autoUpdate = active;
+      if (!active) return;
+    }
     L.setFromMatrixPosition(light.matrixWorld);
     T.setFromMatrixPosition(light.target.matrixWorld);
     Z.subVectors(L, T);

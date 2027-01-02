@@ -335,7 +335,6 @@ function buildWindmill(g) {
     const blade = new THREE.Mesh(bladeGeom, bladeMat);
     blade.position.y = 1.0;
     blade.rotation.y = -0.5;      // pitched so the wind drives the wheel clockwise, seen from upwind
-    blade.castShadow = true;
     hold.add(blade);
     wheel.add(hold);
   }
@@ -346,7 +345,6 @@ function buildWindmill(g) {
   const tail = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.0), bladeMat);
   tail.rotation.y = Math.PI / 2;
   tail.position.set(0, 0.1, -2.3);
-  tail.castShadow = true;
   head.add(tail);
   head.add(box(0.05, 0.05, 2.0, MATERIALS.galvanised, 0, 0, -1.0));
   grp.add(head);
@@ -355,7 +353,6 @@ function buildWindmill(g) {
   const waterMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0x3f6f7a, roughness: 0.08, metalness: 0.3 }));
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 1.7, 36, 1, true), registerMaterial(new THREE.MeshStandardMaterial({ color: 0xa5adb3, roughness: 0.45, metalness: 0.8, side: THREE.DoubleSide })));
   tank.position.set(6.5, 0.85, 1.5);
-  tank.castShadow = true;
   grp.add(tank);
   const water = new THREE.Mesh(new THREE.CircleGeometry(3.15, 36), waterMat);
   water.rotation.x = -Math.PI / 2;

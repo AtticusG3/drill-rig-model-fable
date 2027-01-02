@@ -209,12 +209,10 @@ export function makeTubular(length, { jointSpacing = 9.5, od = 0.127, tjOD = 0.1
     const top = -j * jointSpacing;
     const box = new THREE.Mesh(boxGeom, tjMat);
     box.position.y = top - boxLen / 2;
-    box.castShadow = castShadow;
     g.add(box);
     const bottom = Math.max(-length, top - jointSpacing);
     const pin = new THREE.Mesh(pinGeom, tjMat);
     pin.position.y = bottom + pinLen / 2;
-    pin.castShadow = castShadow;
     g.add(pin);
   }
   // pin nose (threaded end) at the very bottom

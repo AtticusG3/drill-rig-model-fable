@@ -44,29 +44,37 @@ function cabin({ length = 9, width = 3, height = 2.7, band, signFront, signEnd, 
   // door near the +X end of the front, windows along the rest
   const doorX = length / 2 - 1.3;
   g.add(box(0.95, 2.05, 0.06, MATERIALS.subSteelLight, doorX, base + 1.03, width / 2 + 0.02));
-  g.add(box(0.3, 0.4, 0.07, MATERIALS.glassDark, doorX, base + 1.55, width / 2 + 0.03));
+  const doorWin = box(0.3, 0.4, 0.07, MATERIALS.glassDark, doorX, base + 1.55, width / 2 + 0.03);
+  doorWin.castShadow = false;
+  g.add(doorWin);
   const span = length - 3.4;
   for (let i = 0; i < windows; i++) {
     const x = -length / 2 + 0.9 + (span * (i + 0.5)) / windows;
     g.add(box(1.25, 0.95, 0.06, MATERIALS.subSteel, x, base + 1.55, width / 2 + 0.01));
-    g.add(box(1.1, 0.8, 0.07, MATERIALS.glassDark, x, base + 1.55, width / 2 + 0.02));
+    const pane = box(1.1, 0.8, 0.07, MATERIALS.glassDark, x, base + 1.55, width / 2 + 0.02);
+    pane.castShadow = false;
+    g.add(pane);
   }
   // landing and steps to the door
   g.add(box(1.5, 0.06, 1.1, MATERIALS.grating, doorX, base, width / 2 + 0.55));
   g.add(makeStairs(v3(doorX, 0, width / 2 + 1.9), v3(doorX, base, width / 2 + 1.1), 1.1, { railHeight: 0.9 }));
   // split-system air conditioners on the -X end wall, conduit and light over the door
   for (const dz of [-0.7, 0.7]) g.add(box(0.35, 0.6, 0.85, M.ac, -length / 2 - 0.18, base + 1.9, dz));
-  g.add(box(0.5, 0.12, 0.2, MATERIALS.lightFixture, doorX, base + 2.3, width / 2 + 0.1));
+  const doorLight = box(0.5, 0.12, 0.2, MATERIALS.lightFixture, doorX, base + 2.3, width / 2 + 0.1);
+  doorLight.castShadow = false;
+  g.add(doorLight);
 
   if (signFront) {
     const s = makeSign(signFront.lines, signFront.w ?? 3.2, signFront.h ?? 0.75, signFront.opts);
     s.position.set(signFront.x ?? -length / 2 + 2.2, base + height - 0.72, width / 2 + 0.04);
+    s.castShadow = false;
     g.add(s);
   }
   if (signEnd) {
     const s = makeSign(signEnd.lines, signEnd.w ?? 2.2, signEnd.h ?? 0.9, signEnd.opts);
     s.rotation.y = Math.PI / 2;
     s.position.set(length / 2 + 0.04, base + height - 0.95, 0);
+    s.castShadow = false;
     g.add(s);
   }
   g.userData.roofY = base + height + 0.1;
@@ -78,9 +86,12 @@ function ute() {
   const g = new THREE.Group();
   g.add(box(1.85, 0.55, 5.2, M.uteWhite, 0, 0.75, 0));                 // chassis / lower body
   g.add(box(1.75, 0.7, 2.2, M.uteWhite, 0, 1.35, 0.35));               // cab
-  g.add(box(1.6, 0.5, 0.06, MATERIALS.glassDark, 0, 1.4, 1.46));       // windscreen
-  g.add(box(1.6, 0.45, 0.06, MATERIALS.glassDark, 0, 1.4, -0.76));
-  for (const sx of [-1, 1]) g.add(box(0.06, 0.42, 1.7, MATERIALS.glassDark, sx * 0.88, 1.42, 0.35));
+  for (const w of [
+    box(1.6, 0.5, 0.06, MATERIALS.glassDark, 0, 1.4, 1.46),       // windscreen
+    box(1.6, 0.45, 0.06, MATERIALS.glassDark, 0, 1.4, -0.76),
+    box(0.06, 0.42, 1.7, MATERIALS.glassDark, -0.88, 1.42, 0.35),
+    box(0.06, 0.42, 1.7, MATERIALS.glassDark, 0.88, 1.42, 0.35),
+  ]) { w.castShadow = false; g.add(w); }
   g.add(box(1.9, 0.08, 2.0, MATERIALS.galvanised, 0, 1.05, -1.6));     // steel tray
   for (const sx of [-1, 1]) g.add(box(0.05, 0.3, 2.0, MATERIALS.galvanised, sx * 0.93, 1.22, -1.6));
   g.add(box(1.9, 0.6, 0.05, MATERIALS.galvanised, 0, 1.4, -0.62));     // headboard
@@ -90,7 +101,9 @@ function ute() {
     const w = cylX(0.4, 0.3, MATERIALS.rubber, 16, sx * 0.85, 0.4, z);
     g.add(w);
   }
-  g.add(cyl(0.07, 0.07, 0.12, M.beacon, 10, 0, 1.77, 0.3));
+  const beacon = cyl(0.07, 0.07, 0.12, M.beacon, 10, 0, 1.77, 0.3);
+  beacon.castShadow = false;
+  g.add(beacon);
   g.add(cyl(0.012, 0.012, 2.6, MATERIALS.galvanised, 6, 0.8, 2.3, 2.5));
   g.add(box(0.02, 0.3, 0.45, M.hiVis, 0.8, 3.45, 2.28));
   return g;
@@ -114,6 +127,7 @@ export function buildThirdParty() {
   const plot = makeSign([{ text: 'KW-7H  PLAN vs ACTUAL', size: 34 }, { text: 'KOP 850 m   BUR 3 deg/30 m   AZI 137', size: 26, color: '#b11f1f' }], 1.8, 0.8);
   plot.position.set(-0.3, 1.7, -1.54);
   plot.rotation.y = Math.PI;
+  plot.castShadow = false;
   dd.add(plot);
 
   /* ---- MWD / LWD unit: satellite dish, antenna, tool rack, data cable to the rig ---- */
