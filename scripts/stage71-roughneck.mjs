@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS, roughneckGripFor } from '../src/sim/roughneckShape.js';
 import { PIPE_R, TJ_R, V, pipePieces, handledPipe, segDist, cylGap, golden, finite, k5, k4, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
+import { pointBoxDist, boxDepth } from './lib/stage7-geometry.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -37,19 +38,6 @@ const KEY_ERR = 0.000015 + 0.000012 + 0.0000004 + 0.00005 * Math.sqrt(3);
 // Each returns { lo, hi }: lo can only be below the true gap and hi only above (hi = lo where the
 // distance is exact or a lower bound is all that is needed). Negative is overlap.
 const _p = V(), _d = V();
-function pointBoxDist(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let s2 = 0;
-  for (let i = 0; i < 3; i++) { const e = Math.max(0, Math.abs(_d.dot(bx.axes[i])) - bx.half[i]); s2 += e * e; }
-  return Math.sqrt(s2);
-}
-/** Depth of point p inside a box (0 outside). */
-function boxDepth(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let m = Infinity;
-  for (let i = 0; i < 3; i++) { const d = bx.half[i] - Math.abs(_d.dot(bx.axes[i])); if (d <= 0) return 0; m = Math.min(m, d); }
-  return m;
-}
 /** Least of f(p) over surface samples of a ring primitive, made on the fly (not kept), and the pad
  * that bounds how far the true surface can be from the nearest sample. */
 function ringMin(pr, f, step = STEP) {

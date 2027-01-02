@@ -25,6 +25,7 @@ import { elevatorShape, linkEnds, LINK_RADIUS } from '../src/sim/elevatorShape.j
 import { roughneckShape } from '../src/sim/roughneckShape.js';
 import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { handledPipe, partPipeGap, primCover, primBound } from './lib/elevator-gap.mjs';
+import { segSeg } from './lib/stage7-geometry.mjs';
 
 const LIMIT = 0.03;
 // Handled pipe against the drawn elevator (contract B1-01 and B1-08): 0.010 m, and the named gripping
@@ -46,24 +47,6 @@ const { getElevatorPoint, tubularBottom, troughFrame, slotPos, STAND, MOUSE_Z } 
 const SLOTS = L.setbackXs.length * L.setbackZs.length;
 
 /* ---------------- distance helpers ---------------- */
-const _d1 = V(), _d2 = V(), _r = V();
-function segSeg(p1, q1, p2, q2) {
-  _d1.subVectors(q1, p1); _d2.subVectors(q2, p2); _r.subVectors(p1, p2);
-  const a = _d1.dot(_d1), e = _d2.dot(_d2), f = _d2.dot(_r);
-  let s, t;
-  if (a <= 1e-12 && e <= 1e-12) return p1.distanceTo(p2);
-  if (a <= 1e-12) { s = 0; t = Math.min(1, Math.max(0, f / e)); } else {
-    const c = _d1.dot(_r);
-    if (e <= 1e-12) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else {
-      const b = _d1.dot(_d2), den = a * e - b * b;
-      s = den > 1e-12 ? Math.min(1, Math.max(0, (b * f - c * e) / den)) : 0;
-      t = (b * s + f) / e;
-      if (t < 0) { t = 0; s = Math.min(1, Math.max(0, -c / a)); } else if (t > 1) { t = 1; s = Math.min(1, Math.max(0, (b - c) / a)); }
-    }
-  }
-  const cx = p1.x + _d1.x * s - (p2.x + _d2.x * t), cy = p1.y + _d1.y * s - (p2.y + _d2.y * t), cz = p1.z + _d1.z * s - (p2.z + _d2.z * t);
-  return Math.sqrt(cx * cx + cy * cy + cz * cz);
-}
 function ptBox(p, b) {
   const dx = Math.max(b.min[0] - p.x, 0, p.x - b.max[0]);
   const dy = Math.max(b.min[1] - p.y, 0, p.y - b.max[1]);

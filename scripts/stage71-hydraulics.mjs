@@ -22,6 +22,7 @@ import { slipsShape } from '../src/sim/slipsShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
 const slipsBound = (pr) => pr._sb || (pr._sb = primBound(pr));
 import { V, handledPipe, segDist, segSeg, golden, finite, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
+import { pointBoxDist, boxDepth } from './lib/stage7-geometry.mjs';
 
 const args = process.argv.slice(2);
 const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
@@ -37,19 +38,7 @@ const LINK_CLEAR = 0;          // the door cylinders must not touch the link bar
 const FAR = 0.25;              // m, a bound sphere farther than this reports its own gap (a lower bound)
 
 /* ---------------- distances (lower bounds) ---------------- */
-const _d = V(), _p = V();
-function pointBoxDist(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let s2 = 0;
-  for (let i = 0; i < 3; i++) { const e = Math.max(0, Math.abs(_d.dot(bx.axes[i])) - bx.half[i]); s2 += e * e; }
-  return Math.sqrt(s2);
-}
-function boxDepth(p, bx) {
-  _d.subVectors(p, bx.centre);
-  let m = Infinity;
-  for (let i = 0; i < 3; i++) { const d = bx.half[i] - Math.abs(_d.dot(bx.axes[i])); if (d <= 0) return 0; m = Math.min(m, d); }
-  return m;
-}
+const _p = V();
 const bound = (pr) => pr._b || (pr._b = pr.type === 'rod' ? { c: pr.a.clone().lerp(pr.b, 0.5), r: pr.a.distanceTo(pr.b) / 2 + pr.r } : { c: pr.centre, r: Math.hypot(...pr.half) });
 /** Gap from a hydraulics primitive (rod or box) to a capsule a..b of radius r; a capsule holds a flat-ended piece, so this is a lower bound. */
 function primCap(pr, a, b, r) {
