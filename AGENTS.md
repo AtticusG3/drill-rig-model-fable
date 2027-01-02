@@ -16,16 +16,21 @@ covers the architecture, world layout, procedures and telemetry format.
 |---|---|---|
 | Install | `npm ci` | CI uses Node 22 |
 | Dev server | `npm run dev` | Needs a WebGL2 browser |
-| Procedure and telemetry checks | `npm run check` | No browser needed |
+| Procedure and telemetry checks | `npm run check` | Runs all 23 headless check scripts in parallel via `scripts/run-checks.mjs` (no browser needed) |
+| Fast checks | `npm run check:fast` | Runs the 12 fast procedure and telemetry scripts (`fast` tier in `scripts/lib/check-manifest.mjs`) |
+| Slow simulation checks | `npm run check:slow` | Runs the 11 slow simulation scripts (`slow` tier in `scripts/lib/check-manifest.mjs`; run as a parallel matrix in CI) |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
-| Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
+| Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check:fast` and `check` |
 | Build | `npm run build` | Output goes to `dist/` |
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
-`check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
-or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
-in the PR what you looked at.
+`check`, `smoke` and `build` must pass before you push. CI runs `check:fast`, the 11 `check:slow`
+scripts in a parallel matrix (`fail-fast: false`), `smoke` and `build` in parallel behind a final
+`checks` gate job. When adding a new Node check script, register it in `scripts/lib/check-manifest.mjs`
+(and if it is in the `slow` tier, also add it to the `check-slow` matrix in `.gitea/workflows/ci.yml`).
+There is no linter or typecheck. The smoke test does not render anything, so check visual changes
+in a browser and say in the PR what you looked at.
 
 ## Code rules
 
