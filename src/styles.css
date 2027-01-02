@@ -5,6 +5,8 @@
   --muted: #8a96a3;
   --accent: #f2b705;
   --accent-dim: #8a6a00;
+  --focus-ring: #f2b705;
+  --focus-offset: 2px;
   --ok: #4bd37b;
   --warn: #ff7a45;
   --font: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -48,25 +50,33 @@ html, body {
   right: 12px;
   width: 300px;
   max-height: calc(100% - 24px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   backdrop-filter: blur(6px);
   font-size: 12px;
-  z-index: 10;
-  scrollbar-width: thin;
-  scrollbar-color: #39434d transparent;
+  z-index: 11;
 }
 #ui.collapsed { width: auto; }
 #ui.collapsed .panel-body { display: none; }
 
 .panel-header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  position: static;
+  flex: 0 0 auto;
   border-bottom: 1px solid var(--panel-border);
   background: #141a20;
+}
+.panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #39434d transparent;
 }
 .head-top {
   display: flex;
@@ -119,12 +129,12 @@ html, body {
 
 input[type="range"] {
   flex: 1.4;
+  min-width: 0;
   -webkit-appearance: none;
   appearance: none;
   height: 4px;
   background: #2a333c;
   border-radius: 2px;
-  outline: none;
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -136,15 +146,35 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: pointer;
 }
 input[type="range"]:disabled::-webkit-slider-thumb { background: #555; }
+input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #111;
+  cursor: pointer;
+}
+input[type="range"]:disabled::-moz-range-thumb { background: #555; }
 
 select {
   flex: 1.4;
+  min-width: 0;
   background: #141a20;
   color: var(--text);
   border: 1px solid var(--panel-border);
   border-radius: 3px;
   padding: 4px 6px;
   font-size: 12px;
+}
+
+#ui button:focus-visible,
+#ui input:focus-visible,
+#ui select:focus-visible,
+#fly button:focus-visible,
+#fly input:focus-visible,
+#fly select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
@@ -344,7 +374,6 @@ input.text {
 html, body { height: 100dvh; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
 #app canvas { touch-action: none; }             /* one finger orbits, two fingers pan / zoom the camera, never the page */
-#ui { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
 @media (pointer: coarse) {
   /* finger-sized controls; 16 px text in fields stops iOS zooming the page on focus */
@@ -364,7 +393,7 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
   .check input { width: 22px; height: 22px; }
   input[type="range"] { height: 6px; margin: 12px 0; }
   input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; }
-  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); border: 2px solid #111; }
+  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; }
   .status-line, .status-line.op { font-size: 12.5px; padding: 8px 10px; }
   .diag, .tele { font-size: 12.5px; }
   .diag .row, .tele .row { margin: 0; min-height: 26px; }
@@ -406,6 +435,20 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
   #loading { font-size: 14px; padding: 0 24px; text-align: center; }
 }
 
+/* short viewports (including 400% zoom / 320x256 reflow): keep .panel-body usable */
+@media (max-height: 400px) {
+  #ui { max-height: calc(100dvh - 12px); }
+  .head-top { padding: 4px 10px; min-height: 0; }
+  .panel-header h1 { font-size: 11px; }
+  .panel-header button { width: 22px; height: 22px; font-size: 12px; }
+  .now { padding: 4px 10px 5px; }
+  .now-line { font-size: 11px; line-height: 1.2; }
+  .readouts { gap: 2px 6px; margin-top: 3px; }
+  .readout dt { font-size: 10px; line-height: 1.1; }
+  .readout dd { font-size: 11px; line-height: 1.15; }
+  .notice { margin-top: 3px; padding: 2px 6px; font-size: 11px; line-height: 1.2; }
+}
+
 /* phone in landscape: a side sheet that leaves the left of the screen for the rig */
 @media (pointer: coarse) and (max-height: 520px) and (min-width: 721px) {
   #ui {
@@ -427,6 +470,5 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
     border-width: 1px;
     padding-right: 0;
   }
-  .panel-header { position: sticky; top: 0; z-index: 2; }
   #hint { left: calc(10px + env(safe-area-inset-left)); bottom: calc(8px + env(safe-area-inset-bottom)); }
 }

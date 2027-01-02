@@ -142,7 +142,8 @@ function pageInit() {
     const W = innerWidth, H = innerHeight, root = ui();
     const items = [['line', q('#ui .now-line')]];
     for (const c of document.querySelectorAll('#ui .readout')) items.push([c.dataset.key, c]);
-    const res = { label, viewport: [W, H], collapsed: root.classList.contains('collapsed'), panelScrollTop: root.scrollTop, items: {} };
+    const body = q('#ui .panel-body');
+    const res = { label, viewport: [W, H], collapsed: root.classList.contains('collapsed'), panelScrollTop: body ? body.scrollTop : root.scrollTop, items: {} };
     for (const [key, e] of items) {
       if (!e) { res.items[key] = { missing: true }; continue; }
       const texts = key === 'line' ? [e] : [...e.querySelectorAll('dt, dd')];
@@ -275,8 +276,8 @@ async function runSize(browser, base, device, rep) {
     await cyc('as loaded', '');
     const startCollapsed = layouts[0].collapsed;
     await cyc(startCollapsed ? 'opened' : 'closed', "document.querySelector('#ui .head-top').click()");
-    await cyc('scrolled to the bottom of the panel', "const u = document.getElementById('ui'); u.scrollTop = u.scrollHeight;");
-    await cyc(startCollapsed ? 'closed again' : 'opened again', "const u = document.getElementById('ui'); u.scrollTop = 0; document.querySelector('#ui .head-top').click()");
+    await cyc('scrolled to the bottom of the panel', "const b = document.querySelector('#ui .panel-body'); b.scrollTop = b.scrollHeight;");
+    await cyc(startCollapsed ? 'closed again' : 'opened again', "const b = document.querySelector('#ui .panel-body'); b.scrollTop = 0; document.querySelector('#ui .head-top').click()");
     // a refusal shown in the notice must not push the readings out of view
     await cyc('with a refusal notice', "window.rig.animator.refusal = 'Build stands needs the bit inside casing (made-up check text for the layout run).';");
     await P.evaluate(() => { window.rig.animator.refusal = null; });
