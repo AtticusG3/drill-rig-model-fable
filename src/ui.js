@@ -219,6 +219,19 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
     if (p) cameraRig.flyTo(p);
   });
   viewSec.append(cam.row);
+  // mouse look while flying, remembered in this browser; touch screens always drag the scene
+  if (!IS_TOUCH) {
+    for (const [key, store, label] of [
+      ['invertX', 'rigFlyInvertX', 'Fly mode: invert mouse left / right'],
+      ['invertY', 'rigFlyInvertY', 'Fly mode: invert mouse up / down'],
+    ]) {
+      try { fly[key] = localStorage.getItem(store) === '1'; } catch { /* storage unavailable */ }
+      viewSec.append(checkbox(label, fly[key], (on) => {
+        fly[key] = on;
+        try { localStorage.setItem(store, on ? '1' : '0'); } catch { /* storage unavailable */ }
+      }));
+    }
+  }
   const dn = rig.dayNight;
   const tod = slider('Time of day', 0, 24, 0.25, dn.state.time, (v) => { dn.setTime(v); return v; }, formatTime);
   viewSec.append(tod.row);

@@ -98,6 +98,8 @@ export class FlyCamera {
     this.held = new Set();
     this.fast = false;
     this.shortcutsEnabled = true;
+    this.invertX = false;      // mouse only: drag right to turn right
+    this.invertY = false;      // mouse only: drag down to look down
     this.range = FLY.range;
     this.ceiling = FLY.ceiling;
     this.floor = FLY.eye;
@@ -213,6 +215,12 @@ export class FlyCamera {
     this.pitch = clamp(this.pitch + dy * FLY.look, -FLY.maxPitch, FLY.maxPitch);
   }
 
+  /** Turn by a pointer drag. The invert settings are for a mouse: a finger always drags the scene. */
+  drag(dx, dy, pointerType) {
+    const mouse = pointerType === 'mouse';
+    this.turn(mouse && this.invertX ? -dx : dx, mouse && this.invertY ? -dy : dy);
+  }
+
   /** Move straight along the line of sight, metres. */
   nudge(metres) {
     if (!this.active || this.leaving) return;
@@ -293,7 +301,7 @@ export class FlyCamera {
       const dy = e.clientY - p.y;
       p.x = e.clientX;
       p.y = e.clientY;
-      if (pointers.size === 1) this.turn(dx, dy);
+      if (pointers.size === 1) this.drag(dx, dy, e.pointerType);
       else if (pointers.size === 2) {
         const now = gap();
         this.nudge((now - spread) * FLY.pinchStep);
