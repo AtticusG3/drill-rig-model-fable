@@ -10,14 +10,15 @@ import * as THREE from 'three';
  * arrive. The page renders its first frame immediately and swaps textures in place as they stream
  * in (callers needing full texture completion can await whenFinishTexturesReady).
  *
- * Sets: <name>-albedo (sRGB colour) and <name>-nr (linear: R,G normal X,Y; B roughness; A occlusion),
- * and wear-pack (linear: R grime, G rust mask, B chip height, A rust luminance).
+ * Sets: <name>-albedo (sRGB colour), optional <name>-nr (linear: R,G normal X,Y; B roughness;
+ * A occlusion — omitted for earth, which only uses albedo), and wear-pack (linear: R grime,
+ * G rust mask, B chip height, A rust luminance).
  */
 
 /** Mean linear colour, roughness and occlusion of each albedo and nr set, measured from the built files. */
 export const SET_MEANS = {
   gravel: { albedo: [0.1325, 0.05, 0.0281], nr: [0.5, 0.5, 0.737, 0.626] },
-  earth: { albedo: [0.2189, 0.1009, 0.0608], nr: [0.5, 0.5, 0.825, 0.85] },
+  earth: { albedo: [0.2189, 0.1009, 0.0608] },
   timber: { albedo: [0.2319, 0.1639, 0.1005], nr: [0.5, 0.5, 0.67, 0.892] },
   plate: { albedo: [0.1644, 0.1313, 0.0972], nr: [0.5, 0.5, 0.555, 0.923] },
 };
@@ -41,7 +42,7 @@ export const FINISH_QUALITY = { lite: false };
 export const FINISH_TEXTURES = {};
 for (const [name, m] of Object.entries(SET_MEANS)) {
   FINISH_TEXTURES[`${name}Albedo`] = { value: placeholder([...m.albedo, 1], true) };
-  FINISH_TEXTURES[`${name}Nr`] = { value: placeholder(m.nr, false) };
+  if (m.nr) FINISH_TEXTURES[`${name}Nr`] = { value: placeholder(m.nr, false) };
 }
 FINISH_TEXTURES.wear = { value: placeholder(WEAR_MEAN, false) };
 
@@ -81,7 +82,7 @@ FINISH_TEXTURES.noise = { value: makeNoiseTable() };
 
 const ALBEDO_FILES = Object.keys(SET_MEANS).map((n) => [`${n}Albedo`, `${n}-albedo.ktx2`]);
 const DETAIL_FILES = [
-  ...Object.keys(SET_MEANS).map((n) => [`${n}Nr`, `${n}-nr.ktx2`]),
+  ...Object.entries(SET_MEANS).filter(([, m]) => m.nr).map(([n]) => [`${n}Nr`, `${n}-nr.ktx2`]),
   ['wear', 'wear-pack.ktx2'],
 ];
 
@@ -115,7 +116,7 @@ export function loadFinishTextures(renderer, { phone = false, base = (import.met
       FINISH_TEXTURES[key].value = tex;
       old.dispose();
     }).catch((e) => console.warn(`finish texture ${file} not loaded, using its flat placeholder:`, e && e.message ? e.message : e));
-    // Stream the 4 lightweight albedo maps first, then the 5 normal, roughness and wear maps.
+    // Stream the 4 lightweight albedo maps first, then the normal, roughness and wear maps.
     return Promise.all(ALBEDO_FILES.map(loadOne))
       .then(() => Promise.all(DETAIL_FILES.map(loadOne)))
       .then(() => {
