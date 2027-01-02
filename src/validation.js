@@ -56,14 +56,9 @@ export function collectBoxes(roots) {
   return boxes;
 }
 
-/**
- * Programmatic spatial and procedural checks. Prints explicit PASS / FAIL
- * lines to the browser console and returns { name, pass, detail }[].
- */
-export function runValidation(rig) {
+function runLiveSceneChecks(rig, results) {
   const { scene, mast, sub, hoist, drawworks, pipe, mud, bop, string, animator } = rig;
   const L = LAYOUT;
-  const results = [];
   const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
   scene.updateMatrixWorld(true);
 
@@ -175,45 +170,55 @@ export function runValidation(rig) {
     check('Fast line and deadline clear the mast faces', minOut > 0.05, `closest approach outside the face ${fmt(minOut)} m`);
   }
 
-  /* 13-16. Operating procedures, dry-run headless from a fresh state */
-  const proc = runProcedureChecks();
-  for (const r of proc.results) results.push(r);
-  results.push(runFullCycleCheck());
-
-  // restore the live view (the hoist re-applies because its cached position differs; the hose was never moved)
+  // restore the live view immediately so no frame ever renders displaced rig parts
   animator.applyView(0);
   scene.updateMatrixWorld(true);
+}
 
-  /* ---- site: third-party cabins and truck routes ---- */
-  if (rig.thirdParty && rig.traffic && rig.obstacleRoots) {
-    const others = collectBoxes(rig.obstacleRoots.filter((r) => r !== rig.thirdParty.group)).filter((b) => b.max.y > 0.45);
-    const hx = L.siteX / 2;
-    const hz = L.siteZ / 2;
-    let ok = true;
-    const parts = [];
-    for (const [label, obj] of [['DD office', rig.thirdParty.dd], ['MWD unit', rig.thirdParty.mwd], ['Mud engineer lab', rig.thirdParty.mudLab]]) {
-      _box.setFromObject(obj);
-      const onPad = _box.min.x > -hx + 1 && _box.max.x < hx - 1 && _box.min.z > -hz + 1 && _box.max.z < hz - 1;
-      _box.expandByScalar(-0.05);
-      _box.min.y = Math.max(_box.min.y, 0.5);
-      const hit = others.some((b) => b.intersectsBox(_box));
-      ok = ok && onPad && !hit;
-      parts.push(`${label} ${onPad ? 'on pad' : 'OFF PAD'}${hit ? ', OVERLAPS equipment' : ', clear'}`);
-    }
-    check('Third-party cabins (DD, MWD, mud engineer) on the pad and clear of equipment', ok, parts.join('; '));
+function runSiteChecks(rig, results, cachedBoxesByRoot) {
+  if (!rig.thirdParty || !rig.traffic || !rig.obstacleRoots) return;
+  const L = LAYOUT;
+  const check = (name, pass, detail) => results.push({ name, pass: !!pass, detail });
 
-    const all = collectBoxes(rig.obstacleRoots);
-    const parts2 = [];
-    let worst = Infinity;
-    for (const route of Object.values(rig.traffic.routes)) {
-      const c = routeClearance(route, all);
-      worst = Math.min(worst, c.min);
-      parts2.push(`${route.kind} truck route: min clearance ${fmt(c.min)} m${c.where ? ` at (${fmt(c.where[0])}, ${fmt(c.where[1])})` : ''}`);
+  // Collect per-root boxes once (reusing any static roots passed in) so cabin and route checks share them.
+  const others = [];
+  const all = [];
+  for (const root of rig.obstacleRoots) {
+    const boxes = cachedBoxesByRoot?.get(root) ?? collectBoxes([root]);
+    const isThirdParty = root === rig.thirdParty.group;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      all.push(b);
+      if (!isThirdParty && b.max.y > 0.45) others.push(b);
     }
-    check('Truck routes clear of fixed equipment', worst > 0.3, parts2.join('; '));
   }
 
-  /* ---- report ---- */
+  const hx = L.siteX / 2;
+  const hz = L.siteZ / 2;
+  let ok = true;
+  const parts = [];
+  for (const [label, obj] of [['DD office', rig.thirdParty.dd], ['MWD unit', rig.thirdParty.mwd], ['Mud engineer lab', rig.thirdParty.mudLab]]) {
+    _box.setFromObject(obj);
+    const onPad = _box.min.x > -hx + 1 && _box.max.x < hx - 1 && _box.min.z > -hz + 1 && _box.max.z < hz - 1;
+    _box.expandByScalar(-0.05);
+    _box.min.y = Math.max(_box.min.y, 0.5);
+    const hit = others.some((b) => b.intersectsBox(_box));
+    ok = ok && onPad && !hit;
+    parts.push(`${label} ${onPad ? 'on pad' : 'OFF PAD'}${hit ? ', OVERLAPS equipment' : ', clear'}`);
+  }
+  check('Third-party cabins (DD, MWD, mud engineer) on the pad and clear of equipment', ok, parts.join('; '));
+
+  const parts2 = [];
+  let worst = Infinity;
+  for (const route of Object.values(rig.traffic.routes)) {
+    const c = routeClearance(route, all);
+    worst = Math.min(worst, c.min);
+    parts2.push(`${route.kind} truck route: min clearance ${fmt(c.min)} m${c.where ? ` at (${fmt(c.where[0])}, ${fmt(c.where[1])})` : ''}`);
+  }
+  check('Truck routes clear of fixed equipment', worst > 0.3, parts2.join('; '));
+}
+
+function reportValidation(results) {
   const passed = results.filter((r) => r.pass).length;
   console.group(`%cRig spatial & procedural validation: ${passed}/${results.length} passed`, `color:${passed === results.length ? '#4bd37b' : '#ff7a45'};font-weight:bold`);
   for (const r of results) {
@@ -222,4 +227,55 @@ export function runValidation(rig) {
   }
   console.groupEnd();
   return results;
+}
+
+function yieldIdle(timeout = 200) {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => resolve(), { timeout });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
+/**
+ * Programmatic spatial and procedural checks. Prints explicit PASS / FAIL
+ * lines to the browser console and returns { name, pass, detail }[].
+ */
+export function runValidation(rig, { cachedBoxesByRoot } = {}) {
+  const results = [];
+  runLiveSceneChecks(rig, results);
+
+  /* 13-16. Operating procedures, dry-run headless from a fresh state */
+  const proc = runProcedureChecks();
+  for (const r of proc.results) results.push(r);
+  results.push(runFullCycleCheck());
+
+  /* ---- site: third-party cabins and truck routes ---- */
+  runSiteChecks(rig, results, cachedBoxesByRoot);
+
+  return reportValidation(results);
+}
+
+/**
+ * Asynchronous startup validation that runs live-scene checks (1-12) and view
+ * restoration in one synchronous turn, then yields between headless procedure
+ * checks, full-cycle check, and site clearance checks.
+ */
+export async function runValidationAsync(rig, { cachedBoxesByRoot, timeout = 200 } = {}) {
+  const results = [];
+  runLiveSceneChecks(rig, results);
+
+  await yieldIdle(timeout);
+  const proc = runProcedureChecks();
+  for (const r of proc.results) results.push(r);
+
+  await yieldIdle(timeout);
+  results.push(runFullCycleCheck());
+
+  await yieldIdle(timeout);
+  runSiteChecks(rig, results, cachedBoxesByRoot);
+
+  return reportValidation(results);
 }
