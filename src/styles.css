@@ -88,10 +88,18 @@ html, body {
   border: 1px solid var(--panel-border);
   color: var(--muted);
   border-radius: 3px;
-  width: 22px;
-  height: 22px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   font-size: 12px;
+}
+.panel-header button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .section { padding: 10px 12px; border-bottom: 1px solid var(--panel-border); }
@@ -121,13 +129,40 @@ input[type="range"] {
   flex: 1.4;
   -webkit-appearance: none;
   appearance: none;
+  min-height: 24px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"]:disabled { cursor: default; }
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   background: #2a333c;
   border-radius: 2px;
-  outline: none;
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: #2a333c;
+  border-radius: 2px;
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #111;
+  cursor: pointer;
+}
+input[type="range"]::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -135,7 +170,8 @@ input[type="range"]::-webkit-slider-thumb {
   border: 2px solid #111;
   cursor: pointer;
 }
-input[type="range"]:disabled::-webkit-slider-thumb { background: #555; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: #555; cursor: default; }
+input[type="range"]:disabled::-moz-range-thumb { background: #555; cursor: default; }
 
 select {
   flex: 1.4;
@@ -165,8 +201,9 @@ button.btn:hover:not(:disabled) { background: #28323c; border-color: var(--accen
 button.btn.active { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
 button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.check { display: flex; align-items: center; gap: 8px; margin: 5px 0; cursor: pointer; }
-.check input { accent-color: var(--accent); }
+.check { display: flex; align-items: center; gap: 8px; min-height: 24px; margin: 6px 0; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+.check input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .diag { font-family: var(--mono); font-size: 11px; }
 .diag .row { margin: 3px 0; }
@@ -352,7 +389,7 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
   .head-top { padding: 0 8px 0 14px; min-height: 48px; }
   .now { padding: 4px 14px 8px; }
   .panel-header h1 { font-size: 13px; }
-  .panel-header button { width: 40px; height: 40px; font-size: 20px; border: none; }
+  .panel-header button { min-width: 40px; min-height: 40px; width: 40px; height: 40px; font-size: 20px; border: none; }
   .panel-header .op { font-size: 12px; }
   .section { padding: 12px 14px; }
   .section h2 { font-size: 11px; margin-bottom: 10px; }
@@ -360,11 +397,13 @@ body { position: fixed; inset: 0; -webkit-tap-highlight-color: transparent; }
   select, input.text { font-size: 16px; padding: 8px; min-height: 42px; }
   button.btn { font-size: 13px; padding: 10px; min-height: 44px; }
   .row > button.btn { min-width: 104px; }
-  .check { margin: 0; padding: 9px 0; gap: 12px; }
-  .check input { width: 22px; height: 22px; }
-  input[type="range"] { height: 6px; margin: 12px 0; }
-  input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; }
-  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); border: 2px solid #111; }
+  .check { margin: 0; padding: 9px 0; gap: 12px; min-height: 44px; }
+  .check input { width: 24px; height: 24px; }
+  input[type="range"] { min-height: 36px; height: 36px; margin: 0; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; }
+  input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; }
+  input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -10px; }
+  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; }
   .status-line, .status-line.op { font-size: 12.5px; padding: 8px 10px; }
   .diag, .tele { font-size: 12.5px; }
   .diag .row, .tele .row { margin: 0; min-height: 26px; }
