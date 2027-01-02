@@ -14,7 +14,7 @@ const corners = (o, [w, r, f]) => {
 function lampsShowing(vehicle, facing, isLamp) {
   const right = new THREE.Box3();                                      // the lamp on the +X side, in the vehicle's frame
   const v = new THREE.Vector3();
-  vehicle.children.at(-1).traverse((o) => { const p = o.geometry?.attributes.position; for (let i = 0; p && i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0) right.expandByPoint(v); });
+  vehicle.children.at(-1).traverse((o) => { const p = o.geometry?.attributes.position; if (p) for (let i = 0; i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0) right.expandByPoint(v); });
   let seen = 0, n = 0;
   for (const s of [-1, 1]) for (let i = 0; i < 24; i++) for (let j = 0; j < 10; j++) {
     const [x, y] = [THREE.MathUtils.lerp(right.min.x, right.max.x, (i + 0.5) / 24), THREE.MathUtils.lerp(right.min.y, right.max.y, (j + 0.5) / 10)];

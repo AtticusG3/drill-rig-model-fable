@@ -207,7 +207,7 @@ for (const st of startList) {
 const cut = (a) => {
   if (!a.length) return '';
   const by = new Map();
-  for (const m of a) { const k = (m.match(/"([^"]+)"/) || [, '?'])[1]; if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
+  for (const m of a) { const k = (m.match(/"([^"]+)"/) || [null, '?'])[1]; if (!by.has(k)) by.set(k, []); by.get(k).push(m); }
   return `${a.length} failures in ${by.size} steps: ${[...by.values()].map((v) => `${v.length}x ${v[0]}`).join(' | ')}`;
 };
 const sum = `${startList.length} starts x ${MODES.length} modes (${runs} runs), ${ticksOnHook} ticks with the string on the hook`;

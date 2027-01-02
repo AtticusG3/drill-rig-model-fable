@@ -193,7 +193,7 @@ export function createNightSky({ scene, skyMat, search = '' }) {
    * Turn the sky to the site clock. `light` is from src/site/dayNight.js: night (0 by day, 1 dark),
    * elevation (the model sun, degrees) and lights (rig floodlights on, 0..1).
    */
-  function update(hours, { night, elevation, lights }) {
+  function update(hours, { elevation, lights }) {
     const jd = dayJd + hours / 24;
     state.jd = jd; state.hours = hours;
     skyMatrix(jd, M);

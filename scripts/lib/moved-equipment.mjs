@@ -74,7 +74,6 @@ export const MAIN_LAYOUT = {            // origin/main src/layout.js and src/rig
  * (src/layout.js and src/structure.js), never from a built scene.
  */
 const HEADER_Y = 1.2, GROUND_RUN_X = -5.5, GROUND_RUN_Z = 0.6;   // discharge ground run (src/rig/mudSystem.js)
-const aabb = (a, b) => [[0, 1, 2].map((i) => Math.min(a[i], b[i])), [0, 1, 2].map((i) => Math.max(a[i], b[i]))];
 /**
  * Box of a beam of radius r from a to b as collectBoxes sees it: the corners of the unit member's
  * own bounding box (the unit cylinder spans -1 to 1 across, the unit box -0.5 to 0.5; src/geometry.js),

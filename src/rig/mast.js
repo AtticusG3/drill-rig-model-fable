@@ -297,7 +297,7 @@ export function buildMast() {
   mb.add(boxBatch(board.legPlates, MATERIALS.boardPlateSteel));
   // walkway: open grating of real bearing and cross bars inside the edge frame, so it reads see-through
   const [g0, g1] = board.grating;
-  const [bw, bd] = L.gratingBar;
+  const [bw] = L.gratingBar;
   const bars = [];
   for (let x = g0[0]; x <= g1[0] + 1e-6; x += L.gratingPitch) bars.push([[x - bw / 2, g0[1], g0[2]], [x + bw / 2, g1[1], g1[2]]]);
   for (let z = g0[2]; z <= g1[2] + 1e-6; z += L.gratingCrossPitch) bars.push([[g0[0], g1[1] - 0.012, z - 0.004], [g1[0], g1[1], z + 0.004]]);

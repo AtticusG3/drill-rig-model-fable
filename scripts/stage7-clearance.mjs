@@ -42,7 +42,7 @@ const t0 = Date.now();
 const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const SQ2 = Math.SQRT2;
-const { getElevatorPoint, tubularBottom, troughFrame, slotPos, STAND, MOUSE_Z } = RS;
+const { getElevatorPoint, tubularBottom, troughFrame, slotPos, STAND } = RS;
 const SLOTS = L.setbackXs.length * L.setbackZs.length;
 
 /* ---------------- distance helpers ---------------- */
@@ -266,8 +266,6 @@ const DERRICKMAN = [seg(V(...L.derrickmanPos).setY(L.monkeyBoardY + 0.3), V(...L
 const TJ = L.toolJointOD / 2;
 
 /* ---------------- moving parts for a state ---------------- */
-const swingAngle = Math.atan2(MOUSE_Z, L.roughneckWorkX);
-const mouseReach = Math.hypot(MOUSE_Z, L.roughneckWorkX);
 const E = V();
 const hoseCurve = new THREE.CubicBezierCurve3(V(), V(), V(), V());
 const HOSE_A = V(L.standpipeX + L.standpipeGooseneck[0], L.standpipeTopY + L.standpipeGooseneck[1], L.standpipeZ + L.standpipeGooseneck[2]);
@@ -357,7 +355,6 @@ const _b = V();
 const pipeOf = (t) => seg(t.top.clone(), tubularBottom(t, _b).clone(), TJ);
 
 /* ---------------- measurement ---------------- */
-const MOVERS = ['handled pipe', 'links', 'elevator', 'top drive'];
 const OBST = ['racked stands', 'fingerboard', 'racking board', 'mast legs', 'mast bracing', 'guide rails', 'standpipe', 'rotary hose', 'catwalk trough', 'iron roughneck', 'derrickman', 'mousehole scabbard and collar', 'joint in the mousehole'];
 function makeRec(name) { return { name, pairs: {}, ticks: 0, fails: [], lane: Infinity, laneTicks: 0, laneFails: [] }; }
 // a distance that is not a finite number (NaN from a degenerate segment, or Infinity) fails the run:

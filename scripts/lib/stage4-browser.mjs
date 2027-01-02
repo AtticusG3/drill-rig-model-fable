@@ -106,6 +106,7 @@ function pageInit(opts) {
   // calls on arrays of Box3 until rigApp is assigned (straight after that first frame).
   const realFilter = Array.prototype.filter;
   const boxArrays = [];
+  // oxlint-disable-next-line no-extend-native -- temporary startup instrumentation restored when rigApp is assigned
   Array.prototype.filter = function (...x) {
     if (this.length > 100 && this[0] && this[0].isBox3 && !boxArrays.includes(this)) boxArrays.push(this);
     return realFilter.apply(this, x);
@@ -118,6 +119,7 @@ function pageInit(opts) {
     set(v) {
       app = v;
       if (v && v.quality) v.quality.since = 1e15;
+      // oxlint-disable-next-line no-extend-native -- restore original Array.prototype.filter
       Array.prototype.filter = realFilter;
     },
   });

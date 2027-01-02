@@ -52,9 +52,8 @@ animator.setMode('drilling');     // same start-up state as the app
 // run 12 simulated minutes of site life at 30 Hz
 let lastStatus = '';
 const seen = new Set();
-let maxLive = 0, wetMax = 0, bad = 0;
+let maxLive = 0, bad = 0;
 const dt = 1 / 30;
-let minHerdPad = Infinity;
 for (let i = 0; i < 12 * 60 * 30; i++) {
   site.time += dt;
   env.update(dt, site.time);

@@ -748,8 +748,10 @@ export { FINISH_QUALITY };
 
 /** The one onBeforeCompile shared by every material finished from a uniform. src/merge.js tests for it. */
 export function FINISH_HOOK(shader) {
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- Three.js invokes onBeforeCompile with `this` bound to the material
   shader.uniforms.finishParams = this.userData.finishUniform;
   patch(shader, false);
+  // oxlint-disable-next-line oxc/no-this-in-exported-function -- Three.js invokes onBeforeCompile with `this` bound to the material
   if (isPad(this)) shader.defines = { ...(shader.defines || {}), FINISH_PAD: '' };
 }
 const isPad = (m) => !!(m.userData.finish && m.userData.finish[3] === KIND.pad);

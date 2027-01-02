@@ -1027,7 +1027,7 @@ function emuGeometry(far) {
     { c: [0, 1.45, 0.35], rx: 0.042, ry: 0.042 },
     { c: [0, 1.6, 0.36], rx: 0.038, ry: 0.04 },
     { c: [0, 1.72, 0.36], rx: 0.04, ry: 0.042, cap: 0.4 },
-  ], seg, { up: [0, 0, 1] }), B.neck2, (x, y) => paint(0.35, 0, 0.75));
+  ], seg, { up: [0, 0, 1] }), B.neck2, () => paint(0.35, 0, 0.75));
   // head: small, flat-crowned, with a short broad bill
   S.add(blob([0, 1.75, 0.4], [0.055, 0.058, 0.085], far ? 6 : 10, far ? 5 : 7), B.head, () => paint(0.8));
   S.add(loft([{ c: [0, 1.74, 0.45], rx: 0.024, ry: 0.016 }, { c: [0, 1.73, 0.52], rx: 0.018, ry: 0.01, cap: 0.8 }], far ? 5 : 7), B.head, () => fixed(0x2a2622));

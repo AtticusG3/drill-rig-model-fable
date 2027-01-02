@@ -11,7 +11,7 @@ import { makeRig, run, fmt, L, RS } from './lib/stage7-harness.mjs';
 import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { elevatorShape } from '../src/sim/elevatorShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
-import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, DOWN, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContract, lostRuns } from './lib/stage71-runs.mjs';
+import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContract, lostRuns } from './lib/stage71-runs.mjs';
 import { installDomStub } from './lib/dom-stub.mjs';
 
 const args = process.argv.slice(2);
@@ -31,15 +31,7 @@ const NEAR_WELL = 1.0;        // m, roughneck measured when a part of it is this
 const STEP = 0.008;           // m, surface sample spacing
 const MOVING = new Set(['segment', 'die', 'handle', 'arm', 'rod']);   // slip parts that ride with the segments
 
-/* ---------------- handled pipe as makeTubular draws it (scripts/lib/stage71-runs.mjs) ---------------- */
 const _c1 = V(), _c2 = V(), _c0 = V(0, 8.3, 0), _ab = V(), _ap = V(), _q = V();
-/** Handled pipe near the slips: stand, single, build and the string above the rotary table. */
-function nearPipe(s) {
-  const out = [];
-  for (const k of ['stand', 'single', 'build']) { const t = s[k]; if (t) out.push(...pipePieces(k, t.top, t.axis, t.len)); }
-  if (s.stringTopY > L.rotaryTopY) out.push(...pipePieces('string', V(0, s.stringTopY, 0), DOWN, s.stringTopY - L.rotaryTopY, true));
-  return out.filter((p) => segDist(_c0, p.a, p.b) - p.r < 1.2);
-}
 /* ---------------- surface samples of the shape's primitives ---------------- */
 function prof(pr) { return pr.profile; }
 /** Surface points of a primitive (raw samples: distances can read a few mm high). */
@@ -147,8 +139,6 @@ function roughneckBoxes(s) {
   rnCache.set(key, boxes);
   return boxes;
 }
-const _bp = V();
-function boxGap(p, b) { return _bp.copy(p).clamp(b.min, b.max).distanceTo(p); }
 
 /* ---------------- exact and lower-bound distances ---------------- */
 // Every clearance below is a lower bound: obstacles and slip parts are covered by capsules { a, b, r }
@@ -266,7 +256,6 @@ const newRec = (name, main) => ({ name, main, ticks: 0, measured: 0, fails: [], 
   set: { die: [Infinity, -Infinity], back: [Infinity, -Infinity] }, tj: Infinity, tjAt: '', elev: Infinity, elevAt: '', rn: Infinity, rnAt: '', bowlOver: 0, bowlAt: '', pipeOver: 0, pipeAt: '',
   lenDev: 0, rodLeft: Infinity, setNoPipe: 0, skipped: 0, elevHose: Infinity, qMin: Infinity, pinMiss: 0, pinAt: '', rodRange: new Map(), restBad: 0, restWorst: 0, fitMiss: 0, hoseGap: Infinity, hoseAt: '', end: null, prev: null, seen: new Set(), acts: new Set() });
 const fail = (rec, msg) => { if (rec.fails.length < 10) rec.fails.push(msg); else rec.more++; };
-const r4 = (n) => (Number.isFinite(n) ? n.toFixed(3) : 'x');
 const len0 = new Map();
 
 /* ---------------- per tick measurement ---------------- */
@@ -503,7 +492,6 @@ const recs = runContract({
   onRestart: (rec) => { rec.prev = null; rec.lastK = undefined; },   // a new rig: no rod movement is measured across the restart
 });
 for (const rec of recs) if (rec.buildRun) rec.noSlipsStep = true;   // the slips stay set while stands are built at the mousehole
-const offBottom = (s) => s.holeDepth - s.bitDepth;
 const endState = (rec, ok, text) => { rec.end = { ok: !!ok, text }; };
 function go(rec, rig, mode, maxTime, stop, fn = slipsShape) { rig.setMode(mode); run(rig, { maxTime, until: (r, g) => stop(g), onTick: (r, g) => measure(rec, fn, g.state, r.label) }); }
 // the old box slips over the drilling run, measured by the same code

@@ -121,7 +121,7 @@ function brolgaGeometry(far) {
   const rs = [-0.08, -0.03, 0.02, 0.07, 0.12, 0.175, 0.23, 0.29, 0.345, 0.4, 0.45, 0.5, 0.545];
   const rad = (s) => lerp(0.06, 0.027, smooth01((s + 0.02) / 0.5)) + 0.012 * (1 - band(s, -0.05, 0.08));
   S.add(loft(rs.filter((s, k) => !far || k % 2 === 0 || k === rs.length - 1).map((s) => ({ c: along(s), rx: rad(s), ry: rad(s) * 1.12, cap: 0.3 })), seg, { up: [0, 0, 1] }),
-    B.n1, (x, y, z) => paint(0, 0, 0, 0, 0, 0), neckBlend(B));
+    B.n1, () => paint(0, 0, 0, 0, 0, 0), neckBlend(B));
   // head: slim, flat crown; bare red skin round the back and sides, grey-green crown on top,
   // a small grey feathered patch over the ear, dark dewlap under the chin
   const hc = [HEAD[0], HEAD[1] + 0.012, HEAD[2] + 0.035];
@@ -150,7 +150,7 @@ function brolgaGeometry(far) {
     { c: [0, 0.78, -0.38], rx: 0.1, ry: 0.065 },
     { c: [0, 0.67, -0.4], rx: 0.065, ry: 0.04 },
     { c: [0, 0.6, -0.385], rx: 0.03, ry: 0.02, cap: 0.8 },
-  ], far ? 7 : 12, { up: [0, 0.7071, 0.7071] }), B.tail, (x, y) => paint(0, 0, 0, 1 - 0.5 * (1 - band(y, 0.62, 0.74))));
+  ], far ? 7 : 12, { up: [0, Math.SQRT1_2, Math.SQRT1_2] }), B.tail, (x, y) => paint(0, 0, 0, 1 - 0.5 * (1 - band(y, 0.62, 0.74))));
   // wings, drawn spread: the arm (grey secondaries, darker at the trailing edge) and the hand
   // (grey coverts at the front, black primaries behind and at the fingered tip). Folded, only the
   // black tips show, under the bustle.
@@ -436,7 +436,7 @@ export function brolgaPair(items, { centre, into, seed = 6161, patch = 4 }) {
       scanPh: rnd() * 6.3, digPh: rnd(), flying: false, circleR: 68 + i * 9, alt: 22 + i * 1.5, grounded: true,
     };
     it.scale = it.scale || 1;
-    for (const sd of [1, -1]) {
+    for (let k = 0; k < 2; k++) {
       const f = { st: 'plant', x: 0, y: 0, z: 0, fx: 0, fz: 0, curl: 0, wy: 0, fwy: 0, cl: new THREE.Vector3() };
       s.feet.push(f);
     }

@@ -3,7 +3,7 @@
 // Expected values are held here, not read from the simulator. Exit code 1 on any failure.
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeRig, controllerMissing, run, spans, snap, fmt, Report, DepthRules, setbackCount, DT, L, RS } from './lib/stage7-harness.mjs';
+import { makeRig, controllerMissing, run, spans, snap, fmt, Report, DepthRules, DT, L, RS } from './lib/stage7-harness.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const rep = new Report('stage 7 checks');
@@ -434,7 +434,7 @@ guard('S7-04', 'drilling off bottom', () => {
     const st = JSON.parse(JSON.stringify(r.state));
     st.stringTopY += 22.5 - st.q; st.q = 22.5; st.stringLength -= 13;
     st.bitDepth = st.stringLength - (st.stringTopY - 8.45); st.lastBitDepth = st.bitDepth;
-    st.setback = st.setback.map((v, i) => (setbackFull ? v : false));
+    st.setback = st.setback.map((v) => (setbackFull ? v : false));
     r.loadState(st);
     return r;
   };
@@ -671,7 +671,7 @@ guard('S7-11', 'reset and purity', () => {
 let LIVE = null;
 try {
   LIVE = { ...(await import('../src/telemetry/validator.js')), ...(await import('../src/telemetry/liveDriver.js')), ...(await import('./lib/rig-feed.mjs')) };
-} catch (e) { LIVE = null; }
+} catch { LIVE = null; }
 function liveRun(program, until, seconds = 900) {
   const { TelemetryValidator, LiveDriver, RigFeed } = LIVE;
   const feed = new RigFeed({ program, seed: 7 });

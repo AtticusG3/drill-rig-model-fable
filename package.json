@@ -24,12 +24,16 @@
     "check:eggs": "node scripts/seasonal-check.mjs",
     "check:sky": "node scripts/sky-check.mjs",
     "telemetry": "node scripts/telemetry-sim.mjs",
-    "smoke": "node scripts/site-smoke.mjs"
+    "smoke": "node scripts/site-smoke.mjs",
+    "lint": "oxlint src scripts",
+    "audit": "npm audit --audit-level=high",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "oxlint": "^1.100.0",
     "playwright-core": "1.66.1",
     "vite": "^6.0.0"
   }
