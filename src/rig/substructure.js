@@ -165,29 +165,44 @@ export function buildSubstructure() {
     for (const dz of [-0.65, 0.65]) group.add(box(0.15, 4.1, 0.15, MATERIALS.galvanised, x, matTop + 2.05, z + dz));
   }
 
-  /* ---- Driller's cabin: elevated beside the floor, windows facing well centre ---- */
+  /* ---- Driller's cabin: elevated beside the floor, open windows facing well centre ---- */
   const cabin = new THREE.Group();
   cabin.name = 'DrillersCabin';
   const [cx, cy, cz] = L.cabinPos;
-  const cw = 3.0, ch = 2.8, cd = 3.0;
-  cabin.add(box(cw, ch, cd, MATERIALS.cabinWhite, cx, cy + ch / 2 + 0.2, cz));
+  const cw = 3.0, ch = 2.8, cd = 3.0, wt = 0.12;
+  const cabinGlass = registerMaterial(new THREE.MeshStandardMaterial({
+    color: 0x162630, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.34, depthWrite: true,
+  }));
+  // solid rear (-X) and north (-Z) walls
+  cabin.add(box(wt, ch, cd, MATERIALS.cabinWhite, cx - cw / 2 + wt / 2, cy + ch / 2 + 0.2, cz));
+  cabin.add(box(cw, ch, wt, MATERIALS.cabinWhite, cx, cy + ch / 2 + 0.2, cz - cd / 2 + wt / 2));
+  // +X wall (facing well centre) framed around the 1.45 m x 2.5 m window opening (y: cy+0.95..cy+2.4)
+  cabin.add(box(wt, 0.75, cd, MATERIALS.cabinWhite, cx + cw / 2 - wt / 2, cy + 0.575, cz));
+  cabin.add(box(wt, 0.6, cd, MATERIALS.cabinWhite, cx + cw / 2 - wt / 2, cy + 2.7, cz));
+  for (const sz of [-1, 1]) cabin.add(box(wt, 1.45, 0.25, MATERIALS.cabinWhite, cx + cw / 2 - wt / 2, cy + 1.675, cz + sz * (cd / 2 - 0.125)));
+  // +Z wall (facing V-door) framed around the 1.45 m x 2.4 m window opening
+  cabin.add(box(cw, 0.75, wt, MATERIALS.cabinWhite, cx, cy + 0.575, cz + cd / 2 - wt / 2));
+  cabin.add(box(cw, 0.6, wt, MATERIALS.cabinWhite, cx, cy + 2.7, cz + cd / 2 - wt / 2));
+  for (const sx of [-1, 1]) cabin.add(box(0.3, 1.45, wt, MATERIALS.cabinWhite, cx + sx * (cw / 2 - 0.15), cy + 1.675, cz + cd / 2 - wt / 2));
   cabin.add(box(cw + 0.4, 0.12, cd + 0.4, MATERIALS.subSteelLight, cx, cy + ch + 0.26, cz));   // roof
   cabin.add(box(cw, 0.2, cd, MATERIALS.subSteel, cx, cy + 0.1, cz));                               // raised base
-  // large tinted windows facing +X (well centre) and +Z
-  const winE = box(0.05, 1.3, cd - 0.5, MATERIALS.glassDark, cx + cw / 2 + 0.01, cy + 1.75, cz);
+  // tinted windows facing +X (well centre) and +Z so the seated driller and console read clearly
+  const winE = box(0.04, 1.45, cd - 0.5, cabinGlass, cx + cw / 2 - 0.02, cy + 1.675, cz);
   winE.castShadow = false;
   cabin.add(winE);
-  const winS = box(cw - 0.6, 1.3, 0.05, MATERIALS.glassDark, cx, cy + 1.75, cz + cd / 2 + 0.01);
+  const winS = box(cw - 0.6, 1.45, 0.04, cabinGlass, cx, cy + 1.675, cz + cd / 2 - 0.02);
   winS.castShadow = false;
   cabin.add(winS);
   // external door on the -X side
   cabin.add(box(0.06, 2.0, 0.9, MATERIALS.subSteel, cx - cw / 2 - 0.02, cy + 1.2, cz - 0.6));
   // control console inside (sloped toward the window)
-  const console_ = box(1.0, 0.5, 1.8, MATERIALS.topDriveDark, cx + 0.7, cy + 0.95, cz);
+  const console_ = box(1.0, 0.5, 1.8, MATERIALS.topDriveDark, cx + 0.7, cy + 1.05, cz);
   console_.rotation.z = -0.35;
   cabin.add(console_);
-  const chair = box(0.5, 0.9, 0.5, MATERIALS.rubber, cx - 0.3, cy + 0.65, cz);
-  cabin.add(chair);
+  // driller's elevated operator chair (pedestal, seat cushion, backrest)
+  cabin.add(cyl(0.06, 0.18, 0.62, MATERIALS.subSteel, 10, cx - 0.25, cy + 0.51, cz));
+  cabin.add(box(0.46, 0.1, 0.48, MATERIALS.rubber, cx - 0.22, cy + 0.84, cz));
+  cabin.add(box(0.1, 0.56, 0.46, MATERIALS.rubber, cx - 0.42, cy + 1.14, cz));
   // air conditioner on the roof
   cabin.add(box(0.8, 0.5, 0.8, MATERIALS.galvanised, cx - 0.6, cy + ch + 0.55, cz - 0.6));
   group.add(cabin);

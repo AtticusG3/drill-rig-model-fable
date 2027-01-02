@@ -473,6 +473,89 @@ export const LAYOUT = Object.freeze({
   mwdUnit: [-29.5, 0.02, 15],     // MWD / LWD unit next to it
   mudLab: [14.5, 0.02, -27],      // mud engineer lab beside the mud tanks
 
+  // Procedural crew figures (single source of truth for positions, facings, stances and PPE).
+  // All coordinates are chosen clear of moving rig gear, setback corridors, catwalk trough and truck routes.
+  crew: [
+    { id: 'driller', role: 'Driller', pos: [-6.05, 8.42, 2.0], yaw: Math.PI / 2, pose: 'seated', shirt: 'hiVisYellow', hat: 'white', harness: false },
+    { id: 'floorhand1', role: 'Floorhand', pos: [4.6, 8.0, 3.8], yaw: -2.35, pose: 'standingWatch', shirt: 'hiVisOrange', hat: 'yellow', harness: false },
+    { id: 'floorhand2', role: 'Floorhand', pos: [-3.8, 8.0, 4.4], yaw: 2.35, pose: 'signaling', shirt: 'hiVisYellow', hat: 'yellow', harness: false },
+    { id: 'derrickman', role: 'Derrickman', pos: [0, 35.0, 3.95], yaw: Math.PI, pose: 'harnessed', shirt: 'hiVisOrange', hat: 'red', harness: true, lanyardAnchor: [0, 36.05, 4.5] },
+    { id: 'mudEngineer', role: 'Mud Engineer', pos: [11.45, 0.02, -25.8], yaw: 1.45, pose: 'clipboard', shirt: 'hiVisYellow', hat: 'white', harness: false },
+    { id: 'siteCrewCatwalk', role: 'Roustabout (Catwalk)', pos: [-3.2, 0.02, 16.5], yaw: Math.PI / 2, pose: 'standingWatch', shirt: 'hiVisOrange', hat: 'green', harness: false },
+    { id: 'siteCrewOffices', role: 'Site Supervisor (Offices)', pos: [-15.0, 0.02, 20.5], yaw: -2.4, pose: 'clipboard', shirt: 'hiVisYellow', hat: 'white', harness: false },
+    { id: 'siteCrewToolCrib', role: 'Roustabout (Tool Crib)', pos: [23.2, 0.02, -23.5], yaw: 2.15, pose: 'standingWatch', shirt: 'hiVisOrange', hat: 'yellow', harness: false },
+  ],
+  // Spatial exclusion margins for start-up validation (src/validation.js)
+  crewExclusions: {
+    crewRadius: 0.35,             // m, personal clearance radius around each crew figure
+    rotaryMargin: 0.45,           // m, minimum clearance outside rotary table radius
+    roughneckBox: [-0.8, 5.2, -1.0, 2.8], // [minX, maxX, minZ, maxZ] iron roughneck track + mousehole slew sweep
+    setbackBox: [-2.35, 2.35, 1.5, 6.0],  // [minX, maxX, minZ, maxZ] setback stand banks + V-door swing lane
+    catwalkHalfX: 1.7,            // m, half-width of catwalk base + trough corridor
+    catwalkMargin: 0.4,           // m, minimum clearance outside catwalk corridor
+    routeMargin: 0.5,             // m, minimum clearance from swept truck routes (traffic.routes)
+  },
+  // Procedural working site clutter anchors (hoses, cables, drums, pallets, cones, tools/extinguishers)
+  clutter: {
+    hoses: [
+      { pos: [-4.05, 8.0, 5.25], yaw: 0.4, color: 'hoseYellow', radius: 0.40 },
+      { pos: [6.85, 8.0, -4.55], yaw: -0.9, color: 'hoseGreen', radius: 0.38 },
+      { pos: [9.8, 0.02, -22.5], yaw: 1.1, color: 'hoseYellow', radius: 0.46 },
+      { pos: [10.6, 0.02, -14.8], yaw: -0.5, color: 'hoseGreen', radius: 0.44 },
+    ],
+    cableRuns: [
+      // DD office toward grating walkway (with hi-vis cable protector ramps)
+      { points: [[-14.5, 0.02, 16.2], [-14.5, 0.02, 11.0], [-14.5, 0.02, 5.4]], protectors: [0.35, 0.72] },
+      // Toolpusher office to DD office
+      { points: [[-20.2, 0.02, 22.4], [-19.4, 0.02, 19.6], [-18.5, 0.02, 17.0]], protectors: [0.5] },
+      // Mud lab to mud tanks
+      { points: [[13.1, 0.02, -29.0], [10.8, 0.02, -29.0], [8.3, 0.02, -29.0]], protectors: [0.5] },
+    ],
+    drumPallets: [
+      { pos: [10.8, 0.02, -29.8], yaw: 0.05, drums: ['drumBlue', 'drumBlue', 'drumRed', 'drumGreen'] },
+      { pos: [10.8, 0.02, -31.5], yaw: -0.08, drums: ['drumGreen', 'drumBlue', 'drumGrey'] },
+      { pos: [10.4, 0.02, -23.8], yaw: 0.12, drums: ['drumRed', 'drumBlue', 'drumBlue'] },
+      { pos: [24.0, 0.02, -21.5], yaw: 0.04, drums: ['drumBlue', 'drumGrey', 'drumRed', 'drumBlue'] },
+      { pos: [-5.5, 0.02, 14.5], yaw: -0.15, drums: ['drumBlue', 'drumGrey'] },
+    ],
+    palletStacks: [
+      { pos: [16.8, 0.02, -22.2], yaw: 0.1, count: 3 },
+      { pos: [26.2, 0.02, -21.5], yaw: -0.06, count: 4 },
+      { pos: [-5.5, 0.02, 16.0], yaw: 0.08, count: 2 },
+    ],
+    cones: [
+      // Drill floor stair landings and setback perimeter (clear of moving gear)
+      [7.35, 8.0, -3.55], [7.35, 8.0, -5.45],
+      [-7.35, 8.0, 3.55], [-7.35, 8.0, 5.45],
+      [2.65, 8.0, 4.15], [-2.65, 8.0, 4.15],
+      // Ground stair approaches
+      [16.8, 0.02, -3.4], [16.8, 0.02, -5.6],
+      [-16.8, 0.02, 3.4], [-16.8, 0.02, 5.6],
+      // Catwalk safety perimeter
+      [-2.55, 0.02, 10.5], [-2.55, 0.02, 19.5], [-2.55, 0.02, 28.5],
+      // Mud area hazard markers
+      [9.2, 0.02, -16.5], [9.2, 0.02, -27.5], [12.5, 0.02, -22.2],
+      // Office walkway perimeter
+      [-13.5, 0.02, 18.5], [-19.5, 0.02, 27.2],
+    ],
+    extinguishers: [
+      // Drill floor: beside red box, driller's cabin exterior, rust box
+      { pos: [7.55, 8.0, 4.55], yaw: -Math.PI / 2 },
+      { pos: [-4.38, 8.0, 0.85], yaw: Math.PI / 2 },
+      { pos: [3.65, 8.0, -5.2], yaw: 0 },
+      // Pad: mud lab, DD office, tool crib
+      { pos: [11.6, 0.02, -24.3], yaw: Math.PI / 2 },
+      { pos: [-13.2, 0.02, 17.4], yaw: 0 },
+      { pos: [25.0, 0.02, -23.65], yaw: 0 },
+    ],
+    toolRacks: [
+      // Drill floor tool racks & spare gear beside existing floor boxes
+      { pos: [6.45, 8.0, -5.15], yaw: 0, kind: 'rack' },
+      { pos: [5.55, 8.0, 4.95], yaw: Math.PI, kind: 'gearCluster' },
+      { pos: [3.95, 8.0, 5.2], yaw: Math.PI, kind: 'gearCluster' },
+    ],
+  },
+
   /* ---------------------------------------------------------------- */
   /*  Well, hydraulics and trip tank (stage 7). Generic well: every     */
   /*  value here is an assumption unless a source is given.             */

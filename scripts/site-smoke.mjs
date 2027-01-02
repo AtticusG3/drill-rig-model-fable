@@ -32,6 +32,7 @@ const { buildAuxiliary } = await imp('../src/rig/auxiliary.js');
 const { buildThirdParty } = await imp('../src/rig/thirdParty.js');
 const { buildDrillString } = await imp('../src/rig/drillString.js');
 const { buildFloorEquipment } = await imp('../src/rig/floorEquipment.js');
+const { buildCrewAndClutter } = await imp('../src/rig/crewAndClutter.js');
 const { buildEnvironment, makeSkyEnvScene } = await imp('../src/environment.js');
 const { ParticleSystem } = await imp('../src/site/particles.js');
 const { buildTraffic } = await imp('../src/site/vehicles.js');
@@ -52,16 +53,17 @@ makeSkyEnvScene();
 const mast = buildMast(), sub = buildSubstructure(), hoist = buildHoistingAssembly(mast), drawworks = buildDrawworks(mast);
 const bop = buildWellControl(), pipe = buildPipeHandling(), mud = buildMudSystem(hoist, bop), aux = buildAuxiliary(), string = buildDrillString(), floor = buildFloorEquipment();
 const thirdParty = buildThirdParty();
+const crewClutter = buildCrewAndClutter();
 const rigGroup = new THREE.Group();
 rigGroup.add(mast.group, sub.group, floor.group, hoist.group, hoist.linkGroup, hoist.lines, hoist.serviceLoop.mesh, string.group, drawworks.group, drawworks.fastLine, bop.group);
-scene.add(rigGroup, pipe.group, mud.group, aux.group, thirdParty.group);
+scene.add(rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group);
 const particles = new ParticleSystem(900);
 const traffic = buildTraffic(particles);
 const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 createLabels(scene, hoist);
 const site = { enabled: true, time: 0 };
-const rig = { scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group] };
+const rig = { scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, crewClutter, traffic, wildlife, env, site, obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group] };
 const animator = new RigAnimator(rig); rig.animator = animator;
 animator.setMode('drilling');     // same start-up state as the app
 
