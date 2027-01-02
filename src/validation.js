@@ -212,6 +212,58 @@ export function runValidation(rig) {
       parts2.push(`${route.kind} truck route: min clearance ${fmt(c.min)} m${c.where ? ` at (${fmt(c.where[0])}, ${fmt(c.where[1])})` : ''}`);
     }
     check('Truck routes clear of fixed equipment', worst > 0.3, parts2.join('; '));
+
+    /* ---- crew & clutter clearance against moving gear and truck routes ---- */
+    const ex = L.crewExclusions;
+    const rCrew = ex.crewRadius;
+    const [rnX0, rnX1, rnZ0, rnZ1] = ex.roughneckBox;
+    const [sbX0, sbX1, sbZ0, sbZ1] = ex.setbackBox;
+    const hits = [];
+    let minRoute = Infinity;
+    const inRect = (x, z, x0, x1, z0, z1, pad) =>
+      x > x0 - pad && x < x1 + pad && z > z0 - pad && z < z1 + pad;
+
+    for (const c of L.crew) {
+      const [x, y, z] = c.pos;
+      if (Math.abs(y - L.floorY) < 1.0) {
+        // Drill floor: clear of rotary table, iron roughneck track/sweep, setback stand corridor
+        const dRotary = Math.hypot(x, z) - L.rotaryRadius - rCrew;
+        if (dRotary < ex.rotaryMargin) hits.push(`${c.id} too close to rotary (${fmt(dRotary)} m)`);
+        if (inRect(x, z, rnX0, rnX1, rnZ0, rnZ1, rCrew)) hits.push(`${c.id} inside iron roughneck sweep`);
+        if (inRect(x, z, sbX0, sbX1, sbZ0, sbZ1, rCrew)) hits.push(`${c.id} inside setback stand corridor`);
+      } else if (y < 2.0) {
+        // Pad ground: clear of catwalk trough and all vehicle routes
+        if (inRect(x, z, -ex.catwalkHalfX, ex.catwalkHalfX, L.catwalkZ0, L.catwalkZ1, rCrew + ex.catwalkMargin)) {
+          hits.push(`${c.id} inside catwalk trough corridor`);
+        }
+        const cb = new THREE.Box3(
+          new THREE.Vector3(x - rCrew, y, z - rCrew),
+          new THREE.Vector3(x + rCrew, y + 1.8, z + rCrew),
+        );
+        for (const route of Object.values(rig.traffic.routes)) {
+          const rc = routeClearance(route, [cb]);
+          minRoute = Math.min(minRoute, rc.min);
+          if (rc.min <= ex.routeMargin) hits.push(`${c.id} too close to ${route.kind} route (${fmt(rc.min)} m)`);
+        }
+      }
+    }
+    // Also verify drill-floor clutter anchors stay outside rotary, iron roughneck sweep, and setback corridor
+    const floorProps = [
+      ...L.clutter.hoses.map((h, i) => [`hose[${i}]`, h.pos, h.radius]),
+      ...L.clutter.cones.map((p, i) => [`cone[${i}]`, p, 0.2]),
+      ...L.clutter.extinguishers.map((e, i) => [`ext[${i}]`, e.pos, 0.15]),
+      ...L.clutter.toolRacks.map((t, i) => [`toolRack[${i}]`, t.pos, 0.45]),
+    ].filter(([, p]) => Math.abs(p[1] - L.floorY) < 1.0);
+    for (const [label, [x, , z], r] of floorProps) {
+      if (Math.hypot(x, z) - L.rotaryRadius - r < 0.25) hits.push(`${label} too close to rotary`);
+      if (inRect(x, z, rnX0, rnX1, rnZ0, rnZ1, r)) hits.push(`${label} inside iron roughneck sweep`);
+      if (inRect(x, z, sbX0, sbX1, sbZ0, sbZ1, r)) hits.push(`${label} inside setback corridor`);
+    }
+    check(
+      'Crew and clutter clear of moving gear and truck routes',
+      hits.length === 0,
+      hits.length ? hits.join('; ') : `${L.crew.length} crew & ${floorProps.length} floor props clear (min ground-crew route clearance ${fmt(minRoute)} m)`,
+    );
   }
 
   /* ---- report ---- */

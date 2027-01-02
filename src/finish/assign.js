@@ -89,7 +89,7 @@ export function genericFinish(m) {
  * Wildlife, the calendar props and the terrain and plants are left as they are.
  */
 export const FINISHED_ROOTS = new Set(['Mast', 'Substructure', 'FloorEquipment', 'HoistingAssembly', 'ElevatorLinks', 'Drawworks',
-  'BOPStack', 'PipeHandling', 'MudSystem', 'Auxiliary', 'ThirdPartyServices', 'DrillString', 'SiteTraffic', 'RigLights']);
+  'BOPStack', 'PipeHandling', 'MudSystem', 'Auxiliary', 'ThirdPartyServices', 'DrillString', 'SiteTraffic', 'RigLights', 'CrewAndClutter']);
 
 /** Give the shared materials in src/materials.js their finishes from the table. */
 export function finishSharedMaterials(materials) {

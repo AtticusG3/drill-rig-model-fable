@@ -12,6 +12,7 @@ import { buildAuxiliary } from './rig/auxiliary.js';
 import { buildThirdParty } from './rig/thirdParty.js';
 import { buildDrillString } from './rig/drillString.js';
 import { buildFloorEquipment } from './rig/floorEquipment.js';
+import { buildCrewAndClutter } from './rig/crewAndClutter.js';
 import { ParticleSystem } from './site/particles.js';
 import { buildTraffic } from './site/vehicles.js';
 import { buildWildlife } from './site/wildlife.js';
@@ -57,11 +58,12 @@ const aux = buildAuxiliary();
 const thirdParty = buildThirdParty();
 const string = buildDrillString();
 const floor = buildFloorEquipment();
+const crewClutter = buildCrewAndClutter();
 
 const rigGroup = new THREE.Group();
 rigGroup.name = 'Rig';
 rigGroup.add(mast.group, sub.group, floor.group, hoist.group, hoist.linkGroup, hoist.lines, hoist.serviceLoop.mesh, string.group, drawworks.group, drawworks.fastLine, bop.group);
-scene.add(rigGroup, pipe.group, mud.group, aux.group, thirdParty.group);
+scene.add(rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group);
 
 // deadline: crown deadline sheave -> deadline anchor on the drill floor (+X)
 {
@@ -77,8 +79,8 @@ const wildlife = buildWildlife(particles);
 scene.add(traffic.group, wildlife.group, particles.points);
 const site = { enabled: true, time: 0 };
 // stage 5: finish the parts left unmerged, and bake the pad's tyre tracks, mud, oil and contact shade
-finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group]);
-buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group]) });
+finishUnmerged([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group, traffic.group]);
+buildPadMask({ routes: traffic.routes, boxes: collectBoxes([rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group]) });
 const sky = createNightSky({ scene, skyMat: env.skyMat, search: location.search });
 const dayNight = createDayNight({ scene, renderer, sun, hemi, ambient, skyMat: env.skyMat, envSky, bakeEnvironment: setEnvironmentFrom, particles, wildlife, sky });
 
@@ -95,8 +97,8 @@ const live = { validator, driver: new LiveDriver(validator), client: new Telemet
 
 const labels = createLabels(scene, hoist);
 const rig = {
-  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, sky, live,
-  obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group],
+  scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, crewClutter, traffic, wildlife, env, site, dayNight, sky, live,
+  obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, crewClutter.group],
 };
 const animator = new RigAnimator(rig);
 rig.animator = animator;
