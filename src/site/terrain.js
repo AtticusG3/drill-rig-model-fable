@@ -35,7 +35,7 @@ function reliefWeight(x, z, padDist) {
  * Ground height: the old low frequency swell, zero inside the pad so the rig sits on flat ground,
  * plus the country relief from src/site/country/land.js away from the pad, road and bore.
  */
-export function terrainHeight(x, z) {
+export function terrainHeight(x, z, info) {
   const padHalfX = LAYOUT.siteX / 2 + 6;
   const padHalfZ = LAYOUT.siteZ / 2 + 6;
   const dx = Math.max(0, Math.abs(x) - padHalfX);
@@ -45,7 +45,7 @@ export function terrainHeight(x, z) {
   const n = Math.sin(x * 0.021) * Math.cos(z * 0.017) * 0.8 + Math.sin(x * 0.053 + z * 0.031) * 0.35 + Math.cos(z * 0.044 - x * 0.012) * 0.25;
   const base = n * blend * 1.1;
   const w = reliefWeight(x, z, d);
-  return w === 0 ? base : base + w * landRelief(x, z);
+  return w === 0 ? base : base + w * landRelief(x, z, info);
 }
 
 /** Smooth value noise in 0..1 (used for ground colour patches and vegetation density). */

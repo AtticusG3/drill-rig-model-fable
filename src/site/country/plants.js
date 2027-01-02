@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { registerMaterial } from '../../materials.js';
 import { mulberry32, terrainHeight, insidePad, nearRoad, STOCK_BORE } from '../terrain.js';
-import { landInfo, creekOffset, creekZ, creekSection } from './land.js';
+import { landWoodland, landGravel, landGravelFromWash, landMound, landRock, landGrass, landGreen, creekOffset, creekZ, creekSection } from './land.js';
 import { trackDistance } from './tracks.js';
 import { stationMask, STATION, rectField, stationPoint } from './layout.js';
 import { STATION_TREES } from './station.js';
@@ -238,21 +238,25 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     const [x, z] = ring(70, 1000, 0.65);
     if (keepClear(x, z, 14)) continue;
     if (stationMask(x, z) > 0.2) continue;
-    const L = landInfo(x, z);
-    const d = woodland(x, z, L);
-    if (rnd() > d * 0.24) continue;
+    const accept = rnd();
+    // woodland <= 1.50506 + creekNear * 0.6, so d * 0.24 <= 0.5053 (<= 0.3613 when off >= 45)
+    if (accept > 0.5053) continue;
     const off = Math.abs(creekOffset(x, z));
+    if (off >= 45 && accept > 0.3613) continue;
+    const L = landWoodland(x, z, off);
+    const d = woodland(x, z, L);
+    if (accept > d * 0.24) continue;
     let kind;
     const pick = rnd();
     if (off < 22) kind = pick < 0.5 ? 'creekGum' : pick < 0.8 ? 'poplarBox' : 'deadTree';
-    else if (L.gravel > 0.4) kind = pick < 0.82 ? 'ironbark' : 'deadTree';
+    else if (landGravel(x, z, L.wash, L.scald) > 0.4) kind = pick < 0.82 ? 'ironbark' : 'deadTree';
     else kind = pick < 0.52 ? 'ironbark' : pick < 0.82 ? 'poplarBox' : pick < 0.95 ? 'deadTree' : 'bottleTree';
     // bottle trees are a scattered few, not a stand
     if (kind === 'bottleTree' && rnd() < 0.55) kind = 'ironbark';
     const [h0, h1] = K[kind].h;
     const h = h0 + Math.pow(rnd(), 1.3) * (h1 - h0);
     const wide = kind === 'bottleTree' ? 0.95 + rnd() * 0.3 : 0.85 + rnd() * 0.4;
-    const y = terrainHeight(x, z);
+    const y = terrainHeight(x, z, L);
     _c.copy(leafTone).offsetHSL((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.12);
     const lean = kind === 'creekGum' ? 0.05 + rnd() * 0.12 : rnd() * 0.05;
     batch[kind].add(Math.floor(rnd() * 8), x, y - 0.05, z, rnd() * Math.PI * 2, h * wide, h, h * wide, _c, lean, rnd() * 6.28);
@@ -309,9 +313,14 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     const [x, z] = ring(62, 800, 0.9);
     if (keepClear(x, z, 14)) continue;
     if (stationMask(x, z) > 0.5) continue;
-    const L = landInfo(x, z);
+    const accept = rnd();
+    // (0.2 + woodland * 0.8) * 0.3 <= 0.5653 (<= 0.4213 when off >= 45)
+    if (accept > 0.5653) continue;
+    const off = Math.abs(creekOffset(x, z));
+    if (off >= 45 && accept > 0.4213) continue;
+    const L = landWoodland(x, z, off);
     const d = 0.2 + woodland(x, z, L) * 0.8;
-    if (rnd() > d * 0.3) continue;
+    if (accept > d * 0.3) continue;
     const pick = rnd();
     let kind = pick < 0.62 ? 'sapling' : pick < 0.9 ? 'wattle' : 'pear';
     // the wattle grows in drifts along verges and woodland edges, so let it gather where noise says
@@ -322,7 +331,7 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     // saplings vary from sage to fresh green to dark through instance tint
     if (kind === 'sapling') _c.setHSL(0.18 + rnd() * 0.12, 0.25 + rnd() * 0.3, 0.42 + rnd() * 0.25);
     else _c.copy(white).offsetHSL((rnd() - 0.5) * 0.02, 0, (rnd() - 0.5) * 0.14);
-    batch[kind].add(Math.floor(rnd() * 8), x, terrainHeight(x, z) - 0.03, z, rnd() * 6.28, h * w, h, h * w, _c);
+    batch[kind].add(Math.floor(rnd() * 8), x, terrainHeight(x, z, L) - 0.03, z, rnd() * 6.28, h * w, h, h * w, _c);
   }
   // wattle drifts beside the tracks, as in the station photos
   for (let i = 0; i < 1800; i++) {
@@ -342,7 +351,7 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     const [x, z] = ring(58, 480, 1.4);
     if (keepClear(x, z, 4)) continue;
     if (stationMask(x, z) > 0.3) continue;
-    const L = landInfo(x, z);
+    const L = landMound(x, z);
     if (L.creekBed > 0.1 || L.wash > 0.4) continue;
     // uneven: patches of many, wide stretches of none
     const patch = fbm(x, z, 55, 305, 3);
@@ -350,9 +359,10 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
     const u = rnd();
     const h = u < 0.78 ? 0.08 + rnd() * 0.22 : u < 0.965 ? 0.3 + rnd() * 0.6 : u < 0.995 ? 0.9 + rnd() * 0.6 : 1.5 + rnd() * 0.5;
     const r = h < 0.3 ? 0.55 + rnd() * 0.5 : 0.42 + rnd() * 0.3;
+    const gravel = landGravelFromWash(x, z, L.wash);
     // matte red-brown to orange-brown, sometimes darker where the soil is ironstone
-    _c.setHSL(0.045 + rnd() * 0.02, 0.5 + rnd() * 0.12, 0.33 + rnd() * 0.08 - L.gravel * 0.06, THREE.SRGBColorSpace);
-    batch.mound.add((h > 0.45 ? 0 : 2) + Math.floor(rnd() * 2), x, terrainHeight(x, z) - 0.02, z, rnd() * 6.28, h * r * (0.85 + rnd() * 0.3), h, h * r * (0.85 + rnd() * 0.3), _c, rnd() * 0.08, rnd() * 6.28);
+    _c.setHSL(0.045 + rnd() * 0.02, 0.5 + rnd() * 0.12, 0.33 + rnd() * 0.08 - gravel * 0.06, THREE.SRGBColorSpace);
+    batch.mound.add((h > 0.45 ? 0 : 2) + Math.floor(rnd() * 2), x, terrainHeight(x, z, L) - 0.02, z, rnd() * 6.28, h * r * (0.85 + rnd() * 0.3), h, h * r * (0.85 + rnd() * 0.3), _c, rnd() * 0.08, rnd() * 6.28);
     moundHeights.push(h);
   }
 
@@ -361,15 +371,19 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
   for (let i = 0; i < 9000 && rocks < 340; i++) {
     const [x, z] = ring(60, 500, 1.2);
     if (keepClear(x, z, 4)) continue;
-    const L = landInfo(x, z);
+    const accept = rnd();
+    const off = Math.abs(creekOffset(x, z));
+    // outside the creek, creekBed is 0 and gravel <= 1 - wash, so w <= 0.82
+    if (off >= 20 && accept > 0.82 + 1e-12) continue;
+    const L = landRock(x, z, off);
     const w = L.gravel * 0.8 + L.wash * 0.6 + L.creekBed * 0.5 + 0.02;
-    if (rnd() > w) continue;
+    if (accept > w) continue;
     rocks++;
     const sc = 0.08 + Math.pow(rnd(), 2.6) * 0.5;
     const ironstone = L.creekBed < 0.3;
     if (ironstone) _c.setHSL(0.03 + rnd() * 0.02, 0.45, 0.2 + rnd() * 0.1, THREE.SRGBColorSpace);
     else _c.setHSL(0.07 + rnd() * 0.02, 0.25, 0.5 + rnd() * 0.12, THREE.SRGBColorSpace);
-    batch.rock.add(Math.floor(rnd() * 8), x, terrainHeight(x, z) + sc * 0.1, z, rnd() * 6.28, sc, sc, sc * (0.7 + rnd() * 0.6), _c, rnd() * 0.3, rnd() * 6.28);
+    batch.rock.add(Math.floor(rnd() * 8), x, terrainHeight(x, z, L) + sc * 0.1, z, rnd() * 6.28, sc, sc, sc * (0.7 + rnd() * 0.6), _c, rnd() * 0.3, rnd() * 6.28);
   }
 
   /* ---- pale fallen branches, under trees and in the creek ---- */
@@ -392,15 +406,23 @@ export function buildPlants({ nearMargin, grassMaterial, grassGeometry }) {
   for (let i = 0; i < 90000 && grass.near.length + grass.far.length < 8000; i++) {
     const [x, z] = ring(57, 460, 1.3);
     if (keepClear(x, z, 2)) continue;
-    const L = landInfo(x, z);
     // fade out with distance rather than stopping at a line
     const far = THREE.MathUtils.smoothstep(Math.hypot(x, z), 300, 460);
-    if (rnd() > (L.cover * 0.95 + L.creekBank * 0.3) * (1 - far)) continue;
-    const isGreen = rnd() < 0.18 + L.green * 0.55;
+    const scale = 1 - far;
+    const accept = rnd();
+    // upper bound before any noise: cover <= 1 and creekBank <= 1
+    if (accept > 1.25 * scale + 1e-12) continue;
+    const off = Math.abs(creekOffset(x, z));
+    // outside the creek, creekBank is 0 so probability <= 0.95 * (1 - far)
+    if (off >= 20 && accept > 0.95 * scale + 1e-12) continue;
+    const L = landGrass(x, z, off);
+    if (accept > (L.cover * 0.95 + L.creekBank * 0.3) * scale) continue;
+    const green = landGreen(x, z, L.creekNear, L.wash);
+    const isGreen = rnd() < 0.18 + green * 0.55;
     _c.copy(isGreen ? (rnd() < 0.5 ? greenC : greenDark) : straw).offsetHSL((rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.14);
     // tussocks are knee-high where the cover is thick, short and thin on eroded ground
     const sc = (0.35 + rnd() * 0.45) * (0.55 + L.cover * 0.75);
-    const item = { x, y: terrainHeight(x, z) - 0.03, z, r: rnd() * Math.PI, sx: sc * 1.4, sy: sc * (1.2 + rnd() * 0.5), c: _c.clone() };
+    const item = { x, y: terrainHeight(x, z, L) - 0.03, z, r: rnd() * Math.PI, sx: sc * 1.4, sy: sc * (1.2 + rnd() * 0.5), c: _c.clone() };
     (insidePad(x, z, nearMargin) ? grass.near : grass.far).push(item);
   }
   const grassMeshes = [];

@@ -57,8 +57,7 @@ const _a = new THREE.Color();
 const _b = new THREE.Color();
 
 /** Ground colour at a point, linear RGB written into `out`. */
-function groundColour(x, z, out) {
-  const L = landInfo(x, z);
+function groundColour(x, z, out, L = landInfo(x, z)) {
   const tint = soilTint(x, z);
   out.copy(SOIL_RED).lerp(SOIL_TAUPE, THREE.MathUtils.smoothstep(tint, 0.3, 0.75) * 0.8);
   // fine mottle so no two square metres match
@@ -136,10 +135,11 @@ export function buildGround() {
     const z = lines[j];
     for (let i = 0; i < n; i++) {
       const x = lines[i];
+      const L = landInfo(x, z);
       pos[k * 3] = x;
-      pos[k * 3 + 1] = terrainHeight(x, z);
+      pos[k * 3 + 1] = terrainHeight(x, z, L);
       pos[k * 3 + 2] = z;
-      groundColour(x, z, c);
+      groundColour(x, z, c, L);
       col[k * 3] = c.r;
       col[k * 3 + 1] = c.g;
       col[k * 3 + 2] = c.b;
@@ -158,8 +158,13 @@ export function buildGround() {
       const d = a + n;
       const e = d + 1;
       // alternate the diagonal so long straight creases do not line up
-      if ((i + j) & 1) idx.set([a, d, b, b, d, e], q);
-      else idx.set([a, d, e, a, e, b], q);
+      if ((i + j) & 1) {
+        idx[q] = a; idx[q + 1] = d; idx[q + 2] = b;
+        idx[q + 3] = b; idx[q + 4] = d; idx[q + 5] = e;
+      } else {
+        idx[q] = a; idx[q + 1] = d; idx[q + 2] = e;
+        idx[q + 3] = a; idx[q + 4] = e; idx[q + 5] = b;
+      }
       q += 6;
     }
   }

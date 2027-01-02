@@ -33,9 +33,9 @@ export function creekSection(x) {
 
 /* ---------------- Washouts, scalds, gravel ---------------- */
 // Washouts form along the drainage grain and gather towards the creek.
-function washoutField(x, z) {
+function washoutField(x, z, off = Math.abs(creekOffset(x, z))) {
   const zone = smooth(0.5, 0.64, fbm(x, z, 260, 31, 3));
-  const nearCreek = 1 - smooth(60, 230, Math.abs(creekOffset(x, z)));
+  const nearCreek = 1 - smooth(60, 230, off);
   const mask = clamp01(zone + nearCreek * 0.7);
   if (mask <= 0) return 0;
   const n = grainNoise(x, z, 150, 33, 3);
@@ -57,16 +57,18 @@ function gravelField(x, z) {
 /**
  * Relief added to the base terrain, in metres (negative cuts down). The caller in terrain.js
  * fades it out over the pad, the access road and the stock bore so they stay exactly as they were.
+ * Optional `info` reuses precomputed `off`, `wash`, and `creekSec` from `landInfo` or narrow helpers.
  */
-export function landRelief(x, z) {
+export function landRelief(x, z, info) {
   const gentle = (fbm(x, z, 110, 11, 3) - 0.5) * 0.9 + (fbm(x, z, 28, 12, 2) - 0.5) * 0.18;
-  const wash = washoutField(x, z) * (0.55 + 0.45 * vnoise(x / 70, z / 70, 35));
+  const off = info && info.off !== undefined ? info.off : Math.abs(creekOffset(x, z));
+  const washVal = info && info.wash !== undefined ? info.wash : washoutField(x, z, off);
+  const wash = washVal > 0 ? washVal * (0.55 + 0.45 * vnoise(x / 70, z / 70, 35)) : 0;
   let h = gentle - wash;
   // the station sits on graded, settled ground
   h *= 1 - stationMask(x, z);
-  const off = Math.abs(creekOffset(x, z));
   if (off < 14) {
-    const s = creekSection(x);
+    const s = (info && info.creekSec) || creekSection(x);
     // steep crumbling banks: the cut drops fast just inside the bank top
     const cut = 1 - Math.pow(smooth(s.bed, s.top, off + (vnoise(x / 3, z / 3, 74) - 0.5) * 0.9), 0.6);
     h -= s.depth * cut;
@@ -76,19 +78,20 @@ export function landRelief(x, z) {
 
 /**
  * Surface description at a point, every field 0..1: what the ground is made of there and how much
- * grass grows on it.
+ * grass grows on it. Also exposes `off` and `creekSec` so `landRelief` can reuse them.
  */
 export function landInfo(x, z) {
-  const wash = washoutField(x, z);
+  const off = Math.abs(creekOffset(x, z));
+  const wash = washoutField(x, z, off);
   const scald = scaldField(x, z) * (1 - wash);
   const gravel = gravelField(x, z) * (1 - scald) * (1 - wash);
-  const off = Math.abs(creekOffset(x, z));
   let creekBed = 0;
   let creekBank = 0;
+  let creekSec = null;
   if (off < 20) {
-    const s = creekSection(x);
-    creekBed = 1 - smooth(s.bed * 0.7, s.bed + 0.8, off);
-    creekBank = (1 - smooth(s.top, s.top + 5, off)) * (1 - creekBed);
+    creekSec = creekSection(x);
+    creekBed = 1 - smooth(creekSec.bed * 0.7, creekSec.bed + 0.8, off);
+    creekBank = (1 - smooth(creekSec.top, creekSec.top + 5, off)) * (1 - creekBed);
   }
   const creekNear = 1 - smooth(10, 45, off);
   // station ground: lawn round the houses, bare yards and shed apron, dam water and spoil
@@ -102,7 +105,92 @@ export function landInfo(x, z) {
   const open = (1 - scald * 0.9) * (1 - wash * 0.85) * (1 - gravel * 0.55) * (1 - creekBed) * (1 - bare) * (1 - dam);
   const cover = clamp01((0.3 + 0.75 * fbm(x, z, 85, 61, 3) + creekNear * 0.25 + creekBank * 0.3) * open);
   const green = clamp01(fbm(x, z, 55, 62, 3) * 1.15 - 0.25 + creekNear * 0.45 + wash * 0.15);
-  return { wash, scald, gravel, creekBed, creekBank, creekNear, cover, green, lawn, bare, dam };
+  return { wash, scald, gravel, creekBed, creekBank, creekNear, cover, green, lawn, bare, dam, off, creekSec };
+}
+
+/** Narrow land query for woodland placement (trees and shrubs). */
+export function landWoodland(x, z, off = Math.abs(creekOffset(x, z))) {
+  let creekBed = 0;
+  let creekSec = null;
+  if (off < 20) {
+    creekSec = creekSection(x);
+    creekBed = 1 - smooth(creekSec.bed * 0.7, creekSec.bed + 0.8, off);
+  }
+  const creekNear = 1 - smooth(10, 45, off);
+  const wash = washoutField(x, z, off);
+  const scald = scaldField(x, z) * (1 - wash);
+  return { off, wash, scald, creekBed, creekNear, creekSec };
+}
+
+/** Lazy gravel query given precomputed wash and scald (matches landInfo.gravel). */
+export function landGravel(x, z, wash, scald) {
+  return gravelField(x, z) * (1 - scald) * (1 - wash);
+}
+
+/** Lazy gravel query given only precomputed wash (for termite mounds after acceptance). */
+export function landGravelFromWash(x, z, wash) {
+  const scald = scaldField(x, z) * (1 - wash);
+  return gravelField(x, z) * (1 - scald) * (1 - wash);
+}
+
+/** Narrow land query for termite mound placement: checks creekBed before evaluating washoutField. */
+export function landMound(x, z) {
+  const off = Math.abs(creekOffset(x, z));
+  let creekBed = 0;
+  let creekSec = null;
+  if (off < 20) {
+    creekSec = creekSection(x);
+    creekBed = 1 - smooth(creekSec.bed * 0.7, creekSec.bed + 0.8, off);
+    if (creekBed > 0.1) return { off, creekBed, wash: 0, creekSec };
+  }
+  const wash = washoutField(x, z, off);
+  return { off, creekBed, wash, creekSec };
+}
+
+/** Narrow land query for rock placement: gravel, wash, and creekBed only. */
+export function landRock(x, z, off = Math.abs(creekOffset(x, z))) {
+  let creekBed = 0;
+  let creekSec = null;
+  if (off < 20) {
+    creekSec = creekSection(x);
+    creekBed = 1 - smooth(creekSec.bed * 0.7, creekSec.bed + 0.8, off);
+  }
+  const wash = washoutField(x, z, off);
+  const scald = scaldField(x, z) * (1 - wash);
+  const gravel = gravelField(x, z) * (1 - scald) * (1 - wash);
+  return { gravel, wash, creekBed, off, creekSec };
+}
+
+/** Narrow land query for grass cover: skips lawn and green (compute green lazily via landGreen). */
+export function landGrass(x, z, off = Math.abs(creekOffset(x, z))) {
+  let creekBed = 0;
+  let creekBank = 0;
+  let creekSec = null;
+  if (off < 20) {
+    creekSec = creekSection(x);
+    creekBed = 1 - smooth(creekSec.bed * 0.7, creekSec.bed + 0.8, off);
+    creekBank = (1 - smooth(creekSec.top, creekSec.top + 5, off)) * (1 - creekBed);
+  }
+  const creekNear = 1 - smooth(10, 45, off);
+  let bare = 0;
+  if (Math.abs(x - STATION.x) < 260 && Math.abs(z - STATION.z) < 260) {
+    bare = Math.max(rectField(x, z, STATION, -40, 50, 70, 150, 10), rectField(x, z, STATION, -20, 60, 30, 70, 8) * 0.85);
+  }
+  const dam = rectField(x, z, DAM, -DAM.hx - 14, DAM.hx + 14, -DAM.hz - 14, DAM.hz + 14, 4);
+  const wash = washoutField(x, z, off);
+  let cover = 0;
+  if (creekBed < 1 && bare < 1 && dam < 1) {
+    const scald = scaldField(x, z) * (1 - wash);
+    const gravel = gravelField(x, z) * (1 - scald) * (1 - wash);
+    const open = (1 - scald * 0.9) * (1 - wash * 0.85) * (1 - gravel * 0.55) * (1 - creekBed) * (1 - bare) * (1 - dam);
+    cover = clamp01((0.3 + 0.75 * fbm(x, z, 85, 61, 3) + creekNear * 0.25 + creekBank * 0.3) * open);
+  }
+  return { cover, creekBank, creekNear, wash, off, creekSec };
+}
+
+/** Lazy grass greenness query (matches landInfo.green). */
+export function landGreen(x, z, creekNear, wash) {
+  return clamp01(fbm(x, z, 55, 62, 3) * 1.15 - 0.25 + creekNear * 0.45 + wash * 0.15);
 }
 
 /** Low frequency soil tint 0..1: red-orange to a duller taupe red-brown (as seen from the air). */
