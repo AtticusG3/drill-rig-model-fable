@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight, WIND, mulberry32, insidePad } from '../terrain.js';
 import { SPECIES, buildBirdKind, birdCoat } from './birds.js';
+import { buildBrolgaKind, brolgaCoat, brolgaPair } from './brolga.js';
 import { STOCK_BORE } from '../../environment.js';
 
 /*
@@ -17,11 +18,14 @@ import { STOCK_BORE } from '../../environment.js';
  *                       early morning and late afternoon
  *   cockatiel           a group of 8, fast and direct, morning and afternoon
  *   Bourke's parrot     a group of 6, drinking at the bore in the half light of dawn and dusk
- *   brolga              a pair near the bore, walking and feeding; they fly off now and then
+ *   brolga              a pair on open ground below the bore, walking and feeding; they fly off
+ *                       now and then, circle and come back in to land (src/site/animals/brolga.js)
  *
  * Every flock moves on its own path and never comes lower than 6 m over the pad. Flocks are drawn
  * one instanced kind per body plan (parrot, cockatoo, kite, crane), so four draw calls carry every
- * bird. They have their own random stream and do not touch the herds or the site trace.
+ * bird. They have their own random stream and do not touch the herds or the site trace. The
+ * brolgas walk, feed and fly from a stream of their own (brolgaPair); they still make the draws
+ * from the flocks' stream that they always made, at the same moments, so no other flock changes.
  */
 
 const H = (h) => h;      // hours, for readability
@@ -37,6 +41,14 @@ const FLOCKS = [
 ];
 const SHAPE_OF = (sp) => SPECIES[sp].shape;
 const WATER = new THREE.Vector2(STOCK_BORE.x + 7, STOCK_BORE.z - 5);       // the trough where the parrots drink
+/*
+ * The brolgas' feeding ground: open ground below the bore, 13 m or more from any tree, sapling or
+ * termite mound (country/plants.js), nearly flat (under 0.5 degrees), at the far edge of the
+ * cattle's usual ground, and 30 m or more from the windmill, tank and trough. The pair feed on
+ * patches 4.75 m either side of it and take off and land into the wind.
+ */
+const BROLGA_GROUND = { x: STOCK_BORE.x + 2, z: STOCK_BORE.z + 34 };
+const INTO_WIND = { x: -WIND.x, z: -WIND.z };
 
 const inHours = (hours, h) => hours.some(([a, b]) => h >= a && h < b);
 
@@ -54,7 +66,9 @@ export function buildBirds(group) {
   const kinds = {};
   for (const shape of ['parrot', 'cockatoo', 'kite', 'crane']) {
     const rows = FLOCKS.filter((f) => SHAPE_OF(f.sp) === shape).reduce((n, f) => n + f.n, 0);
-    kinds[shape] = buildBirdKind(shape, rows, { castShadow: shape === 'kite' || shape === 'crane', nearDistance: shape === 'crane' ? 60 : 35 });
+    // the brolgas have their own skeleton, with knees, toes and a jointed neck
+    kinds[shape] = shape === 'crane' ? buildBrolgaKind(rows, { nearDistance: 60 })
+      : buildBirdKind(shape, rows, { castShadow: shape === 'kite', nearDistance: 35 });
     group.add(...kinds[shape].meshes);
   }
   const flocks = FLOCKS.map((f) => {
@@ -68,16 +82,20 @@ export function buildBirds(group) {
         species: f.sp, scale: sp.length * (0.92 + rnd() * 0.16), flap: rnd(), glideNow: 0, bank: 0, climb: 0, perch: 0,
         px: 0, py: -100, pz: 0, heading: 0, hidden: true,
         off: new THREE.Vector3((rnd() - 0.5), (rnd() - 0.5) * 0.4, (rnd() - 0.5)), phase: rnd() * 6.3,
-        pos: new THREE.Vector3(), v: new THREE.Vector3(), colours: birdCoat(sp),
+        pos: new THREE.Vector3(), v: new THREE.Vector3(), colours: sp.shape === 'crane' ? brolgaCoat(i) : birdCoat(sp),
         // soaring kites: their own circle
         radius: f.radius ? f.radius[0] + rnd() * (f.radius[1] - f.radius[0]) : 0, alt: f.alt[0] + rnd() * (f.alt[1] - f.alt[0]),
         angle: rnd() * 6.3, rate: (0.07 + rnd() * 0.05) * (rnd() < 0.5 ? 1 : -1), cx: -60 + rnd() * 200, cz: 60 + rnd() * 120,
       });
+      // the brolga model is drawn at a real bird's size: scale it by the bird's size, not its length
+      if (sp.shape === 'crane') b.scale /= sp.length;
       fl.birds.push(b);
     }
     return fl;
   });
   let hour = 10;
+  // the brolga pair, on its own stream; see BROLGA_GROUND
+  const brolgas = brolgaPair(flocks.find((f) => f.style === 'crane').birds, { centre: BROLGA_GROUND, into: INTO_WIND, seed: 6161 });
 
   // a goal somewhere across the paddocks, away from the rig, for a flock to fly to
   function pickGoal(fl) {
@@ -131,29 +149,12 @@ export function buildBirds(group) {
         continue;
       }
       if (fl.style === 'crane') {
-        // a pair of brolgas walking slowly near the bore, heads down feeding; now and then they
-        // take off, circle and come back down
+        // The pair walks, feeds and flies in brolga.js on its own stream and a fixed step. The old
+        // take-off timer still runs here only to make the same draws from the flocks' stream at the
+        // same ticks as before, so no other flock's numbers move.
         fl.timer -= dt;
         if (fl.timer <= 0) { fl.out = !fl.out && rnd() < 0.3; fl.timer = fl.out ? 40 + rnd() * 30 : 60 + rnd() * 120; fl.angle = rnd() * 6.3; }
-        fl.birds.forEach((b, i) => {
-          b.hidden = false;
-          const home = new THREE.Vector3(STOCK_BORE.x - 35 + i * 3, 0, STOCK_BORE.z + 25 + i * 2);       // the wet ground below the bore
-          if (!b.init) { b.pos.copy(home); b.init = true; }
-          if (fl.out) {
-            fl.angle += dt * 0.08;
-            const tgt = new THREE.Vector3(home.x + Math.cos(fl.angle) * 90, 22 + i, home.z + Math.sin(fl.angle) * 90);
-            steerBird(b, tgt, fl.speed, dt, 0.8);
-            b.pos.y = Math.max(b.pos.y, floor(b.pos));
-            b.perch = 0; b.glideNow = Math.sin(t * 0.5 + i) > 0.3 ? 1 : 0; b.flap += dt * sp.beat;
-          } else {
-            const g = terrainHeight(b.pos.x, b.pos.z) + sp.length * 0.6;       // body carried on legs 0.6 of its length
-            const tgt = new THREE.Vector3(home.x + Math.sin(t * 0.03 + i) * 6, g, home.z + Math.cos(t * 0.025 + i) * 6);
-            const d = steerBird(b, tgt, b.pos.y > g + 0.5 ? fl.speed * 0.6 : 0.35, dt, 1.2);
-            if (b.pos.y < g + 0.5) { b.pos.y = g; b.v.y = 0; b.climb = 0; b.bank = 0; b.perch = 1; b.uprightNeck = 1; b.feed = Math.max(0, Math.sin(t * 0.4 + i * 2)); } else { b.perch = 0; b.glideNow = 0.6; b.flap += dt * sp.beat; }
-            void d;
-          }
-          b.px = b.pos.x; b.py = b.pos.y; b.pz = b.pos.z;
-        });
+        brolgas.update(t);
         continue;
       }
       // flocks: the centre flies to a goal, each bird follows its place in the flock with a lag,
@@ -218,5 +219,5 @@ export function buildBirds(group) {
     if (lastF === null || Math.abs(f - lastF) > 0.3) hour = f >= 0.5 ? (hour > 6 && hour < 18.2 ? hour : 10) : hour < 6 || hour > 18 ? hour : 22;
     lastF = f;
   }
-  return { kinds, flocks, update, setDaylight, setHour: (h) => { hour = h; } };
+  return { kinds, flocks, update, setDaylight, setHour: (h) => { hour = h; }, brolgas };
 }

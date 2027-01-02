@@ -16,27 +16,13 @@ import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS } from '../src/sim/roughneckShape.js';
 import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
+import { installDomStub } from './lib/dom-stub.mjs';
 
 const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
 const LINK_TOL = 0.002;     // m, link end to ear centre
 
 /* ---------------- DOM stubs, as the site smoke test uses ---------------- */
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
-}
-globalThis.document = { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
-globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+installDomStub();
 const { buildMast } = await import('../src/rig/mast.js');
 const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
 const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
@@ -368,6 +354,42 @@ crit(rnMeshes.length > 0 && rnMeshes.length <= RN_MESH_MAX, `roughneck drawn in 
   const moved = posBefore.filter(([o, v]) => o.geometry.attributes.position.version !== v).map(([o]) => o.name);
   crit(sMiss.size === 0 && worstS <= TOL && !!saved, `no stale pose after a reset, a mode switch or a loaded state: ${checked} updates, every drawn elevator, hydraulics, slips and roughneck part within ${fmt(worstS, 4)} m of its shape (limit ${TOL}, ${worstSAt || '-'})${saved ? '' : '; no state was saved to load'}`, sMiss.size ? [`parts missing: ${[...sMiss].join(', ')}`] : []);
   crit(moved.length === 0, `a still frame rebuilds no shape: hose vertices rewritten in 5 still frames: ${moved.length ? moved.join(', ') : 'none'}`);
+  // pure vertical hoist travel with fixed articulation must not rebuild shapes or rewrite hose vertices
+  // (tested both with an explicit pose object and with pose = null)
+  const hydHoseMesh = vh.hydraulics.getObjectByName('Hydraulics_hoses');
+  const vhLinks = ['ElevatorLinkLeft', 'ElevatorLinkRight'].map((n) => vh.linkGroup.getObjectByName(n));
+  let travelWorst = 0, travelLinkWorst = 0, travelRebuilt = 0;
+  const travelQs = [12, 18.5, 25, 32.25, 39];
+  for (const usePose of [true, false]) {
+    const base = { q: travelQs[0], quillAngle: 0, linkTilt: RACK_TILT, elevator: 0.65, handlerYaw: YAW_V_DOOR, elevatorUp: V(0.08, 1, 0.15).normalize().toArray() };
+    vh.update(base.q, base.quillAngle, base.linkTilt, base.elevator, usePose ? base : null);
+    const v0 = hydHoseMesh.geometry.attributes.position.version;
+    for (const q of travelQs.slice(1)) {
+      const ts = { ...base, q };
+      vh.update(q, ts.quillAngle, ts.linkTilt, ts.elevator, usePose ? ts : null);
+      if (hydHoseMesh.geometry.attributes.position.version !== v0) travelRebuilt++;
+      vs.updateMatrixWorld(true);
+      if (usePose) {
+        const es = elevatorShape(ts), hs = hydraulicsShape(ts);
+        for (const [want, got] of [[shapeBoxes(es), vh.elevatorParts()], [shapeBoxes(hs), vh.hydraulicsParts()]]) {
+          for (const [name, wb] of want) {
+            const d = boxDiff(drawnBox(got.get(name)), wb);
+            if (!(d <= travelWorst)) travelWorst = Number.isFinite(d) ? d : Infinity;
+          }
+        }
+        const ends = linkEnds(ts, es.frame);
+        for (let i = 0; i < 2; i++) {
+          const m = vhLinks[i];
+          _ax.set(0, 1, 0).applyQuaternion(m.quaternion);
+          _a.copy(m.position).addScaledVector(_ax, -m.scale.y / 2);
+          _b.copy(m.position).addScaledVector(_ax, m.scale.y / 2);
+          const d = Math.max(_a.distanceTo(ends[i].top), _b.distanceTo(ends[i].bottom));
+          if (d > travelLinkWorst) travelLinkWorst = d;
+        }
+      }
+    }
+  }
+  crit(travelRebuilt === 0 && travelWorst <= TOL && travelLinkWorst <= LINK_TOL, `vertical hoist travel skips pose rebuilds and keeps world bounds: ${travelRebuilt} hose rewrites across ${2 * (travelQs.length - 1)} moves, max bounds diff ${fmt(travelWorst, 4)} m, max link diff ${fmt(travelLinkWorst, 4)} m`);
 }
 console.log(out.join('\n'));
 const total = out.filter((l) => /^(PASS|FAIL)/.test(l)).length;
