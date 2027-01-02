@@ -148,6 +148,15 @@ let leftoverFail = 0;
   const ok = r.mergedMeshes > 0 && r.parts > 0 && r.leftovers === 0 && t.leftovers === 0;
   if (!ok) leftoverFail++;
   console.log(ok ? 'PASS' : 'FAIL', `Merged originals removed: ${r.leftovers} merged originals still in the scene (${r.hiddenLeftovers} of them hidden), ${r.parts} merged parts in ${r.mergedMeshes} merged meshes, ${r.meshes} meshes in the scene (${r.hiddenMeshes} hidden); with the panel toggles off ${t.leftovers} (${t.hiddenMeshes} meshes hidden)${r.examples.length ? `; e.g. ${r.examples.join(', ')}` : ''}`);
+
+  // Traffic trucks merged: both water and fuel trucks use MergedStatic and stay under 20 meshes each
+  for (const [kind, truck] of Object.entries(traffic.trucks)) {
+    let total = 0, merged = 0;
+    truck.group.traverse((o) => { if (o.isMesh) { total++; if (o.name === 'MergedStatic') merged++; } });
+    const truckOk = merged > 0 && total < 20;
+    if (!truckOk) leftoverFail++;
+    console.log(truckOk ? 'PASS' : 'FAIL', `Merged traffic (${kind} truck): ${total} meshes (${merged} MergedStatic, limit < 20)`);
+  }
 }
 
 // Sun shadow at maximum zoom: with the camera as far out as the orbit controls allow, every pad and
