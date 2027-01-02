@@ -160,4 +160,17 @@ let zoomFail = 0;
   const worst = r.lost.slice(0, 3).map((c) => `${c.hour} h, target ${c.target.join(',')}, azimuth ${c.az}, elevation ${c.el}, ${c.phone ? 'phone' : c.shift ? 'desktop with panel' : 'desktop'}: pad ${c.pad}, mast ${c.mast}`);
   console.log(ok ? 'PASS' : 'FAIL', `Sun shadow at maximum zoom (${CAMERA_MAX_DISTANCE} m): ${r.lost.length} of ${r.seeing} cameras lose pad or mast shadow cover; Overview zoomed out at 11:00, pad covered ${r.zoomOut.map((z) => `${z.dist} m ${z.pad}%`).join(', ')}${worst.length ? `; e.g. ${worst.join(' | ')}` : ''}`);
 }
-process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail ? 1 : 0);
+// No oil on the ground: the pad mask's oil channel (B) stays empty, while its tyre wear, mud and
+// contact shade are still drawn, so an empty mask cannot pass.
+let oilFail = 0;
+{
+  const { buildPadMask } = await imp('../src/finish/padMask.js');
+  const { collectBoxes } = await imp('../src/validation.js');
+  const px = buildPadMask({ routes: traffic.routes, boxes: collectBoxes(rig.obstacleRoots) }).image.data;
+  const n = [0, 0, 0, 0];
+  for (let i = 0; i < px.length; i++) if (px[i] > 0) n[i % 4]++;
+  const ok = n[2] === 0 && n[0] > 0 && n[1] > 0 && n[3] > 0;
+  if (!ok) oilFail++;
+  console.log(ok ? 'PASS' : 'FAIL', `No oil on the ground: ${n[2]} oil texels on the pad (tyre wear ${n[0]}, mud ${n[1]}, contact shade ${n[3]})`);
+}
+process.exit(failed.length || bad || shadowFail || leftoverFail || zoomFail || oilFail ? 1 : 0);

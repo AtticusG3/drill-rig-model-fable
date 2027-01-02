@@ -634,5 +634,54 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
   report.check('FX-35', 'Show mud system turned off at full returns: on the next tick no mud particle is left and the mud surfaces are hidden', hidAt > 0 && before > 300 && after === 0 && !surf,
     `${before} mud particles when hidden, ${after} on the next tick, surfaces ${surf ? 'shown' : 'hidden'}`);
 }
+{
+  // FX-36: no two different surfaces share the top of a mud tank at the same height, or they flicker
+  // against each other (z-fighting). Samples a 10 cm grid over every tank top, takes the highest level
+  // up-facing surface at each point, and counts points where another colour or material is within 3 mm
+  const rig = buildRigScene();
+  const group = rig.mud.group;
+  group.updateWorldMatrix(true, true);
+  const tops = rig.mud.effectPoints.tankTops, STEP = 0.1;
+  const grids = tops.map((t) => ({ t, x0: t.x - t.length / 2, z0: t.z - t.width / 2, nx: Math.round(t.length / STEP), nz: Math.round(t.width / STEP), cells: new Map() }));
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const side = (p, q, x, z) => (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+  group.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.visible) return;
+    const g = o.geometry, pos = g.getAttribute('position'), col = g.getAttribute('color'), idx = g.index;
+    const n = idx ? idx.count : pos.count;
+    for (let k = 0; k < n; k += 3) {
+      const v = [k, k + 1, k + 2].map((i) => (idx ? idx.getX(i) : i));
+      a.fromBufferAttribute(pos, v[0]).applyMatrix4(o.matrixWorld);
+      b.fromBufferAttribute(pos, v[1]).applyMatrix4(o.matrixWorld);
+      c.fromBufferAttribute(pos, v[2]).applyMatrix4(o.matrixWorld);
+      if (a.y < L.mudTankHeight - 0.5 || Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y) > 1e-4) continue;
+      if ((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) <= 1e-9) continue;      // not facing up
+      const key = col ? `${o.id} ${col.getX(v[0]).toFixed(3)} ${col.getY(v[0]).toFixed(3)} ${col.getZ(v[0]).toFixed(3)}` : `${o.id}`;
+      for (const G of grids) {
+        const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - G.x0) / STEP)), i1 = Math.min(G.nx - 1, Math.floor((Math.max(a.x, b.x, c.x) - G.x0) / STEP));
+        const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - G.z0) / STEP)), j1 = Math.min(G.nz - 1, Math.floor((Math.max(a.z, b.z, c.z) - G.z0) / STEP));
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const x = G.x0 + (i + 0.5) * STEP, z = G.z0 + (j + 0.5) * STEP;
+          const s = [side(a, b, x, z), side(b, c, x, z), side(c, a, x, z)];
+          if (!(s.every((q) => q <= 0) || s.every((q) => q >= 0))) continue;
+          const id = i * G.nz + j;
+          if (!G.cells.has(id)) G.cells.set(id, []);
+          G.cells.get(id).push([a.y, key]);
+        }
+      }
+    }
+  });
+  const rows = grids.map((G) => {
+    let shared = 0;
+    for (const list of G.cells.values()) {
+      const top = Math.max(...list.map((q) => q[0]));
+      if (new Set(list.filter((q) => top - q[0] < 0.003).map((q) => q[1])).size > 1) shared++;
+    }
+    return { z: G.t.z, covered: G.cells.size, all: G.nx * G.nz, shared };
+  });
+  report.check('FX-36', 'nothing flickers on top of the mud tanks: every tank top is covered, and no two different level surfaces there are within 3 mm in height',
+    rows.length === L.mudTankZs.length + 1 && rows.every((r) => r.covered === r.all && r.shared === 0),
+    rows.map((r) => `tank z ${r.z}: ${r.covered} of ${r.all} points covered, ${(r.shared * STEP * STEP).toFixed(2)} m2 shared`).join('; '));
+}
 
 process.exit(report.print() ? 1 : 0);

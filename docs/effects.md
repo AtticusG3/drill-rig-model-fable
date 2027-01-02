@@ -90,6 +90,7 @@ The positions are passed to the effects through `rig.mud.effectPoints.chutes`, `
 | FX-33 | Under reduced motion the screens do not buzz and every fast term in the screen shader stops with the buzz |
 | FX-34 | No glow in the smoke at night: the smoke shader adds only the scene's lights, never a fixed colour, and at 01:00 the sun is off, the sky light dark and the night darkening on. The checks cannot render, so this reads the shader and the light; look at a night picture too |
 | FX-35 | Turning Show mud system off at full returns leaves no mud particle and no mud surface on the next tick |
+| FX-36 | Nothing flickers on top of the mud tanks: no two different level surfaces there are within 3 mm in height, and every tank top is covered |
 
 `npm run check:effects` runs this check alone. It does not render anything, so look at the effects in a browser before you merge a change to them.
 
