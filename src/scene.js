@@ -44,13 +44,15 @@ export class CameraRig {
     this.fromTarget = new THREE.Vector3();
     this.toPos = new THREE.Vector3();
     this.toTarget = new THREE.Vector3();
+    this.currentPreset = CAMERA_PRESETS[0];
     this.onStart = () => {};       // lets the fly camera hand over before a preset starts
   }
   stop() {
     this.active = false;
   }
   flyTo(preset, duration = 1.4) {
-    this.onStart();
+    this.currentPreset = preset;
+    this.onStart(preset);
     this.fromPos.copy(this.camera.position);
     this.fromTarget.copy(this.controls.target);
     this.toTarget.fromArray(preset.target);
@@ -86,6 +88,16 @@ export function createScene(container) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.domElement.setAttribute('role', 'img');
+  let lastCanvasLabel = '';
+  function setCanvasLabel({ camera: camName = CAMERA_PRESETS[0].name, mode = '', flying = false } = {}) {
+    const view = flying ? 'Fly camera' : `${camName} camera`;
+    const next = mode ? `3D onshore drilling rig viewport, ${view}, ${mode}` : `3D onshore drilling rig viewport, ${view}`;
+    if (next === lastCanvasLabel) return;
+    lastCanvasLabel = next;
+    renderer.domElement.setAttribute('aria-label', next);
+  }
+  setCanvasLabel();
   container.appendChild(renderer.domElement);
 
   const labelRenderer = new CSS2DRenderer();
@@ -188,7 +200,7 @@ export function createScene(container) {
   window.addEventListener('orientationchange', () => setTimeout(resize, 250));
   if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
-  return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale };
+  return { renderer, labelRenderer, scene, camera, controls, sun, hemi, ambient, cameraRig, resize, setEnvironmentFrom, setViewShift, setResolutionScale, setCanvasLabel };
 }
 
 /** Furthest the orbit camera may zoom out from its target, metres. The sun's shadow fit

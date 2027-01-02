@@ -40,6 +40,7 @@ html, body {
   transition: opacity 0.4s;
 }
 #loading.hidden { opacity: 0; pointer-events: none; }
+#loading[hidden] { display: none; }
 
 /* ---------- Control panel ---------- */
 #ui {
