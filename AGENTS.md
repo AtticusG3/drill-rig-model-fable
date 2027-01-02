@@ -21,11 +21,11 @@ covers the architecture, world layout, procedures and telemetry format.
 | Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
 | Build | `npm run build` | Output goes to `dist/` |
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
-| Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
+| Docs lint | `npm run lint:docs` | Runs `docs_lint.py docs AGENTS.md GLOSSARY.md --strict` (Python 3 stdlib only, no install needed) |
 
-`check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
-or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
-in the PR what you looked at.
+`check`, `smoke`, `build` and `lint:docs` must pass before you push. CI runs `check`, `smoke`,
+`build` and `lint:docs`. There is no code linter or typecheck. The smoke test does not render
+anything, so check visual changes in a browser and say in the PR what you looked at.
 
 ## Code rules
 
@@ -51,7 +51,7 @@ Follow the `kevyn-docs-standard` skill.
 1. Update the matching docs in the same PR as any behaviour, command or telemetry change.
 2. Update `Last reviewed` on every page you touch that has one.
 3. List new pages in [docs/README.md](docs/README.md).
-4. Run the docs lint. `README.md` and the build prompt have older findings; don't add new ones.
+4. Run `npm run lint:docs` (CI runs the same strict check across `docs`, `AGENTS.md` and `GLOSSARY.md`). `README.md` and the build prompt have older findings; don't add new ones.
 5. If no docs change is needed, say so in the PR.
 
 ## Commits and PRs

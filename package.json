@@ -21,7 +21,8 @@
     "check:eggs": "node scripts/seasonal-check.mjs",
     "check:sky": "node scripts/sky-check.mjs",
     "telemetry": "node scripts/telemetry-sim.mjs",
-    "smoke": "node scripts/site-smoke.mjs"
+    "smoke": "node scripts/site-smoke.mjs",
+    "lint:docs": "python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py docs AGENTS.md GLOSSARY.md --strict"
   },
   "dependencies": {
     "three": "^0.170.0"
