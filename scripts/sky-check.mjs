@@ -205,5 +205,94 @@ check('every star triangle turns the same way as in the almanac (a mirrored sky 
   check('next day after 31 December is 1 January of the next year', s.y === 2027 && s.m === 1 && s.d === 1, `${s.y}-${s.m}-${s.d}`);
 }
 
+/* ---- 7. daytime star culling, baked cloud noise, and throttled PMREM baking ---- */
+{
+  // Daytime culling: elevation >= -2 hides NightSkyStars; elevation < -2 shows it
+  sky.setDate(2026, 6, 15);
+  const dayOut = sky.update(12, { night: 0, elevation: 45, lights: 0 });
+  const dayDet = eqToWorld.determinant();
+  check('NightSkyStars is hidden at daytime solar elevation (elevation >= -2)', sky.points.visible === false && Math.abs(dayDet - 1) < 1e-4 && Number.isFinite(dayOut.moonAlt),
+    `visible=${sky.points.visible}, det=${dayDet.toFixed(4)}`);
+  sky.update(17.9, { night: 0, elevation: -2, lights: 0.5 });
+  check('NightSkyStars stays hidden at boundary elevation = -2', sky.points.visible === false, `visible=${sky.points.visible}`);
+  sky.update(22, { night: 1, elevation: -25, lights: 1 });
+  check('NightSkyStars is visible at night solar elevation (elevation < -2)', sky.points.visible === true, `visible=${sky.points.visible}`);
+  check('STAR_VERTEX samples cloudNoise texture instead of running fbm() loop',
+    !sky.points.material.vertexShader.includes('fbm(') && sky.points.material.vertexShader.includes('cloudNoise'));
+
+  // Minimal DOM stub for importing src/environment.js and src/site/dayNight.js in Node
+  if (typeof globalThis.document === 'undefined') {
+    const grad = { addColorStop() {} };
+    const ctx = new Proxy({}, {
+      get(t, k) {
+        if (k === 'getImageData' || k === 'createImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray((w ?? x) * (h ?? y) * 4) });
+        if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
+        if (k === 'measureText') return () => ({ width: 10 });
+        return k in t ? t[k] : () => {};
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    });
+    const makeEl = () => ({ style: {}, width: 0, height: 0, getContext: () => ctx });
+    globalThis.document = { createElement: makeEl, createElementNS: makeEl };
+  }
+  const { makeSkyMaterial, makeSkyEnvScene } = await imp('../src/environment.js');
+  const { createDayNight } = await imp('../src/site/dayNight.js');
+
+  const mainSkyMat = makeSkyMaterial();
+  const envSky = makeSkyEnvScene();
+  const noiseTex = mainSkyMat.uniforms.cloudNoise && mainSkyMat.uniforms.cloudNoise.value;
+  check('main sky material uses a tileable DataTexture for cloud noise without fbm() loops',
+    Boolean(noiseTex && noiseTex.isDataTexture && noiseTex.wrapS === THREE.RepeatWrapping && noiseTex.wrapT === THREE.RepeatWrapping &&
+      noiseTex.minFilter === THREE.LinearFilter && noiseTex.magFilter === THREE.LinearFilter &&
+      !mainSkyMat.fragmentShader.includes('fbm(') && mainSkyMat.fragmentShader.includes('cloudNoise')));
+  check('PMREM env sky material omits clouds and nightSky while keeping gradient, haze, sun glow, and ground',
+    !envSky.material.fragmentShader.includes('fbm(') && !envSky.material.fragmentShader.includes('cloudNoise') &&
+    !envSky.material.fragmentShader.includes('nightSky(') &&
+    envSky.material.fragmentShader.includes('zenith') && envSky.material.fragmentShader.includes('haze') &&
+    envSky.material.fragmentShader.includes('glowColor') && envSky.material.fragmentShader.includes('sunColor') &&
+    envSky.material.fragmentShader.includes('groundCol'));
+
+  const sharedSky = createNightSky({ scene: new THREE.Scene(), skyMat: mainSkyMat });
+  check('NightSkyStars shares the precomputed cloudNoise texture via skyMat.uniforms',
+    sharedSky.points.material.uniforms.cloudNoise.value === noiseTex);
+
+  // Throttled PMREM baking during 60 simulated seconds of steady daytime (dayLength = 600)
+  const dnScene = new THREE.Scene();
+  dnScene.fog = new THREE.Fog(0xffffff, 280, 1250);
+  let bakeCount = 0;
+  const bakeTimes = [];
+  let simWall = 0;
+  const dn = createDayNight({
+    scene: dnScene,
+    renderer: { toneMappingExposure: 1 },
+    sun: new THREE.DirectionalLight(),
+    hemi: new THREE.HemisphereLight(),
+    ambient: new THREE.AmbientLight(),
+    skyMat: mainSkyMat,
+    envSky,
+    bakeEnvironment() { bakeCount++; bakeTimes.push(simWall); },
+    sky: sharedSky,
+  });
+  dn.state.auto = true;
+  dn.state.dayLength = 600;
+  dn.setTime(9);
+  const bakesBeforeAuto = bakeCount;
+  bakeCount = 0;
+  bakeTimes.length = 0;
+  simWall = 0;
+  for (let i = 0; i < 60; i++) {
+    simWall += 1;
+    dn.update(1);
+  }
+  const minGap = bakeTimes.length > 1 ? Math.min(...bakeTimes.slice(1).map((t, i) => t - bakeTimes[i])) : Infinity;
+  check('auto cycling for 60s in steady daytime triggers at most 3 PMREM bakes (>= 20s apart)',
+    bakesBeforeAuto >= 2 && bakeCount <= 3 && minGap >= 20,
+    `${bakeCount} auto bakes in 60s (min gap ${Number.isFinite(minGap) ? `${minGap}s` : 'n/a'})`);
+
+  const beforeManual = bakeCount;
+  dn.setTime(22);
+  check('manual setTime() triggers an immediate PMREM bake', bakeCount === beforeManual + 1, `bakes ${beforeManual} -> ${bakeCount}`);
+}
+
 console.log(fails ? `\n${fails} sky check(s) failed` : '\nAll sky checks passed');
 process.exit(fails ? 1 : 0);

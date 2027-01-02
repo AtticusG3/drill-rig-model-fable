@@ -33,55 +33,119 @@ export const SUN_DIR = new THREE.Vector3(55, 95, 40).normalize();
 /* ------------------------------------------------------------------ */
 /*  Sky: gradient + horizon dust haze + sun glow + drifting fbm clouds */
 /* ------------------------------------------------------------------ */
-function makeSkyMaterial({ sunIntensity = 10 } = {}) {
+let _cloudNoiseTex = null;
+
+function tileHash(ix, iy, seed) {
+  let n = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function tileNoise(u, v, period, seed) {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  let fx = x - ix;
+  let fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const x0 = ((ix % period) + period) % period;
+  const y0 = ((iy % period) + period) % period;
+  const x1 = (x0 + 1) % period;
+  const y1 = (y0 + 1) % period;
+  const a = tileHash(x0, y0, seed);
+  const b = tileHash(x1, y0, seed);
+  const c = tileHash(x0, y1, seed);
+  const d = tileHash(x1, y1, seed);
+  const ab = a + (b - a) * fx;
+  const cd = c + (d - c) * fx;
+  return ab + (cd - ab) * fy;
+}
+
+function tileFbm(u, v, basePeriod, seed) {
+  let amp = 0.5;
+  let sum = 0;
+  let p = basePeriod;
+  for (let o = 0; o < 5; o++) {
+    sum += amp * tileNoise(u, v, p, seed + o * 31);
+    p *= 2;
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+function getCloudNoiseTexture() {
+  if (_cloudNoiseTex) return _cloudNoiseTex;
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const coarse = tileFbm(u, v, 8, 101);
+      const fine = tileFbm(u, v, 8, 509);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(Math.min(1, Math.max(0, coarse)) * 255);
+      data[idx + 1] = Math.round(Math.min(1, Math.max(0, fine)) * 255);
+      data[idx + 2] = 0;
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  _cloudNoiseTex = tex;
+  return tex;
+}
+
+export function makeSkyMaterial({ sunIntensity = 10, clouds = true, nightSky = true } = {}) {
+  const uniforms = {
+    zenith: { value: new THREE.Color(0x1f5cb5) },
+    horizon: { value: new THREE.Color(0x9cc4e8) },
+    haze: { value: new THREE.Color(0xe2cdb4) },
+    groundCol: { value: new THREE.Color(0xb8724e) },
+    sunDir: { value: SUN_DIR.clone() },
+    sunColor: { value: new THREE.Color(0xfff0d6) },
+    sunIntensity: { value: sunIntensity },
+    time: { value: 0 },
+    wind: { value: new THREE.Vector2(WIND.x, WIND.z) },
+    cloudAmount: { value: 0.46 },
+    sunVis: { value: 1 },
+    night: { value: 0 },
+    moonDir: { value: new THREE.Vector3(0, -1, 0) },
+    glow: { value: 0 },
+    glowColor: { value: new THREE.Color(0xff8a3c) },
+    cloudTint: { value: new THREE.Color(1, 1, 1) },
+  };
+  if (clouds) uniforms.cloudNoise = { value: getCloudNoiseTexture() };
+  if (nightSky) Object.assign(uniforms, skyNightUniforms());
+
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: {
-      zenith: { value: new THREE.Color(0x1f5cb5) },
-      horizon: { value: new THREE.Color(0x9cc4e8) },
-      haze: { value: new THREE.Color(0xe2cdb4) },
-      groundCol: { value: new THREE.Color(0xb8724e) },
-      sunDir: { value: SUN_DIR.clone() },
-      sunColor: { value: new THREE.Color(0xfff0d6) },
-      sunIntensity: { value: sunIntensity },
-      time: { value: 0 },
-      wind: { value: new THREE.Vector2(WIND.x, WIND.z) },
-      cloudAmount: { value: 0.46 },
-      sunVis: { value: 1 },
-      night: { value: 0 },
-      moonDir: { value: new THREE.Vector3(0, -1, 0) },
-      glow: { value: 0 },
-      glowColor: { value: new THREE.Color(0xff8a3c) },
-      cloudTint: { value: new THREE.Color(1, 1, 1) },
-      ...skyNightUniforms(),
-    },
+    uniforms,
     vertexShader: `
       varying vec3 vDir;
-      ${SKY_NIGHT_VERTEX}
+      ${nightSky ? SKY_NIGHT_VERTEX : ''}
       void main() {
         vDir = normalize(position);
-        ${SKY_NIGHT_VERTEX_MAIN}
+        ${nightSky ? SKY_NIGHT_VERTEX_MAIN : ''}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
       uniform vec3 zenith; uniform vec3 horizon; uniform vec3 haze; uniform vec3 groundCol;
       uniform vec3 sunDir; uniform vec3 sunColor; uniform float sunIntensity;
-      uniform float time; uniform vec2 wind; uniform float cloudAmount;
-      uniform float sunVis; uniform float night; uniform vec3 moonDir; uniform float glow; uniform vec3 glowColor; uniform vec3 cloudTint;
+      uniform float sunVis; uniform float glow; uniform vec3 glowColor;
+      ${clouds ? 'uniform float time; uniform vec2 wind; uniform float cloudAmount; uniform vec3 cloudTint; uniform sampler2D cloudNoise;' : ''}
+      ${nightSky ? 'uniform float night; uniform vec3 moonDir;' : ''}
       varying vec3 vDir;
-      ${SKY_NIGHT_GLSL}
-      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p) {
-        vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-      }
-      float fbm(vec2 p) {
-        float a = 0.5; float s = 0.0;
-        for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
-        return s;
-      }
+      ${nightSky ? SKY_NIGHT_GLSL : ''}
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
@@ -90,20 +154,20 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
         // sunrise / sunset glow toward the sun's azimuth
         float az = pow(max(dot(normalize(d.xz + 1e-5), normalize(sunDir.xz + 1e-5)), 0.0), 2.0);
         col = mix(col, glowColor, glow * az * smoothstep(0.42, 0.0, d.y));
-        float cover = 0.0;
+        ${clouds ? `float cover = 0.0;
         if (d.y > 0.015) {
           vec2 uv = d.xz / (d.y + 0.14) * 1.5 - wind * time * 0.012;
-          float n = fbm(uv);
+          float n = texture2D(cloudNoise, uv * 0.125).r;
           float c = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, n);
-          float shade = smoothstep(0.25, 0.85, fbm(uv * 2.7 + 9.0));
+          float shade = smoothstep(0.25, 0.85, texture2D(cloudNoise, uv * 0.3375 + vec2(0.37, 0.19)).g);
           vec3 cc = mix(vec3(0.74, 0.77, 0.83), vec3(1.0, 0.99, 0.97), shade);
           cover = c * smoothstep(0.015, 0.2, d.y) * 0.92;
           col = mix(col, cc * cloudTint, cover);
-        }
+        }` : ''}
         float sd = max(dot(d, sunDir), 0.0);
         col += sunColor * sunVis * (pow(sd, 2200.0) * sunIntensity + pow(sd, 90.0) * 0.22 + pow(sd, 10.0) * 0.07);
-        // Milky Way and moon (src/sky/skyChunk.js); the stars are a point layer (src/sky/nightSky.js)
-        if (night > 0.01) col = nightSky(col, normalize(vWorld - cameraPosition), cover);
+        ${nightSky ? `// Milky Way and moon (src/sky/skyChunk.js); the stars are a point layer (src/sky/nightSky.js)
+        if (night > 0.01) col = nightSky(col, normalize(vWorld - cameraPosition), ${clouds ? 'cover' : '0.0'});` : ''}
         col = mix(col, groundCol, smoothstep(0.0, -0.06, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -115,7 +179,7 @@ function makeSkyMaterial({ sunIntensity = 10 } = {}) {
 /** Small scene used to bake the image-based lighting (sky above, red earth below). */
 export function makeSkyEnvScene() {
   const s = new THREE.Scene();
-  const m = makeSkyMaterial({ sunIntensity: 3 });
+  const m = makeSkyMaterial({ sunIntensity: 3, clouds: false, nightSky: false });
   m.uniforms.groundCol.value.set(0x7d6a5f);
   s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), m));
   return { scene: s, material: m };

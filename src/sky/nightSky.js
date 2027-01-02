@@ -47,18 +47,9 @@ const STAR_VERTEX = /* glsl */ `
   uniform float uNight;
   uniform float uPixelRatio;
   uniform float time; uniform vec2 wind; uniform float cloudAmount;
+  uniform sampler2D cloudNoise;
   varying vec3 vColor;
   varying float vSigma;
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float noise(vec2 p) {
-    vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
-  float fbm(vec2 p) {
-    float a = 0.5; float s = 0.0;
-    for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
-    return s;
-  }
   void main() {
     vec3 v = normalize(eqToWorld * position);
     // the dome point behind this star, for the same painted clouds the dome shows
@@ -68,7 +59,8 @@ const STAR_VERTEX = /* glsl */ `
     float cover = 0.0;
     if (d.y > 0.015) {
       vec2 uv = d.xz / (d.y + 0.14) * 1.5 - wind * time * 0.012;
-      cover = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, fbm(uv)) * smoothstep(0.015, 0.2, d.y) * 0.92;
+      float n = texture2D(cloudNoise, uv * 0.125).r;
+      cover = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, n) * smoothstep(0.015, 0.2, d.y) * 0.92;
     }
     // extinction: 0.16 magnitudes per airmass, for clear dry inland air. The dimming stops growing at
     // 5 airmasses (about 11 deg up). Real air dims lower stars further, but the overview camera only
@@ -137,7 +129,7 @@ export function createNightSky({ scene, skyMat, search = '' }) {
       uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
       uNight: { value: 0 },
       uPixelRatio: { value: 1 },
-      time: su.time, wind: su.wind, cloudAmount: su.cloudAmount,   // shared with the dome
+      time: su.time, wind: su.wind, cloudAmount: su.cloudAmount, cloudNoise: su.cloudNoise || { value: null },   // shared with the dome
     },
     vertexShader: STAR_VERTEX,
     fragmentShader: STAR_FRAGMENT,
@@ -151,6 +143,7 @@ export function createNightSky({ scene, skyMat, search = '' }) {
   points.name = 'NightSkyStars';
   points.frustumCulled = false;
   points.renderOrder = -9;
+  points.visible = false;
   points.onBeforeRender = (renderer) => { mat.uniforms.uPixelRatio.value = renderer.getPixelRatio(); };
   scene.add(points);
 
@@ -231,6 +224,7 @@ export function createNightSky({ scene, skyMat, search = '' }) {
     u.uMoonWash.value = wash;
     u.uMoonDir.value.copy(moonDir);
     u.uNight.value = smooth(-elevation, 2, 9);
+    points.visible = u.uNight.value > 0;
 
     su.moonLight.value.set(sm.moonLight[0], sm.moonLight[1], sm.moonLight[2]);
     su.moonIllum.value = sm.illuminated;

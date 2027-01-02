@@ -156,7 +156,10 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     if (wildlife && wildlife.setDaylight) wildlife.setDaylight(day);
 
     /* ---- image-based lighting: re-bake when the light has changed noticeably ---- */
-    if (force || (Math.abs(e - bakedAt.e) > 2.5 && wall - bakedAt.t > 0.5) || (Math.abs(e - bakedAt.e) > 0.4 && wall - bakedAt.t > 6)) {
+    const twilight = e >= -10 && e <= 15;
+    const minDeltaE = twilight ? 2.0 : 4.0;
+    const minInterval = twilight ? 6 : 20;
+    if (force || (Math.abs(e - bakedAt.e) > minDeltaE && wall - bakedAt.t > minInterval)) {
       bakeEnvironment(envSky.scene);
       bakedAt = { e, t: wall };
     }
