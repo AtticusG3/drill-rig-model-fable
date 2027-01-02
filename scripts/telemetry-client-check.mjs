@@ -70,7 +70,11 @@ try {
   {
     const ingested = [];
     const states = [];
-    const validator = { ingest: (text, now) => ingested.push({ text, now }) };
+    let resetCalls = 0;
+    const validator = {
+      ingest: (text, now) => ingested.push({ text, now }),
+      reset: () => { resetCalls++; },
+    };
     const client = new TelemetryClient(validator);
     client.onChange = (s) => states.push(s);
 
@@ -79,9 +83,9 @@ try {
     client.connect('ws://rig.example:8787/feed');
     const ws1 = sockets.at(-1);
     check(
-      'connect() transitions to connecting and configures arraybuffer binaryType',
-      client.state === 'connecting' && ws1.url === 'ws://rig.example:8787/feed' && ws1.binaryType === 'arraybuffer',
-      `state=${client.state}, binaryType=${ws1.binaryType}`,
+      'connect() resets validator, transitions to connecting, and configures arraybuffer binaryType',
+      resetCalls === 1 && client.state === 'connecting' && ws1.url === 'ws://rig.example:8787/feed' && ws1.binaryType === 'arraybuffer',
+      `resetCalls=${resetCalls}, state=${client.state}, binaryType=${ws1.binaryType}`,
     );
 
     ws1.onerror();
@@ -191,13 +195,37 @@ try {
 
   /* 6. Bad URL constructor error */
   {
-    const client = new TelemetryClient({ ingest() {} });
+    const client = new TelemetryClient({ ingest() {}, reset() {} });
     nextSocketThrows = new SyntaxError('Invalid WebSocket URL');
     client.connect('not-a-valid-url');
     check(
       'Bad URL sets lastError, clears wanted, and transitions to disconnected',
       client.state === 'disconnected' && client.wanted === false && client.lastError === 'Bad address: Invalid WebSocket URL' && timers.size === 0,
       `state=${client.state}, lastError="${client.lastError}"`,
+    );
+  }
+
+  /* 7. Ingest errors are caught and reported without breaking the socket */
+  {
+    const raised = [];
+    const validator = {
+      stats: { malformed: 0 },
+      reset() {},
+      ingest() { throw new Error('boom'); },
+      raise: (code, msg, sev, now) => raised.push({ code, msg, sev, now }),
+    };
+    const client = new TelemetryClient(validator);
+    client.connect('ws://rig.example:8787/feed3');
+    const ws = sockets.at(-1);
+    ws.onopen();
+    fakeNow = 4200;
+    ws.onmessage({ data: '{"bad":1}' });
+    check(
+      'validator.ingest errors are caught, increment malformed count, and raise frame.error',
+      client.lastError === 'Ingest error: boom'
+        && validator.stats.malformed === 1
+        && raised.length === 1 && raised[0].code === 'frame.error' && raised[0].sev === 'warn' && raised[0].now === 4200,
+      `lastError="${client.lastError}", malformed=${validator.stats.malformed}, raised=${raised.length}`,
     );
   }
 } finally {

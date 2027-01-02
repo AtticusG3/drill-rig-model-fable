@@ -3,7 +3,7 @@
 // obstacle box filtering, and PAD_MASK uniform replacement with old texture disposal.
 // Exit code 1 on any failure.
 import * as THREE from 'three';
-import { buildPadMask, OIL_STAINS } from '../src/finish/padMask.js';
+import { buildPadMask } from '../src/finish/padMask.js';
 import { PAD_MASK } from '../src/finish/shader.js';
 
 const results = [];
@@ -81,7 +81,7 @@ for (let i = 0; i < data1.length; i++) {
 }
 check('Repeated buildPadMask calls produce byte-for-byte identical RGBA output', diffIdx === -1, diffIdx === -1 ? '' : `first diff at byte ${diffIdx}`);
 
-/* 4. Non-zero stamping across all four channels (R, G, B, A) */
+/* 4. Non-zero stamping across R/G/A channels and zero B channel (no oil on ground) */
 const rCount = countNonZero(data1, 0);
 const gCount = countNonZero(data1, 1);
 const bCount = countNonZero(data1, 2);
@@ -90,14 +90,12 @@ const rOnRoute = sample(data1, 18.98, 1, 0);   // wheel line off x=18
 const rAtApron = sample(data1, 24, 40, 0);     // gate apron
 const gAtCellar = sample(data1, 0, 0, 1);      // cellar
 const gAtSump = sample(data1, 12, -20, 1);     // sump
-const [ox, oz] = OIL_STAINS[0];
-const bAtStain = sample(data1, ox, oz, 2);     // oil stain
 const aAtValidBox = sample(data1, -18, -8, 3); // valid ground box center
 check(
-  'All four channels (R tyre, G mud, B oil, A contact shade) have non-zero stamped values',
-  rCount > 0 && gCount > 0 && bCount > 0 && aCount > 0
-    && rOnRoute > 0 && rAtApron > 0 && gAtCellar > 0 && gAtSump > 0 && bAtStain > 0 && aAtValidBox > 0,
-  `counts R=${rCount} G=${gCount} B=${bCount} A=${aCount}; samples R(route)=${rOnRoute} G(cellar)=${gAtCellar} B(stain)=${bAtStain} A(box)=${aAtValidBox}`,
+  'R (tyre), G (mud), and A (contact shade) have non-zero stamped values and B (unused/no oil) stays 0',
+  rCount > 0 && gCount > 0 && bCount === 0 && aCount > 0
+    && rOnRoute > 0 && rAtApron > 0 && gAtCellar > 0 && gAtSump > 0 && aAtValidBox > 0,
+  `counts R=${rCount} G=${gCount} B=${bCount} A=${aCount}; samples R(route)=${rOnRoute} G(cellar)=${gAtCellar} A(box)=${aAtValidBox}`,
 );
 
 /* 5. Filtering of elevated, flat, tiny, and oversized obstacle boxes */
