@@ -277,6 +277,7 @@ export async function openPage(browser, base, { phone = false, seed = null, init
   if (init) await page.addInitScript(init, initArg);
   await page.goto(base, { waitUntil: 'load', timeout: LOAD_MS });
   await page.waitForFunction(() => window.rig && window.rigApp && window.rig.animator && window.__s4, null, { timeout: LOAD_MS, polling: 500 });
+  await page.evaluate(() => (window.rigApp.whenFinishTexturesReady ? window.rigApp.whenFinishTexturesReady() : null));
   return { ctx, page, errors, consoleLines, close: () => ctx.close().catch(() => {}) };
 }
 
