@@ -5,7 +5,7 @@
 //   npm run telemetry                      drill / trip cycle on ws://localhost:8787
 //   npm run telemetry -- --faults          also inject out-of-spec data every ~15 s
 //   npm run telemetry -- --imperial        send ft / klbf / psi / gpm
-//   options: --port 8787  --hz 5  --program cycle|drilling|trip  --speed 1
+//   options: --host 127.0.0.1  --port 8787  --hz 5  --program cycle|drilling|trip  --speed 1
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { RigFeed, toImperial } from './lib/rig-feed.mjs';
@@ -15,11 +15,14 @@ const opt = (name, def) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : def;
 };
+const HOST = opt('host', '127.0.0.1');
 const PORT = Number(opt('port', 8787));
 const HZ = Math.max(0.2, Number(opt('hz', 5)));
 const SPEED = Number(opt('speed', 1));
 const FAULTS = args.includes('--faults');
 const IMPERIAL = args.includes('--imperial');
+const MAX_CLIENTS = 16;
+const MAX_BUFFERED_BYTES = 65536;
 const feed = new RigFeed({ program: opt('program', 'cycle') });
 
 /* ---------------- minimal RFC 6455 server (text frames out; close / ping in) ---------------- */
@@ -36,24 +39,64 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, { 'content-type': 'text/plain' });
   res.end('Rig telemetry simulator. Connect with a WebSocket client.\n');
 });
+const ALLOWED_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+function isAllowedOrigin(origin) {
+  if (origin === undefined) return true;
+  if (typeof origin !== 'string') return false;
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+  if (url.protocol === 'https:' && url.hostname === 'rig.bhatracker.com' && url.port === '') return true;
+  if (url.protocol === 'http:' && ALLOWED_LOOPBACK_HOSTS.has(url.hostname)) return true;
+  return false;
+}
+function rejectUpgrade(socket, statusCode, reason) {
+  try {
+    socket.end(`HTTP/1.1 ${statusCode} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => {
+      socket.destroy();
+    });
+  } catch {
+    socket.destroy();
+  }
+}
 server.on('upgrade', (req, socket) => {
+  const drop = () => { if (clients.delete(socket)) console.log(`client disconnected (${clients.size} left)`); };
+  socket.on('error', () => { drop(); socket.destroy(); });
   const key = req.headers['sec-websocket-key'];
   if (!key) { socket.destroy(); return; }
+  if (!isAllowedOrigin(req.headers.origin)) { rejectUpgrade(socket, 403, 'Forbidden'); return; }
+  if (clients.size >= MAX_CLIENTS) { rejectUpgrade(socket, 503, 'Service Unavailable'); return; }
   const accept = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   clients.add(socket);
   console.log(`client connected (${clients.size} total)`);
-  const drop = () => { if (clients.delete(socket)) console.log(`client disconnected (${clients.size} left)`); };
   socket.on('data', (buf) => {
     const op = buf[0] & 0x0f;
-    if (op === 0x8) { try { socket.end(Buffer.from([0x88, 0])); } catch { /* gone */ } drop(); } else if (op === 0x9) socket.write(Buffer.from([0x8a, 0]));
+    if (op === 0x8) { try { socket.end(Buffer.from([0x88, 0])); } catch { /* gone */ } drop(); } else if (op === 0x9) { try { socket.write(Buffer.from([0x8a, 0])); } catch { drop(); socket.destroy(); } }
   });
+  socket.on('end', () => { drop(); socket.destroy(); });
   socket.on('close', drop);
-  socket.on('error', drop);
 });
 function broadcast(text) {
   const f = frame(text);
-  for (const c of clients) { try { c.write(f); } catch { clients.delete(c); } }
+  for (const c of clients) {
+    if (c.destroyed || !c.writable || c.writableLength > MAX_BUFFERED_BYTES) {
+      clients.delete(c);
+      c.destroy();
+      console.log(`client dropped (slow/closed, ${clients.size} left)`);
+      continue;
+    }
+    try {
+      c.write(f);
+    } catch {
+      clients.delete(c);
+      c.destroy();
+    }
+  }
 }
 
 /* ---------------- fault injection ---------------- */
@@ -115,7 +158,10 @@ setInterval(() => {
   console.log(`[${simTime.toFixed(0).padStart(4)} s] ${feed.current.padEnd(8)} block ${(s.q - 8.45).toFixed(1).padStart(5)} m  rpm ${s.rpm.toFixed(0).padStart(3)}  slips ${s.slips > 0.5 ? 'SET' : 'out'}  ${feed.seq.label.slice(0, 60)}`);
 }, 5000);
 
-server.listen(PORT, () => {
-  console.log(`Rig telemetry simulator on ws://localhost:${PORT}  (${HZ} Hz, ${IMPERIAL ? 'imperial' : 'SI'} units${FAULTS ? ', fault injection ON' : ''})`);
+server.listen(PORT, HOST, () => {
+  const addr = server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : PORT;
+  const host = HOST.includes(':') ? `[${HOST}]` : HOST;
+  console.log(`Rig telemetry simulator on ws://${host}:${port}  (${HZ} Hz, ${IMPERIAL ? 'imperial' : 'SI'} units${FAULTS ? ', fault injection ON' : ''})`);
   console.log('In the model: Live Telemetry -> Connect.');
 });
