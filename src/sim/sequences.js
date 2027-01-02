@@ -250,7 +250,7 @@ function ramp(key, target, extra = {}) {
  * A pump ramp to `target` then a hold of `hold` s on screen, under one label. They are one timed span
  * (contract S7-10): the real duration in the table covers both, and both show the same factor.
  */
-function* rampAndHold(s, key, target, hold, { during, holdUpdate = noop, begin, end } = {}) {
+function* rampAndHold(key, target, hold, { during, holdUpdate = noop, begin, end } = {}) {
   const real = realDuration(S[key].activity, key);
   let factor = NaN;
   const timeFactor = () => factor;
@@ -825,7 +825,7 @@ function* tripOutPreparation(s) {
   // slug: the pumps take suction from the pill tank while they ramp up, then displace it down the pipe
   let pill0 = 0;
   const slugRate = L.slugVolume / (ACT.pumpsUp.screen / 2 + ACT.slug.screen);    // m3 per on-screen second at full flow
-  yield* rampAndHold(s, 'pumpSlug', FLOW, ACT.slug.screen, {
+  yield* rampAndHold('pumpSlug', FLOW, ACT.slug.screen, {
     begin: (st) => { pill0 = st.pillTankVolume; },
     // never below what is left once the whole slug is out, whatever the tick size
     during: (st, dt) => { st.pillTankVolume = Math.max(pill0 - L.slugVolume, st.pillTankVolume - slugRate * (st.flow / FLOW) * dt); },
@@ -1058,8 +1058,8 @@ function* runStandIn(s, slot) {
 function* circulateAtShoe(s) {
   yield* makeUpToString();
   yield lineOffTripTank();
-  yield* rampAndHold(s, 'fillPipe', FLOW * L.fillPipeFlow, ACT.fillPipe.screen);
-  yield* rampAndHold(s, 'breakCirculation', FLOW * L.breakCirculationFlow, ACT.breakCirculation.screen);
+  yield* rampAndHold('fillPipe', FLOW * L.fillPipeFlow, ACT.fillPipe.screen);
+  yield* rampAndHold('breakCirculation', FLOW * L.breakCirculationFlow, ACT.breakCirculation.screen);
   yield* pumpsOffAndBleed(s);
   yield lineUpTripTank(L.drillDisplacementClosed);
   yield breakOutTopDrive();

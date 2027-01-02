@@ -11,6 +11,7 @@ import { makeRig, run, fmt, Report, DT, L } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { FeedTape, snapshotLiveRig, restoreLiveRig } from './lib/sim-checkpoint.mjs';
+import { mulberry32 as rng } from '../src/site/terrain.js';
 
 const argv = process.argv;
 const arg = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
@@ -25,18 +26,6 @@ const STRING_OPEN = 0.3 * 4;       // open hole 0.3 m/s times factor 4
 const EMPTY = 1.0 * 3;             // empty elevator 1 m/s times factor 3 (the hoist speed is also 3)
 const TOL = 1.02;
 const MODES = ['idle', 'drilling', 'hoisting', 'tripIn', 'pipe'];
-
-/** A seeded random number generator (mulberry32). */
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /** Cached (program, seed) timelines: each advances once and saves 1-second checkpoints for O(1) cloning. */
 const TIMELINES = new Map();
