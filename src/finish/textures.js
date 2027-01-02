@@ -7,7 +7,8 @@ import * as THREE from 'three';
  * scripts/textures/build_textures.py from CC0 sources listed in docs/textures.md. Phones load the
  * half-size tier. Every set is bound to a shared uniform from the start, holding a 1x1 placeholder
  * of the set's mean colour, so shaders compile once and nothing recompiles when the real textures
- * arrive. The page waits for the textures before its first frame (see whenFinishTexturesReady).
+ * arrive. The page renders its first frame immediately and swaps textures in place as they stream
+ * in (callers needing full texture completion can await whenFinishTexturesReady).
  *
  * Sets: <name>-albedo (sRGB colour), optional <name>-nr (linear: R,G normal X,Y; B roughness;
  * A occlusion — omitted for earth, which only uses albedo), and wear-pack (linear: R grime,
@@ -79,11 +80,9 @@ function makeNoiseTable() {
 }
 FINISH_TEXTURES.noise = { value: makeNoiseTable() };
 
-const FILES = [
-  ...Object.entries(SET_MEANS).flatMap(([n, m]) => [
-    [`${n}Albedo`, `${n}-albedo.ktx2`],
-    ...(m.nr ? [[`${n}Nr`, `${n}-nr.ktx2`]] : []),
-  ]),
+const ALBEDO_FILES = Object.keys(SET_MEANS).map((n) => [`${n}Albedo`, `${n}-albedo.ktx2`]);
+const DETAIL_FILES = [
+  ...Object.entries(SET_MEANS).filter(([, m]) => m.nr).map(([n]) => [`${n}Nr`, `${n}-nr.ktx2`]),
   ['wear', 'wear-pack.ktx2'],
 ];
 
@@ -105,20 +104,25 @@ export function loadFinishTextures(renderer, { phone = false, base = (import.met
      on every rig pixel), and all of it about 25% */
   const maxA = renderer.capabilities.getMaxAnisotropy();
   const anisoFor = (key) => Math.min(maxA, key === 'wear' ? 1 : /Nr$/.test(key) ? (phone ? 1 : 2) : (phone ? 2 : 4));
+  const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+  const workers = Math.max(1, Math.min(phone ? 2 : 4, cores));
   ready = import('./ktx2.js').then(({ makeKtx2Loader }) => {
-    const loader = makeKtx2Loader(renderer, phone ? 1 : 2);
-    const jobs = FILES.map(([key, file]) => loader.loadAsync(`${base}textures/${tier}/${file}`).then((tex) => {
+    const loader = makeKtx2Loader(renderer, workers);
+    const loadOne = ([key, file]) => loader.loadAsync(`${base}textures/${tier}/${file}`).then((tex) => {
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = anisoFor(key);
       tex.name = `finish:${tier}/${file}`;
       const old = FINISH_TEXTURES[key].value;
       FINISH_TEXTURES[key].value = tex;
       old.dispose();
-    }).catch((e) => console.warn(`finish texture ${file} not loaded, using its flat placeholder:`, e && e.message ? e.message : e)));
-    return Promise.all(jobs).then(() => {
-      loader.dispose();
-      return { tier };
-    });
+    }).catch((e) => console.warn(`finish texture ${file} not loaded, using its flat placeholder:`, e && e.message ? e.message : e));
+    // Stream the 4 lightweight albedo maps first, then the normal, roughness and wear maps.
+    return Promise.all(ALBEDO_FILES.map(loadOne))
+      .then(() => Promise.all(DETAIL_FILES.map(loadOne)))
+      .then(() => {
+        loader.dispose();
+        return { tier };
+      });
   }).catch((e) => {
     console.warn('finish textures not loaded, using flat placeholders:', e && e.message ? e.message : e);
     return { tier: 'placeholder' };

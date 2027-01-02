@@ -144,9 +144,12 @@ export function createNightSky({ scene, skyMat, search = '' }) {
   points.onBeforeRender = (renderer) => { mat.uniforms.uPixelRatio.value = renderer.getPixelRatio(); };
   scene.add(points);
 
-  /* ---- Milky Way: Gaia EDR3 all-sky map, loaded after start-up (not needed by day) ---- */
+  /* ---- Milky Way: Gaia EDR3 all-sky map, fetched on demand once dusk or night begins ---- */
   const mw = { texture: null, ready: null };
-  if (typeof window !== 'undefined' && typeof window.Image === 'function') {
+  let lastLights = 0;
+  function loadMilkyWay() {
+    if (mw.ready) return mw.ready;
+    if (typeof window === 'undefined' || typeof window.Image !== 'function') return null;
     mw.ready = new THREE.TextureLoader().loadAsync(MW_TEXTURE).then((tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
@@ -156,8 +159,10 @@ export function createNightSky({ scene, skyMat, search = '' }) {
       tex.magFilter = THREE.LinearFilter;
       mw.texture = tex;
       su.mwMap.value = tex;
+      su.mwStrength.value = 0.085 * (1 - 0.3 * lastLights);
       return tex;
     }).catch(() => null);
+    return mw.ready;
   }
 
   /* ---- calendar day ---- */
@@ -225,6 +230,8 @@ export function createNightSky({ scene, skyMat, search = '' }) {
     su.moonLight.value.set(sm.moonLight[0], sm.moonLight[1], sm.moonLight[2]);
     su.moonIllum.value = sm.illuminated;
     su.moonWash.value = wash;
+    lastLights = lights;
+    if (!mw.ready && (night > 0.001 || elevation < 0)) loadMilkyWay();
     su.mwStrength.value = mw.texture ? 0.085 * (1 - 0.3 * lights) : 0;
     out.moonWash = wash;
     out.moonIllum = sm.illuminated;

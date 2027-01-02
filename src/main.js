@@ -185,12 +185,12 @@ function frame() {
     document.getElementById('loading').classList.add('hidden');
   }
 }
-// The first frame waits for the textures (or 15 s at most), so it never shows the flat placeholders.
-// The test hooks below are set straight after that first frame, as before.
-whenFinishTexturesReady().then(() => {
-  frame();
+// Render immediately using the 1x1 mean-color placeholders; KTX2 textures swap in place as they arrive.
+frame();
 
-  // expose for console inspection / scripted testing
-  window.rig = rig;
-  window.rigApp = { cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit };
-});
+// expose for console inspection / scripted testing
+window.rig = rig;
+window.rigApp = {
+  cameraRig, fly, presets: CAMERA_PRESETS, ui, renderer, camera, controls, particles, quality, shadowFit,
+  whenFinishTexturesReady,
+};
