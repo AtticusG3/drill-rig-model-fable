@@ -35,13 +35,25 @@ const RECHECK_MS = 30000;      // look at the date again this often, so a page l
  * &egg_overlay=<id> to add an overlay day to whatever is on.
  */
 export function createSeasonal({ rig, particles, days, search = '', now = () => new Date(), reducedMotion = () => false }) {
-  const modules = new Map(days.map((d) => [d.id, d]));
+  const modules = new Map();
+  const loaders = new Map();
+  const pending = new Set();
+  const entries = Array.isArray(days)
+    ? days.map((d) => [d.id, d])
+    : days instanceof Map
+      ? [...days.entries()]
+      : Object.entries(days);
+  for (const [id, entry] of entries) {
+    if (typeof entry === 'function') loaders.set(id, entry);
+    else if (entry) modules.set(id, entry);
+  }
+  const known = (id) => modules.has(id) || loaders.has(id);
   const preview = fromQuery(search, { theme: 'egg', date: 'egg_date', overlay: 'egg_overlay' });
   // Only days with an egg compete, so one without cannot hide one that has. The list is fixed here: an egg
   // that breaks later leaves its day empty. A previewed id stays in, so ?egg=<id with no egg> shows nothing.
-  const candidates = SITE_DAYS.filter((h) => modules.has(h.id) || h.id === preview.force);
+  const candidates = SITE_DAYS.filter((h) => known(h.id) || h.id === preview.force);
   // an overlay previewed by itself: ?egg=<overlay id> shows that and no base day
-  const overlayId = (id) => candidates.some((h) => h.id === id && h.kind === 'overlay' && modules.has(id));
+  const overlayId = (id) => candidates.some((h) => h.id === id && h.kind === 'overlay' && known(id));
   const force = overlayId(preview.force) ? 'off' : preview.force;
   const asked = [...preview.withOverlays, preview.force].filter(overlayId);
   const opened = now().getTime();
@@ -72,10 +84,13 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
 
   // an egg that breaks is dropped for the session: it must never take the simulator down with it
   function fail(id, e) {
-    if (!modules.has(id)) return;      // already dropped and reported
-    state.error = `${id}: ${e.message}`;
+    if (!known(id)) return;      // already dropped and reported
+    const msg = e && typeof e === 'object' && 'message' in e ? e.message : String(e);
+    state.error = `${id}: ${msg}`;
     console.warn(`Easter egg stopped (${state.error})`);
     modules.delete(id);
+    loaders.delete(id);
+    pending.delete(id);
     stop(id);
   }
 
@@ -98,6 +113,41 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
     } catch (e) { fail(id, e); }
   }
 
+  function load(id) {
+    if (pending.has(id) || !loaders.has(id)) return;
+    const loader = loaders.get(id);
+    const stillAtLoad = state.still;
+    pending.add(id);
+    let promise;
+    try {
+      promise = Promise.resolve(loader());
+    } catch (e) {
+      fail(id, e);
+      return;
+    }
+    promise.then((mod) => {
+      pending.delete(id);
+      if (!known(id)) return;
+      if (!mod || typeof mod.start !== 'function') {
+        fail(id, new Error('invalid seasonal module'));
+        return;
+      }
+      modules.set(id, mod);
+      loaders.delete(id);
+      // Ignore stale completions if Live mode, site life, reduced motion, or the active date changed while loading.
+      if (!rig.site.enabled || rig.animator.mode === 'live') return;
+      if (reducedMotion() !== stillAtLoad || state.still !== stillAtLoad) return;
+      if (runs.has(id)) return;
+      const { base, overlays } = resolve(today(), candidates, { force });
+      const activeIds = [base ? base.id : null, ...overlays.map((h) => h.id), ...asked];
+      if (!activeIds.includes(id)) return;
+      if (state.day !== id && !state.overlayDays.includes(id)) return;
+      start(id);
+    }, (e) => {
+      fail(id, e);
+    });
+  }
+
   function update(dt) {
     time += dt;
     const ms = now().getTime();
@@ -108,11 +158,15 @@ export function createSeasonal({ rig, particles, days, search = '', now = () => 
       state.overlayDays = [...new Set([...overlays.map((h) => h.id), ...asked])];
     }
     const allowed = rig.site.enabled && rig.animator.mode !== 'live';
-    const want = allowed ? [state.day, ...state.overlayDays].filter((id) => modules.has(id)) : [];
+    const want = allowed ? [state.day, ...state.overlayDays].filter(known) : [];
     const changed = reducedMotion() !== state.still;
     if (changed) state.still = !state.still;
     for (const id of [...runs.keys()]) if (changed || !want.includes(id)) stop(id);
-    for (const id of want) if (!runs.has(id)) start(id);
+    for (const id of want) {
+      if (runs.has(id)) continue;
+      if (modules.has(id)) start(id);
+      else load(id);
+    }
     state.active = false;
     for (const [id, run] of [...runs]) {
       try {

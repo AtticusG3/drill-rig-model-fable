@@ -13,6 +13,7 @@ import { STEP_LABELS } from '../src/sim/stepLabels.js';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
+import { mulberry32 as rng } from '../src/site/terrain.js';
 
 const argv = process.argv;
 const arg = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);
@@ -30,17 +31,6 @@ const B_MAX = 600;        // the second mode runs 5 to 600 s before the third is
 const AFTER = 600;
 const LOWER_TO_ROTARY = STEP_LABELS.lowerToRotary.text;
 const t0 = Date.now();
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /* start states, as in stage7-switches.mjs (contract inputs.startStates) */
 function prepared(stopAfter) {
