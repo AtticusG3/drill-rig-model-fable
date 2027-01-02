@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
 import { LAYOUT } from '../layout.js';
-import { box, cyl, cylZ, makeSkid, beamBetween, v3 } from '../geometry.js';
+import { box, cylZ, makeSkid, beamBetween, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
 
 /**

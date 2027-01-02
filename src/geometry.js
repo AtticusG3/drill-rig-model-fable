@@ -179,30 +179,6 @@ export function ringNodes(cx, y, cz, halfX, halfZ) {
 /* ------------------------------------------------------------------ */
 /*  Pipe generator                                                    */
 /* ------------------------------------------------------------------ */
-/**
- * A drill-pipe section along local +Y, centred at the origin.
- * Tool joints (box + pin) are enlarged cylinders at each end and at every
- * `jointSpacing` metres along the body.
- */
-export function makePipeSection(length, od, tjOD, { jointSpacing = 9.5, tjLength = 0.45, bodyMat = MATERIALS.drillPipe, tjMat = MATERIALS.toolJoint } = {}) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(od / 2, od / 2, length, 12), bodyMat);
-  body.castShadow = true;
-  g.add(body);
-
-  const tjGeom = new THREE.CylinderGeometry(tjOD / 2, tjOD / 2, tjLength, 12);
-  const positions = [];
-  for (let y = -length / 2; y <= length / 2 + 1e-3; y += jointSpacing) positions.push(y);
-  if (positions[positions.length - 1] < length / 2 - 0.5) positions.push(length / 2);
-  for (const y of positions) {
-    const tj = new THREE.Mesh(tjGeom, tjMat);
-    tj.position.y = THREE.MathUtils.clamp(y, -length / 2 + tjLength / 2, length / 2 - tjLength / 2);
-    tj.castShadow = true;
-    g.add(tj);
-  }
-  return g;
-}
-
 const _tubularGeomCache = new Map();
 function cachedCyl(r, h, seg) {
   const key = `${r.toFixed(4)}|${h.toFixed(4)}|${seg}`;

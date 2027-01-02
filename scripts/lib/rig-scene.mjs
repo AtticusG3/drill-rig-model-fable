@@ -1,23 +1,9 @@
 // Builds the whole site in Node with DOM stubs, wired like src/main.js but without a renderer, so a
 // check can run the rig and the site life together. Used by scripts/seasonal-check.mjs.
 import * as THREE from 'three';
+import { installDomStub } from './dom-stub.mjs';
 
-const ctx = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData' || k === 'createImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray((w ?? x) * (h ?? y) * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
-    if (k === 'measureText') return () => ({ width: 10 });
-    return k in t ? t[k] : () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-const makeEl = (tag) => ({
-  tagName: tag, style: {}, children: [], width: 0, height: 0, getContext: () => ctx,
-  appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
-  addEventListener() {}, setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-});
-globalThis.document = { createElement: makeEl, createElementNS: (ns, t) => makeEl(t), getElementById: makeEl, body: makeEl('body'), createTextNode: (text) => ({ text }) };
-globalThis.window = { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1, addEventListener() {} };
+installDomStub({ innerWidth: 1280, innerHeight: 720 });
 
 const imp = (p) => import(new URL(`../../src/${p}`, import.meta.url));
 const [{ buildEnvironment, makeSkyEnvScene }, { buildMast }, { buildSubstructure }, { buildHoistingAssembly }, { buildDrawworks }, { buildPipeHandling }, { buildWellControl },

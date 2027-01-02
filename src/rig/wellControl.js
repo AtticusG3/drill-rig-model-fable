@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../materials.js';
-import { LAYOUT } from '../layout.js';
 import { box, cyl, cylX, makePipeRun, makeSkid, v3 } from '../geometry.js';
 import { mergeStatic } from '../merge.js';
 

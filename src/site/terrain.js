@@ -48,14 +48,6 @@ export function terrainHeight(x, z) {
   return w === 0 ? base : base + w * landRelief(x, z);
 }
 
-/** Smooth value noise in 0..1 (used for ground colour patches and vegetation density). */
-export function patchNoise(x, z) {
-  const a = Math.sin(x * 0.013 + 1.7) * Math.cos(z * 0.011 - 0.4);
-  const b = Math.sin(x * 0.037 - z * 0.029 + 2.1) * 0.5;
-  const c = Math.cos(x * 0.071 + z * 0.083) * 0.25;
-  return THREE.MathUtils.clamp(0.5 + (a + b + c) * 0.36, 0, 1);
-}
-
 /* ---------------- Access road ---------------- */
 export const GATE_X = 24;
 export const GATE_Z = LAYOUT.siteZ / 2;
