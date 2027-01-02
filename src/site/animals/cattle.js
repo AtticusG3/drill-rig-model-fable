@@ -282,7 +282,7 @@ function placeRoot(root, it) {
 }
 
 /** One leg's swing, fold and foot from a gait. `hind` legs fold the other way at the hock. */
-function poseLeg(pose, leg, s, gait, amp, lift, hind, reach) {
+function poseLeg(pose, leg, s, lift, hind, reach) {
   const u = pose[`${leg}u`], l = pose[`${leg}l`], f = pose[`${leg}f`];
   u.rx = s.a;
   // on the ground the leg reaches a little further at each end of the stride, so the hoof stays
@@ -313,7 +313,7 @@ function poseGait(it, pose, cfg, legs) {
     // taken by the body travelling while the foot is in the air
     const amp = Math.min(gait === 'walk' ? 0.32 : 0.45, Math.asin(Math.min(0.9, (stride * G.duty) / (2 * L[0])))) * moving;
     const s = legSwing(cyc + G.offs[i], G.duty, amp);
-    poseLeg(pose, LEG_NAMES[i], s, gait, amp, lift, i > 1, L);
+    poseLeg(pose, LEG_NAMES[i], s, lift, i > 1, L);
   }
   const body = pose.body;
   const two = Math.sin(cyc * Math.PI * 4);

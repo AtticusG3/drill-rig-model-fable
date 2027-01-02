@@ -49,9 +49,6 @@ SOURCES = {
         'authors': 'Rohit Seervi', 'licence': 'CC0 1.0', 'size_m': 3.0,
         'maps': {
             'color': f'{PH}/jpg/2k/red_sand/red_sand_diff_2k.jpg',
-            'normal': f'{PH}/jpg/2k/red_sand/red_sand_nor_gl_2k.jpg',
-            'rough': f'{PH}/jpg/2k/red_sand/red_sand_rough_2k.jpg',
-            'ao': f'{PH}/jpg/2k/red_sand/red_sand_ao_2k.jpg',
         },
     },
     'timber': {
@@ -201,13 +198,15 @@ def encode(png, out, kind):
 
 
 def build_surface(m):
-    """Albedo RGB and a normal, roughness and occlusion pack for ground and plate sets."""
+    """Albedo RGB and, when normal/roughness maps are present, a normal/roughness/AO pack."""
     col = f32(m['color'], 'RGB')
     col = flatten(col, col.shape[0] / 6, 0.85)
+    alb = np.dstack([col, np.ones(col.shape[:2], dtype=np.float32)])
+    if 'normal' not in m or 'rough' not in m:
+        return alb, None
     nrm = f32(m['normal'], 'RGB')
     rough = gray(m['rough'])
     ao = gray(m['ao']) if 'ao' in m else np.ones_like(rough)
-    alb = np.dstack([col, np.ones_like(rough)])
     nr = np.dstack([nrm[..., 0], nrm[..., 1], rough, ao])
     return alb, nr
 
@@ -249,7 +248,10 @@ def main():
         if name not in maps:
             continue
         alb, nr = build_surface(maps[name])
-        outputs[name] = {'albedo': (alb, 'srgb'), 'nr': (nr, 'linear')}
+        layers = {'albedo': (alb, 'srgb')}
+        if nr is not None:
+            layers['nr'] = (nr, 'linear')
+        outputs[name] = layers
     if 'paint' in maps and 'rust' in maps:
         wear, _ = build_wear(maps['paint'], maps['rust'])
         outputs['wear'] = {'pack': (wear, 'linear')}

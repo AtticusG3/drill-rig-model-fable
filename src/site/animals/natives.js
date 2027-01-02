@@ -407,7 +407,7 @@ function poseRooBody(it, pose) {
       // the whole body off the ground
       if (lowestVertex(P, TAIL, true) < 0) {
         const q0 = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
-        lowestPoint(ROO_SKELETON, P, [], null);
+        updateBoneMatrices(ROO_SKELETON, P);
         const fw = _sa.setFromMatrixPosition(_pm[ROO_SKELETON.index.chest]).sub(_sp.setFromMatrixPosition(_pm[ROO_SKELETON.index.pelvis])).setY(0).normalize();
         const across = new THREE.Vector3(fw.z, 0, -fw.x);
         const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL, true); };
@@ -558,7 +558,7 @@ function legTurns(side, doze, variant) {
   const P = ROO_SKELETON.pose();
   buildLie(P, side, doze, 1, variant);
   const sk = ROO_SKELETON, U = side > 0 ? 'R' : 'L', D = side > 0 ? 'L' : 'R';
-  lowestPoint(sk, P, [], null);
+  updateBoneMatrices(sk, P);
   const q0 = [P[`thigh${U}`].rx, P[`thigh${U}`].ry, P[`thigh${U}`].rz];
   const axis = _sp.clone();
   const ground = lowestVertex(P, [sk.index.pelvis, sk.index[`thigh${D}`]]);
@@ -620,7 +620,7 @@ function buildLie(P, side, doze, rollK, variant = 0) {
     _wq[i] = (_wq[i] || new THREE.Quaternion()).setFromEuler(_se.set(q.rx, q.ry, q.rz));
     if (par >= 0) _wq[i].premultiply(_wq[par]);
   }
-  lowestPoint(sk, P, [], null);
+  updateBoneMatrices(sk, P);
   _sa.setFromMatrixPosition(_pm[sk.index.pelvis]);
   _sp.setFromMatrixPosition(_pm[sk.index.chest]).sub(_sa).setY(0).normalize();
   // dozing, the forequarters roll most of the way down with the rest and the head goes down
@@ -650,7 +650,7 @@ function buildLie(P, side, doze, rollK, variant = 0) {
   for (const leg of V.aim ? [] : ['L', 'R']) {
     const name = `foot${leg}`, i = sk.index[name], x = leg === 'L' ? 0.12 : -0.12;
     const heel = sk.bones[i].pivot, toe = [x, 0.025, 0.28];
-    lowestPoint(sk, P, [], null);
+    updateBoneMatrices(sk, P);
     const h = _ab.set(heel[0], heel[1], heel[2]).applyMatrix4(_pm[i]).clone();
     const t = _ab.set(toe[0], toe[1], toe[2]).applyMatrix4(_pm[i]);
     t.sub(h);
@@ -661,7 +661,7 @@ function buildLie(P, side, doze, rollK, variant = 0) {
   //    (aimed in the world, after the roll; it lies 0.06 m up to leave room for the skin)
   if (doze > 0) {
     const ground = lowestVertex(P, [sk.index.pelvis, sk.index[`thigh${D}`]]);
-    lowestPoint(sk, P, [], null);
+    updateBoneMatrices(sk, P);
     _ab.setFromMatrixPosition(_pm[sk.index.neck]);
     const fwd = _sp;                                  // the line of the spine, flat
     const h = (a) => { aimBone(P, 'neck', _td.set(fwd.x * Math.cos(a), -Math.sin(a), fwd.z * Math.cos(a))); return lowestVertex(P, [sk.index.head]) - ground; };
@@ -685,7 +685,7 @@ function buildLie(P, side, doze, rollK, variant = 0) {
       }
     }
     P.neck.rx = q0[0]; P.neck.ry = q0[1]; P.neck.rz = q0[2];
-    lowestPoint(sk, P, [], null);
+    updateBoneMatrices(sk, P);
     const c = _ab.setFromMatrixPosition(_pm[sk.index.neck]).clone(), hd = _ts.setFromMatrixPosition(_pm[sk.index.head]);
     const start = Math.atan2(c.y - hd.y, Math.hypot(hd.x - c.x, hd.z - c.z));
     h(lerp(start, rest, smooth01(rollK)));
@@ -701,7 +701,7 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
   const q = P.tail1;
   // the sitting tail's line in the world, so the aim starts where the sitting tail lies
   q.rx = from[0]; q.ry = from[1]; q.rz = from[2];
-  lowestPoint(ROO_SKELETON, P, [], null, ROO_ANCESTORS[ROO_SKELETON.index.pelvis]);
+  updateBoneMatrices(ROO_SKELETON, P, ROO_ANCESTORS[ROO_SKELETON.index.pelvis]);
   _tq.setFromRotationMatrix(_tm.extractRotation(_pm[ROO_SKELETON.index.pelvis]));
   _ts.copy(_tb).applyEuler(_te.set(from[0], from[1], from[2], 'XYZ')).applyQuaternion(_tq);
   const yaw0 = Math.atan2(_ts.x, -_ts.z);
@@ -740,7 +740,7 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
   for (const [name, turn] of [['tail1', 0], ['tail2', 0.55], ['tail3', 1.2]]) {
     const i = sk.index[name], a = sk.bones[i].pivot, [b, r] = ends[name];
     const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    lowestPoint(sk, P, [], null, ROO_ANCESTORS[i]);
+    updateBoneMatrices(sk, P, ROO_ANCESTORS[i]);
     const y0 = _pv.setFromMatrixPosition(_pm[i]).y;
     const down = Math.asin(clamp((y0 - r) / L, -0.05, 0.99)), yaw = yaw0b + turn * curve * k;
     const own = [i];
@@ -764,7 +764,7 @@ function tailAlongGround(P, side, lie, from, curve = 0) {
     if (lowestVertex(P, TAIL, false, false, true) < 0) {
       // lift the root about the line across the body until the tail is clear, whichever way that is
       const q0 = [P.tail1.rx, P.tail1.ry, P.tail1.rz];
-      lowestPoint(sk, P, [], null, ROO_ANCESTORS[sk.index.pelvis]);
+      updateBoneMatrices(sk, P, ROO_ANCESTORS[sk.index.pelvis]);
       const across = _ts.set(_sp.z, 0, -_sp.x);
       const h = (a) => { turnWorld(P, 'tail1', q0, across, a); return lowestVertex(P, TAIL, false, false, true); };
       const way = h(0.1) > h(-0.1) ? 1 : -1;
@@ -788,7 +788,7 @@ function layLegs(P, side, V, rollK, spine) {
   const sk = ROO_SKELETON, D = side > 0 ? 'L' : 'R', U = side > 0 ? 'R' : 'L';
   const k = smooth01(rollK);
   if (k <= 0) return;
-  lowestPoint(sk, P, [], null);
+  updateBoneMatrices(sk, P);
   // forward: the spine, flat; out: the belly's way, flat (bind belly is +z on the pelvis)
   _lf.copy(spine).setY(0).normalize();
   _lo.set(0, 0, 1).transformDirection(_pm[sk.index.pelvis]).setY(0);
@@ -828,7 +828,7 @@ function settleLie(P, side, lie) {
   const w = smooth01((lie - 0.5) / 0.5);
   // turned about the line of the body (forward, flat), which on a body rolled onto its side lifts a
   // limb straight up off the ground; the joint's own bend barely moves it once rolled
-  lowestPoint(sk, P, [], null, ROO_ANCESTORS[B.chest]);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[B.chest]);
   const fwd = _sa.setFromMatrixPosition(_pm[B.chest]).sub(_sp.setFromMatrixPosition(_pm[B.pelvis])).setY(0).normalize().clone();
   for (let pass = 0; pass < 2; pass++) {
     const flank = lowestVertex(P, flankBones, true, false, true);
@@ -857,7 +857,7 @@ function settleLie(P, side, lie) {
 const _fx = new THREE.Vector3(), _ft = new THREE.Vector3(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4();
 function flatTwist(P, name, a) {
   const sk = ROO_SKELETON, i = sk.index[name];
-  lowestPoint(sk, P, [], null);
+  updateBoneMatrices(sk, P);
   _fa.copy(a).normalize();
   _fx.set(1, 0, 0).transformDirection(_fm.extractRotation(_pm[i]));
   _fx.addScaledVector(_fa, -_fx.dot(_fa));
@@ -874,7 +874,7 @@ const _tw = new THREE.Quaternion(), _tw2 = new THREE.Quaternion(), _tw3 = new TH
 function turnWorld(P, name, q0, axis, angle) {
   const sk = ROO_SKELETON, i = sk.index[name], par = sk.parent[i];
   P[name].rx = q0[0]; P[name].ry = q0[1]; P[name].rz = q0[2];
-  lowestPoint(sk, P, [], null, ROO_ANCESTORS[par]);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[par]);
   _tw.setFromRotationMatrix(_am.extractRotation(_pm[par]));          // parent's world turn
   _tw2.setFromEuler(_ae.set(q0[0], q0[1], q0[2], 'XYZ'));
   _tw3.setFromAxisAngle(axis, angle).multiply(_tw).multiply(_tw2);    // new world turn of the bone
@@ -890,7 +890,7 @@ function aimBone(P, name, d, end = null) {
   const child = sk.parent.indexOf(i);
   const a = sk.bones[i].pivot, b = end || (child >= 0 ? sk.bones[child].pivot : [0, 0.04, -1.32]);
   _ab.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
-  lowestPoint(sk, P, [], null, ROO_ANCESTORS[par]);
+  updateBoneMatrices(sk, P, ROO_ANCESTORS[par]);
   _aq.setFromRotationMatrix(_am.extractRotation(_pm[par]));
   _aq2.setFromUnitVectors(_ab, _td.copy(d).normalize());
   _aq.invert().multiply(_aq2);
@@ -1204,7 +1204,7 @@ function lowestVertex(P, bones = null, exact = false, flip = false, proxy = fals
     mask = 0;
     for (let j = 0; j < bones.length; j++) mask |= mTable[bones[j]];
   }
-  lowestPoint(ROO_SKELETON, P, [], null, mask);          // fills only the needed bone matrices
+  updateBoneMatrices(ROO_SKELETON, P, mask);          // fills only the needed bone matrices
   let lo = Infinity;
   const list = bones || ALL_BONES;
   for (let j = 0; j < list.length; j++) {
@@ -1234,19 +1234,9 @@ export function buildEmus(rows) {
   return new SkinnedKind({ name: 'Emus', skeleton: EMU_SKELETON, near: g.emu[0], far: g.emu[1], rows, nearDistance: 60, reach: 1.6, poser: poseEmu });
 }
 
-/** Points that touch the ground: [bone, x, y, z] in the bind pose. */
-const ROO_CONTACTS = [
-  ['footL', 0.12, 0.012, 0.28], ['footR', -0.12, 0.012, 0.28], ['footL', 0.12, 0.012, -0.12], ['footR', -0.12, 0.012, -0.12],
-  ['foreL', 0.11, 0.59, 0.38], ['foreR', -0.11, 0.59, 0.38], ['tail3', 0, 0.035, -1.3], ['tail2', 0, 0.12, -1.0],
-];
-const ROO_HOP_CONTACTS = ['footL', 'footR'];
-
-/**
- * Lowest height of a set of contact points in a pose, with the root at the origin. `only` limits it
- * to the points on the named bones (a hop lands on the feet, never the tail).
- */
+/** World bone matrices `_pm` for a pose, with the root at the origin. */
 const _pm = [], _pv = new THREE.Vector3(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(), _ps = new THREE.Vector3(), _pl = new THREE.Matrix4(), _pp = new THREE.Vector3();
-function lowestPoint(sk, pose, contacts, only, mask = -1) {
+function updateBoneMatrices(sk, pose, mask = -1) {
   for (let i = 0; i < sk.n; i++) {
     if (mask !== -1 && !(mask & (1 << i))) continue;
     const b = sk.bones[i], q = pose[i], par = sk.parent[i];
@@ -1257,14 +1247,6 @@ function lowestPoint(sk, pose, contacts, only, mask = -1) {
     if (!_pm[i]) _pm[i] = new THREE.Matrix4();
     if (par < 0) _pm[i].copy(_pl); else _pm[i].multiplyMatrices(_pm[par], _pl);
   }
-  let lo = Infinity;
-  for (const [bone, x, y, z] of contacts) {
-    if (only && !only.includes(bone)) continue;
-    const i = sk.index[bone], b = sk.bones[i];
-    _pv.set(x - b.pivot[0], y - b.pivot[1], z - b.pivot[2]).applyMatrix4(_pm[i]);
-    lo = Math.min(lo, _pv.y);
-  }
-  return lo;
 }
 
 /* Hop and stride lengths, so the feet keep pace with the ground. */

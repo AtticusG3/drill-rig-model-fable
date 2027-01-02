@@ -94,7 +94,7 @@ export const CHECK_MANIFEST = [
     estimatedSec: 15.6,
   },
 
-  // --- Fast tier (13 scripts from `check`, < 10 s each) ---
+  // --- Fast tier (14 scripts from `check`, < 10 s each) ---
   {
     id: 'stage7-livefeed',
     script: 'scripts/stage7-livefeed.mjs',
@@ -198,6 +198,14 @@ export const CHECK_MANIFEST = [
     tier: 'fast',
     suites: ['check', 'fast'],
     estimatedSec: 0.3,
+  },
+  {
+    id: 'textures-check',
+    script: 'scripts/textures-check.mjs',
+    args: [],
+    tier: 'fast',
+    suites: ['check', 'fast'],
+    estimatedSec: 0.2,
   },
 
   // --- Secondary suites (not part of default `check`) ---

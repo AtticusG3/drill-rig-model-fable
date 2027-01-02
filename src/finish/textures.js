@@ -9,14 +9,15 @@ import * as THREE from 'three';
  * of the set's mean colour, so shaders compile once and nothing recompiles when the real textures
  * arrive. The page waits for the textures before its first frame (see whenFinishTexturesReady).
  *
- * Sets: <name>-albedo (sRGB colour) and <name>-nr (linear: R,G normal X,Y; B roughness; A occlusion),
- * and wear-pack (linear: R grime, G rust mask, B chip height, A rust luminance).
+ * Sets: <name>-albedo (sRGB colour), optional <name>-nr (linear: R,G normal X,Y; B roughness;
+ * A occlusion — omitted for earth, which only uses albedo), and wear-pack (linear: R grime,
+ * G rust mask, B chip height, A rust luminance).
  */
 
 /** Mean linear colour, roughness and occlusion of each albedo and nr set, measured from the built files. */
 export const SET_MEANS = {
   gravel: { albedo: [0.1325, 0.05, 0.0281], nr: [0.5, 0.5, 0.737, 0.626] },
-  earth: { albedo: [0.2189, 0.1009, 0.0608], nr: [0.5, 0.5, 0.825, 0.85] },
+  earth: { albedo: [0.2189, 0.1009, 0.0608] },
   timber: { albedo: [0.2319, 0.1639, 0.1005], nr: [0.5, 0.5, 0.67, 0.892] },
   plate: { albedo: [0.1644, 0.1313, 0.0972], nr: [0.5, 0.5, 0.555, 0.923] },
 };
@@ -40,7 +41,7 @@ export const FINISH_QUALITY = { lite: false };
 export const FINISH_TEXTURES = {};
 for (const [name, m] of Object.entries(SET_MEANS)) {
   FINISH_TEXTURES[`${name}Albedo`] = { value: placeholder([...m.albedo, 1], true) };
-  FINISH_TEXTURES[`${name}Nr`] = { value: placeholder(m.nr, false) };
+  if (m.nr) FINISH_TEXTURES[`${name}Nr`] = { value: placeholder(m.nr, false) };
 }
 FINISH_TEXTURES.wear = { value: placeholder(WEAR_MEAN, false) };
 
@@ -79,7 +80,10 @@ function makeNoiseTable() {
 FINISH_TEXTURES.noise = { value: makeNoiseTable() };
 
 const FILES = [
-  ...Object.keys(SET_MEANS).flatMap((n) => [[`${n}Albedo`, `${n}-albedo.ktx2`], [`${n}Nr`, `${n}-nr.ktx2`]]),
+  ...Object.entries(SET_MEANS).flatMap(([n, m]) => [
+    [`${n}Albedo`, `${n}-albedo.ktx2`],
+    ...(m.nr ? [[`${n}Nr`, `${n}-nr.ktx2`]] : []),
+  ]),
   ['wear', 'wear-pack.ktx2'],
 ];
 
