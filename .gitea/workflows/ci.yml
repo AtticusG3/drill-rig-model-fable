@@ -14,22 +14,99 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  check-fast:
     # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
     if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
     runs-on: ubuntu-latest
     container:
       image: node:22-bookworm
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Install
         run: npm ci
-      - name: Procedure and telemetry checks
-        run: npm run check
+      - name: Fast procedure and telemetry checks
+        run: npm run check:fast
+
+  check-slow:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        script:
+          - scripts/stage7-handback.mjs
+          - scripts/stage71-elevator-view.mjs
+          - scripts/stage71-live-unlatched.mjs
+          - scripts/rotation-check.mjs
+          - scripts/kangaroo-ground-check.mjs
+          - scripts/emu-check.mjs
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
+      - name: Run ${{ matrix.script }}
+        env:
+          CHECK_SCRIPT: ${{ matrix.script }}
+        run: node "$CHECK_SCRIPT"
+
+  smoke:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
       - name: Site smoke test
         run: npm run smoke
+
+  build:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ !startsWith(github.head_ref, 'gh-pr/') }}
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: npm ci
       - name: Build
         run: npm run build
+
+  checks:
+    # gh-pr/* branches are copies of outside GitHub PRs. Review them before starting CI by hand.
+    if: ${{ always() && !startsWith(github.head_ref, 'gh-pr/') }}
+    needs: [check-fast, check-slow, smoke, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required checks passed
+        env:
+          CHECK_FAST_RESULT: ${{ needs.check-fast.result }}
+          CHECK_SLOW_RESULT: ${{ needs.check-slow.result }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          echo "Job results: check-fast=$CHECK_FAST_RESULT, check-slow=$CHECK_SLOW_RESULT, smoke=$SMOKE_RESULT, build=$BUILD_RESULT"
+          for result in "$CHECK_FAST_RESULT" "$CHECK_SLOW_RESULT" "$SMOKE_RESULT" "$BUILD_RESULT"; do
+            if [ "$result" != "success" ]; then
+              exit 1
+            fi
+          done
