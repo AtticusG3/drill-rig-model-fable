@@ -16,27 +16,13 @@ import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { roughneckShape, ROUGHNECK_REQUIRED_KINDS } from '../src/sim/roughneckShape.js';
 import { hydraulicsShape } from '../src/sim/hydraulicsShape.js';
 import { DRILL_TILT, RACK_TILT, YAW_V_DOOR, YAW_WELL } from '../src/sim/rigState.js';
+import { installDomStub } from './lib/dom-stub.mjs';
 
 const TOL = 0.005;          // m, drawn part bounds against shape part bounds (job brief)
 const LINK_TOL = 0.002;     // m, link end to ear centre
 
 /* ---------------- DOM stubs, as the site smoke test uses ---------------- */
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, children: [], width: 0, height: 0, getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, addEventListener() {}, setAttribute() {} };
-}
-globalThis.document = { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body') };
-globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+installDomStub();
 const { buildMast } = await import('../src/rig/mast.js');
 const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
 const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');

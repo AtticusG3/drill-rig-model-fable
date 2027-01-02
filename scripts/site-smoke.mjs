@@ -2,24 +2,8 @@
 // simulated minutes (trucks, livestock, tumbleweeds), then runs all start-up checks.
 // Usage: npm run smoke
 import * as THREE from 'three';
-const grad = { addColorStop() {} };
-const ctxStub = new Proxy({}, {
-  get(t, k) {
-    if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
-    if (k === 'measureText') return () => ({ width: 10 });
-    if (k in t) return t[k];
-    return () => {};
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-function makeEl(tag) {
-  return { tagName: tag, style: {}, className: '', textContent: '', innerHTML: '', children: [], width: 0, height: 0,
-    getContext() { return ctxStub; }, appendChild(c) { this.children.push(c); return c; }, append(...c) { this.children.push(...c); },
-    addEventListener() {}, setAttribute() {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } };
-}
-globalThis.document = { createElement: makeEl, createElementNS: makeEl, getElementById: makeEl, body: makeEl('body'), createTextNode: (t) => ({ text: t }) };
-globalThis.window = { innerWidth: 1600, innerHeight: 900, devicePixelRatio: 1, addEventListener() {} };
+import { installDomStub } from './lib/dom-stub.mjs';
+installDomStub();
 const imp = (p) => import(new URL(p, import.meta.url));
 const { buildMast } = await imp('../src/rig/mast.js');
 const { buildSubstructure } = await imp('../src/rig/substructure.js');
