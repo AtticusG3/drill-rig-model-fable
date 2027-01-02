@@ -23,9 +23,10 @@ covers the architecture, world layout, procedures and telemetry format.
 | Feed safety and panel browser checks | `npm run check:browser` | Run by hand before merging feed or panel changes. Needs Chromium, see README section 9. `npm run check:panel` runs the panel check alone on an existing build |
 | Docs lint | `python3 .agents/skills/kevyn-docs-standard/scripts/docs_lint.py . --skip .agents` | No install needed |
 
-`check`, `smoke` and `build` must pass before you push. CI runs the same three. There is no linter
-or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
-in the PR what you looked at.
+`check`, `smoke` and `build` must pass before you push. Both GitHub Actions (`.github/workflows/ci.yml`)
+and Gitea Actions (`.gitea/workflows/ci.yml`) run the same three. There is no linter or typecheck.
+The smoke test does not render anything, so check visual changes in a browser and say in the PR what
+you looked at.
 
 ## Code rules
 
