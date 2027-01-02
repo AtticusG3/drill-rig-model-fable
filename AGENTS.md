@@ -16,7 +16,9 @@ covers the architecture, world layout, procedures and telemetry format.
 |---|---|---|
 | Install | `npm ci` | CI uses Node 22 |
 | Dev server | `npm run dev` | Needs a WebGL2 browser |
-| Procedure and telemetry checks | `npm run check` | No browser needed |
+| Procedure and telemetry checks | `npm run check` | All 21 checks in parallel, no browser needed. Override workers with `CHECK_CONCURRENCY=n` or `-- --concurrency n` |
+| Fast check tier | `npm run check:fast` | 12 fast checks in parallel (< 15 s) for local iteration |
+| Slow check tier | `npm run check:slow` | 9 heavy checks in parallel (everything excluded from `check:fast`) |
 | Site smoke test | `npm run smoke` | Builds the whole scene with DOM stubs |
 | Night sky check | `npm run check:sky` | Star, moon and sun positions against the almanac. Also run by `check` |
 | Build | `npm run build` | Output goes to `dist/` |
