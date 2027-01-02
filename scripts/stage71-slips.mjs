@@ -6,18 +6,15 @@
 // must fail the same measurements.
 //
 //   node scripts/stage71-slips.mjs [--only <run name part>] [--no-old]
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { makeRig, run, fmt, L, RS } from './lib/stage7-harness.mjs';
+import { fmt, L, RS } from './lib/stage7-harness.mjs';
 import { slipsShape, SLIPS_REQUIRED_KINDS } from '../src/sim/slipsShape.js';
 import { elevatorShape } from '../src/sim/elevatorShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
-import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, DOWN, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContract, lostRuns } from './lib/stage71-runs.mjs';
+import { PIPE_R, TJ_R, BOX_LEN, PIN_LEN, JOINT_LEN, V, DOWN, pipePieces, segDist, segSeg, golden, k6, k5, k4, runContractMulti, lostRuns } from './lib/stage71-runs.mjs';
 import { installDomStub } from './lib/dom-stub.mjs';
-
-const args = process.argv.slice(2);
-const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const ONLY = argOf('--only');
-const OLD = !args.includes('--no-old');
 
 /* ---------------- sizes and limits, held by the check ---------------- */
 // pipe sizes (contract inputs.pipe) are held in scripts/lib/stage71-runs.mjs
@@ -42,9 +39,8 @@ function nearPipe(s) {
 }
 /* ---------------- surface samples of the shape's primitives ---------------- */
 function prof(pr) { return pr.profile; }
-/** Surface points of a primitive (raw samples: distances can read a few mm high). */
+/** Surface points of a primitive (raw samples: distances can read a few mm high). Not retained on pr. */
 function surface(pr) {
-  if (pr._surf) return pr._surf;
   const out = [];
   if (pr.type === 'rod') {
     const d = V().subVectors(pr.b, pr.a), n = Math.max(1, Math.ceil(d.length() / STEP)); d.normalize();
@@ -63,9 +59,11 @@ function surface(pr) {
       }
     }
   } else {
+    const keep = pr._cover;
+    delete pr._cover;
     for (const c of primCover(pr, STEP)) out.push(c.a.clone());
+    if (keep !== undefined) pr._cover = keep; else delete pr._cover;
   }
-  pr._surf = out;
   return out;
 }
 /** Depth of point p inside a ring or box primitive (0 outside). */
@@ -133,19 +131,14 @@ function oldShape(s) {
 }
 
 /* ---------------- roughneck: the drawn boxes of src/rig/floorEquipment.js ---------------- */
-installDomStub();
-const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
-const { collectBoxes } = await import('../src/validation.js');
-const floor = buildFloorEquipment();
-const rnCache = new Map();
-/** World boxes of the roughneck parts near the well centre, for a roughneck pose (empty when away). */
-function roughneckBoxes(s) {
-  const key = `${fmt(s.roughneck, 4)}|${fmt(s.roughneckSwing || 0, 4)}`;
-  if (rnCache.has(key)) return rnCache.get(key);
-  floor.update({ ...s, stand: null, setback: s.setback.map(() => false) });
-  const boxes = collectBoxes([floor.roughneck]).filter((b) => Math.max(0, Math.abs(b.min.x + b.max.x) / 2 - (b.max.x - b.min.x) / 2) ** 2 + Math.max(0, Math.abs(b.min.z + b.max.z) / 2 - (b.max.z - b.min.z) / 2) ** 2 < NEAR_WELL ** 2);
-  rnCache.set(key, boxes);
-  return boxes;
+let _floorTools = null;
+async function getFloorTools() {
+  if (_floorTools) return _floorTools;
+  installDomStub();
+  const { buildFloorEquipment } = await import('../src/rig/floorEquipment.js');
+  const { collectBoxes } = await import('../src/validation.js');
+  _floorTools = { buildFloorEquipment, collectBoxes };
+  return _floorTools;
 }
 const _bp = V();
 function boxGap(p, b) { return _bp.copy(p).clamp(b.min, b.max).distanceTo(p); }
@@ -230,21 +223,6 @@ function radialOf(pr) {
   return r;
 }
 
-/* ---------------- per slips value: shape, samples and joints ---------------- */
-const cache = new Map();
-function slipsAt(fn, k) {
-  const key = `${fn === oldShape ? 'old' : 'new'}|${k.toFixed(5)}`;
-  if (cache.has(key)) return cache.get(key);
-  const shape = fn({ slips: k });
-  const pts = (keep) => shape.parts.filter(keep).flatMap((q) => q.prims.flatMap((pr) => surface(pr).map((p) => ({ p, n: q.name }))));
-  const moving = pts((q) => MOVING.has(q.kind));
-  const lowY = Math.min(...moving.map((x) => x.p.y)), highY = Math.max(...moving.map((x) => x.p.y));
-  const v = { shape, moving, hose: pts((q) => q.kind === 'hose'), dies: pts((q) => q.kind === 'die'), segs: pts((q) => q.kind === 'segment'), bowl: shape.parts.filter((q) => q.kind === 'bowl').flatMap((q) => q.prims), highY, lowY };
-  v.box = new THREE.Box3().setFromPoints([...moving, ...v.hose].map((x) => x.p));
-  if (cache.size > 4000) cache.clear();
-  cache.set(key, v);
-  return v;
-}
 function joints(shape) {
   const j = { rods: [], hose: null, fittings: [] };
   const byName = new Map(shape.parts.map((p) => [p.name, p]));
@@ -267,7 +245,6 @@ const newRec = (name, main) => ({ name, main, ticks: 0, measured: 0, fails: [], 
   lenDev: 0, rodLeft: Infinity, setNoPipe: 0, skipped: 0, elevHose: Infinity, qMin: Infinity, pinMiss: 0, pinAt: '', rodRange: new Map(), restBad: 0, restWorst: 0, fitMiss: 0, hoseGap: Infinity, hoseAt: '', end: null, prev: null, seen: new Set(), acts: new Set() });
 const fail = (rec, msg) => { if (rec.fails.length < 10) rec.fails.push(msg); else rec.more++; };
 const r4 = (n) => (Number.isFinite(n) ? n.toFixed(3) : 'x');
-const len0 = new Map();
 
 /* ---------------- per tick measurement ---------------- */
 // Skip keys: each measurement is keyed only on what it depends on, and keys are rounded so finely
@@ -290,40 +267,6 @@ function yRange(pr) {
   else { const hs = pr.profile.map((q) => q[1]); lo = pr.centre.y + Math.min(...hs); hi = pr.centre.y + Math.max(...hs); }
   pr._yr = [lo, hi];
   return pr._yr;
-}
-const kCache = new Map();
-/** Everything that depends on the slips value alone. */
-function slipsOnly(fn, k) {
-  const key = `${fn === oldShape ? 'o' : 'n'}|${k6(k)}`;
-  if (kCache.has(key)) return kCache.get(key);
-  const A = slipsAt(fn, k);
-  const mov = A.shape.parts.filter((q) => MOVING.has(q.kind)).flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
-  const hose = A.shape.parts.filter((q) => q.kind === 'hose').flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
-  const out = { A, mov, hose, dies: [], backs: [], tj: Infinity, tjWho: '', bowl: 0, bowlWho: '' };
-  // set: die faces to the pipe body (well centre line), segment backs to the bowl
-  for (let i = 0; i < 3; i++) {
-    const d = mov.filter((m) => m.n === `die${i}`);
-    out.dies.push({ gap: d.length ? Math.min(...d.map((m) => m.r)) - PIPE_R : NaN, top: d.length ? Math.max(...d.map((m) => m.y[1])) : NaN, bot: d.length ? Math.min(...d.map((m) => m.y[0])) : NaN });
-    let back = Infinity;
-    for (const { p, n } of A.segs) {
-      if (n !== `segment${i}`) continue;
-      for (const pr of A.bowl) {
-        if (pr.type !== 'ring') continue;
-        _ap.subVectors(p, pr.centre);
-        const a = Math.atan2(_ap.dot(pr.v), _ap.dot(pr.u)), h = _ap.dot(pr.n);
-        if (a < pr.a0 || a > pr.a1) continue;
-        const rin = ringR(pr, h, false);
-        if (Number.isFinite(rin)) back = Math.min(back, rin - Math.hypot(_ap.dot(pr.u), _ap.dot(pr.v)));
-      }
-    }
-    out.backs.push(A.bowl.length ? back : NaN);
-  }
-  // pulled: every slip part to a tool joint on the well centre, at any height
-  for (const m of mov) if (m.r - TJ_R < out.tj) { out.tj = m.r - TJ_R; out.tjWho = m.n; }
-  // overlap with the bowl (surface samples of the moving parts inside the bowl)
-  for (const { p, n } of A.moving) for (const pr of A.bowl) { const d = depthIn(p, pr); if (d > out.bowl) { out.bowl = d; out.bowlWho = n; } }
-  kCache.set(key, out);
-  return out;
 }
 /** Lower bound on the gap from a slip primitive (radial r, height range y) to a vertical column on the well centre. */
 function columnGap(m, top, bottom, pieces) {
@@ -356,9 +299,75 @@ function pipeNow(s) {
   }
   return { cols, other };
 }
-const elevCache = new Map(), rnGapCache = new Map();
 
-function measure(rec, fn, s, label) {
+export async function createSlipsObserver({ only = null, old = true } = {}) {
+  const { buildFloorEquipment, collectBoxes } = await getFloorTools();
+  const floor = buildFloorEquipment();
+  const rnCache = new Map();
+  function roughneckBoxes(s) {
+    const key = `${fmt(s.roughneck, 4)}|${fmt(s.roughneckSwing || 0, 4)}`;
+    if (rnCache.has(key)) return rnCache.get(key);
+    floor.update({ ...s, stand: null, setback: s.setback.map(() => false) });
+    const boxes = collectBoxes([floor.roughneck]).filter((b) => Math.max(0, Math.abs(b.min.x + b.max.x) / 2 - (b.max.x - b.min.x) / 2) ** 2 + Math.max(0, Math.abs(b.min.z + b.max.z) / 2 - (b.max.z - b.min.z) / 2) ** 2 < NEAR_WELL ** 2);
+    rnCache.set(key, boxes);
+    return boxes;
+  }
+
+  const len0 = new Map();
+  const kCache = new Map();
+  const elevCache = new Map(), rnGapCache = new Map();
+
+  /** Everything that depends on the slips value alone. Surface sample arrays are not retained in cache. */
+  function slipsOnly(fn, k) {
+    const key = `${fn === oldShape ? 'o' : 'n'}|${k6(k)}`;
+    if (kCache.has(key)) return kCache.get(key);
+    const shape = fn({ slips: k });
+    const bowl = shape.parts.filter((q) => q.kind === 'bowl').flatMap((q) => q.prims);
+    const mov = shape.parts.filter((q) => MOVING.has(q.kind)).flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
+    const hose = shape.parts.filter((q) => q.kind === 'hose').flatMap((q) => q.prims.map((pr) => ({ pr, n: q.name, r: radialOf(pr), y: yRange(pr) })));
+    const out = { A: { shape }, mov, hose, dies: [], backs: [], tj: Infinity, tjWho: '', bowl: 0, bowlWho: '' };
+    const segByName = new Map();
+    for (const q of shape.parts) {
+      if (!MOVING.has(q.kind)) continue;
+      for (const pr of q.prims) {
+        const pts = surface(pr);
+        if (q.kind === 'segment') {
+          let list = segByName.get(q.name);
+          if (!list) { list = []; segByName.set(q.name, list); }
+          for (const p of pts) list.push(p);
+        }
+        for (const p of pts) for (const bpr of bowl) {
+          const d = depthIn(p, bpr);
+          if (d > out.bowl) { out.bowl = d; out.bowlWho = q.name; }
+        }
+      }
+    }
+    // set: die faces to the pipe body (well centre line), segment backs to the bowl
+    for (let i = 0; i < 3; i++) {
+      const d = mov.filter((m) => m.n === `die${i}`);
+      out.dies.push({ gap: d.length ? Math.min(...d.map((m) => m.r)) - PIPE_R : NaN, top: d.length ? Math.max(...d.map((m) => m.y[1])) : NaN, bot: d.length ? Math.min(...d.map((m) => m.y[0])) : NaN });
+      let back = Infinity;
+      const segPts = segByName.get(`segment${i}`) || [];
+      for (const p of segPts) {
+        for (const pr of bowl) {
+          if (pr.type !== 'ring') continue;
+          _ap.subVectors(p, pr.centre);
+          const a = Math.atan2(_ap.dot(pr.v), _ap.dot(pr.u)), h = _ap.dot(pr.n);
+          if (a < pr.a0 || a > pr.a1) continue;
+          const rin = ringR(pr, h, false);
+          if (Number.isFinite(rin)) back = Math.min(back, rin - Math.hypot(_ap.dot(pr.u), _ap.dot(pr.v)));
+        }
+      }
+      out.backs.push(bowl.length ? back : NaN);
+    }
+    // pulled: every slip part to a tool joint on the well centre, at any height
+    for (const m of mov) if (m.r - TJ_R < out.tj) { out.tj = m.r - TJ_R; out.tjWho = m.n; }
+    if (kCache.size > 4000) kCache.clear();
+    kCache.set(key, out);
+    return out;
+  }
+
+  function measure(rec, fn, s, label) {
   rec.ticks++;
   const k = s.slips;
   if (!Number.isFinite(k)) { fail(rec, `non-finite slips at "${label}"`); return; }
@@ -494,94 +503,113 @@ function measure(rec, fn, s, label) {
   rec.qMin = Math.min(rec.qMin, s.q);
 }
 
-/* ---------------- runs (contract inputs.runs and inputs.extra, scripts/lib/stage71-runs.mjs) ---------------- */
-const want = (name) => !ONLY || name.includes(ONLY);
-const recs = runContract({
-  want,
-  newRec,
-  onTick: (rec, rig, label) => measure(rec, slipsShape, rig.state, label),
-  onRestart: (rec) => { rec.prev = null; rec.lastK = undefined; },   // a new rig: no rod movement is measured across the restart
-});
-for (const rec of recs) if (rec.buildRun) rec.noSlipsStep = true;   // the slips stay set while stands are built at the mousehole
-const offBottom = (s) => s.holeDepth - s.bitDepth;
-const endState = (rec, ok, text) => { rec.end = { ok: !!ok, text }; };
-function go(rec, rig, mode, maxTime, stop, fn = slipsShape) { rig.setMode(mode); run(rig, { maxTime, until: (r, g) => stop(g), onTick: (r, g) => measure(rec, fn, g.state, r.label) }); }
-// the old box slips over the drilling run, measured by the same code
-let oldRec = null;
-if (OLD && want('Drilling')) {
-  oldRec = newRec('Old box slips (reference), drilling from reset through 2 connections', false);
-  const rig = makeRig();
-  go(oldRec, rig, 'drilling', 900, (g) => g.state.connections >= 2, oldShape);
-  endState(oldRec, rig.state.connections >= 2, `connections ${rig.state.connections}`);
+  const observer = {
+    id: 'slips',
+    newRec: (name, main, scenarioKey) => {
+      const rec = newRec(name, main);
+      if (scenarioKey === 'build') rec.noSlipsStep = true;   // the slips stay set while stands are built at the mousehole
+      return rec;
+    },
+    onTick: (rec, rig, label) => measure(rec, slipsShape, rig.state, label),
+    onRestart: (rec) => { rec.prev = null; rec.lastK = undefined; },   // a new rig: no rod movement is measured across the restart
+  };
+  const oldObserver = old ? {
+    id: 'slips-old',
+    want: (group, key) => key === 'drilling',
+    newRec: () => newRec('Old box slips (reference), drilling from reset through 2 connections', false),
+    onTick: (rec, rig, label) => measure(rec, oldShape, rig.state, label),
+    onRestart: (rec) => { rec.prev = null; rec.lastK = undefined; },
+  } : null;
+
+  async function report(recs, oldRecs = [], { print = true } = {}) {
+    for (const rec of recs) if (rec.buildRun) rec.noSlipsStep = true;
+    const oldRec = oldRecs && oldRecs.length ? oldRecs[0] : null;
+    const lines = [];
+    let failed = 0, n = 0;
+    const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
+    const acts = new Set();
+    const travel = new Map();
+    for (const rec of recs) {
+      for (const a of rec.acts) acts.add(a);
+      if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travel.set(nm, Math.max(travel.get(nm) || 0, hi - lo));
+      const probs = [...rec.fails];
+      if (rec.more) probs.push(`and ${rec.more} more`);
+      if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
+      if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
+      if (!rec.ticks) probs.push('no ticks');
+      if (rec.main && !rec.noSlipsStep && !(rec.setTicks && rec.pulledTicks && rec.acts.size === 2)) probs.push(`a slips step never ran (set ticks ${rec.setTicks}, pulled ticks ${rec.pulledTicks}, slips steps ${[...rec.acts].join(' ') || 'none'})`);
+      row(!probs.length, `B1-03/05/06 ${rec.name}: ${rec.ticks} ticks, ${rec.measured} poses measured, end ${rec.end ? rec.end.text : '-'}`, [
+        `set: die to pipe body ${fmt(rec.set.die[0], 4)} to ${fmt(rec.set.die[1], 4)} m, segment back to bowl ${fmt(rec.set.back[0], 4)} to ${fmt(rec.set.back[1], 4)} m (touch within ${TOUCH}, overlap at most ${OVERLAP}); pulled: tool joint ${fmt(rec.tj, 4)} m (${rec.tjAt || '-'}, limit ${TJ_CLEAR})`,
+        `elevator ${fmt(rec.elev, 4)} m (${rec.elevAt || 'not near'}); roughneck ${fmt(rec.rn, 4)} m (${rec.rnAt || 'not near'}); limit ${CLEAR}. Overlap: bowl ${fmt(rec.bowlOver, 4)} m (${rec.bowlAt || '-'}), pipe ${fmt(rec.pipeOver, 4)} m (${rec.pipeAt || '-'}), limit ${OVERLAP}`,
+        `cylinders: length change ${fmt(rec.lenDev, 5)} m, least rod in barrel ${fmt(rec.rodLeft, 4)} m, worst pin miss ${fmt(rec.pinMiss, 4)} m (${rec.pinAt || '-'}), rod move with arm still ${fmt(rec.restWorst, 5)} m; hose: fitting miss ${fmt(rec.fitMiss, 4)} m, least gap to pipe ${fmt(rec.hoseGap, 4)} m (${rec.hoseAt || '-'})`,
+        ...probs]);
+    }
+    // taper of the bowl and segment backs, sampled from the shape at 10 heights
+    {
+      const sh = slipsShape({ slips: 1 });
+      const seg = sh.parts.find((p) => p.kind === 'segment'), bowl = sh.parts.find((p) => p.kind === 'bowl');
+      if (!seg || !bowl) row(false, 'B1-03 taper: no segment or bowl to sample');
+      else {
+        const sp = seg.prims[0], bp = bowl.prims[0];
+        const hs = sp.profile.map((q) => q[1]), bh = bp.profile.map((q) => q[1]);
+        const ts = taperOf(sp, Math.min(...hs) - sp.centre.y + sp.centre.y, Math.max(...hs), true);
+        const tb = taperOf(bp, Math.min(...bh), Math.max(...bh) - 0.25, false);
+        row(ts.heights >= 8 && tb.heights >= 8 && Math.abs(ts.deg - TAPER) <= TAPER_TOL && Math.abs(tb.deg - TAPER) <= TAPER_TOL,
+          `B1-03 taper a side: segment back ${fmt(ts.deg, 2)} deg over ${ts.heights} heights, bowl ${fmt(tb.deg, 2)} deg over ${tb.heights} heights, want ${fmt(TAPER, 2)} within ${TAPER_TOL}`);
+      }
+    }
+    const steps = ['set slips', 'pull slips'];
+    const missingSteps = steps.filter((a) => !acts.has(a));
+    row(!missingSteps.length, `slips steps ran in the runs: ${[...acts].join(', ') || 'none'}${missingSteps.length ? `; never ran: ${missingSteps.join(', ')}` : ''}`);
+    const minTravel = travel.size ? Math.min(...travel.values()) : 0;
+    row(travel.size >= 3 && minTravel >= ROD_MOVE, `B1-05 each slips rod moves at least ${ROD_MOVE} m in inputs.runs: ${[...travel].map(([k, v]) => `${k} ${fmt(v, 4)}`).join(', ') || 'no rods'} m`);
+    if (oldRec) {
+      const why = [...oldRec.fails.map((f) => f.split(' at "')[0].split(', slips')[0])];
+      const uniq = [...new Set(why)].slice(0, 6);
+      const oldFails = oldRec.fails.length > 0 || oldRec.missing.size > 0;
+      row(oldFails, `old box slips (reference) fail the same measurements: set die to pipe body ${fmt(oldRec.set.die[0], 4)} m, pulled tool joint ${fmt(oldRec.tj, 4)} m, elevator ${fmt(oldRec.elev, 4)} m, pipe overlap ${fmt(oldRec.pipeOver, 4)} m, missing ${[...oldRec.missing].join(', ') || 'nothing'}`, uniq);
+    }
+    if (!only) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
+    // report only, not a B1-03 rule: slips and hose against the drawn top drive at its lowest
+    {
+      const { buildMast } = await import('../src/rig/mast.js');
+      const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
+      const hoist = buildHoistingAssembly(buildMast());
+      const qLow = Math.min(...recs.map((r) => r.qMin));
+      hoist.update(qLow, 0, 0, true, null);
+      const boxes = collectBoxes([hoist.group]);
+      const parts = [];
+      for (const k of [0, 0.5, 1]) {
+        const O = slipsOnly(slipsShape, k);
+        let g = Infinity, gh = Infinity;
+        for (const m of O.mov) for (const b of boxes) g = Math.min(g, primBoxGap(m.pr, b));
+        for (const m of O.hose) for (const b of boxes) gh = Math.min(gh, primBoxGap(m.pr, b));
+        parts.push(`slips ${k}: slip parts ${fmt(g, 4)} m, hose ${fmt(gh, 4)} m`);
+      }
+      lines.push(`INFO  drawn top drive (mesh bounds) at its lowest in these runs, q ${fmt(qLow, 3)}: ${parts.join('; ')} (reported only, no pass rule)`);
+    }
+    for (const rec of recs) lines.push(`INFO  ${rec.name}: ${rec.skipped} elevator poses reused from a key within ${fmt(KEY_ERR, 5)} m; hose to elevator ${fmt(rec.elevHose, 4)} m`);
+    const summary = `${n - failed}/${n} Stage 7 B1 slips checks passed`;
+    if (print) {
+      console.log(lines.join('\n'));
+      console.log(`\n${summary}`);
+    }
+    return { failed, total: n, lines, summary };
+  }
+
+  return { observer, oldObserver, report };
 }
 
-/* ---------------- report ---------------- */
-const lines = [];
-let failed = 0, n = 0;
-const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
-const acts = new Set();
-const travel = new Map();
-for (const rec of recs) {
-  for (const a of rec.acts) acts.add(a);
-  if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travel.set(nm, Math.max(travel.get(nm) || 0, hi - lo));
-  const probs = [...rec.fails];
-  if (rec.more) probs.push(`and ${rec.more} more`);
-  if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
-  if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
-  if (!rec.ticks) probs.push('no ticks');
-  if (rec.main && !rec.noSlipsStep && !(rec.setTicks && rec.pulledTicks && rec.acts.size === 2)) probs.push(`a slips step never ran (set ticks ${rec.setTicks}, pulled ticks ${rec.pulledTicks}, slips steps ${[...rec.acts].join(' ') || 'none'})`);
-  row(!probs.length, `B1-03/05/06 ${rec.name}: ${rec.ticks} ticks, ${rec.measured} poses measured, end ${rec.end ? rec.end.text : '-'}`, [
-    `set: die to pipe body ${fmt(rec.set.die[0], 4)} to ${fmt(rec.set.die[1], 4)} m, segment back to bowl ${fmt(rec.set.back[0], 4)} to ${fmt(rec.set.back[1], 4)} m (touch within ${TOUCH}, overlap at most ${OVERLAP}); pulled: tool joint ${fmt(rec.tj, 4)} m (${rec.tjAt || '-'}, limit ${TJ_CLEAR})`,
-    `elevator ${fmt(rec.elev, 4)} m (${rec.elevAt || 'not near'}); roughneck ${fmt(rec.rn, 4)} m (${rec.rnAt || 'not near'}); limit ${CLEAR}. Overlap: bowl ${fmt(rec.bowlOver, 4)} m (${rec.bowlAt || '-'}), pipe ${fmt(rec.pipeOver, 4)} m (${rec.pipeAt || '-'}), limit ${OVERLAP}`,
-    `cylinders: length change ${fmt(rec.lenDev, 5)} m, least rod in barrel ${fmt(rec.rodLeft, 4)} m, worst pin miss ${fmt(rec.pinMiss, 4)} m (${rec.pinAt || '-'}), rod move with arm still ${fmt(rec.restWorst, 5)} m; hose: fitting miss ${fmt(rec.fitMiss, 4)} m, least gap to pipe ${fmt(rec.hoseGap, 4)} m (${rec.hoseAt || '-'})`,
-    ...probs]);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const ONLY = argOf('--only');
+  const OLD = !args.includes('--no-old');
+  const want = (name) => !ONLY || name.includes(ONLY);
+  const { observer, oldObserver, report } = await createSlipsObserver({ only: ONLY, old: OLD });
+  const obsList = oldObserver ? [observer, oldObserver] : [observer];
+  const [recs, oldRecs] = runContractMulti(obsList, { want });
+  const { failed } = await report(recs, oldRecs);
+  process.exit(failed ? 1 : 0);
 }
-// taper of the bowl and segment backs, sampled from the shape at 10 heights
-{
-  const sh = slipsShape({ slips: 1 });
-  const seg = sh.parts.find((p) => p.kind === 'segment'), bowl = sh.parts.find((p) => p.kind === 'bowl');
-  if (!seg || !bowl) row(false, 'B1-03 taper: no segment or bowl to sample');
-  else {
-    const sp = seg.prims[0], bp = bowl.prims[0];
-    const hs = sp.profile.map((q) => q[1]), bh = bp.profile.map((q) => q[1]);
-    const ts = taperOf(sp, Math.min(...hs) - sp.centre.y + sp.centre.y, Math.max(...hs), true);
-    const tb = taperOf(bp, Math.min(...bh), Math.max(...bh) - 0.25, false);
-    row(ts.heights >= 8 && tb.heights >= 8 && Math.abs(ts.deg - TAPER) <= TAPER_TOL && Math.abs(tb.deg - TAPER) <= TAPER_TOL,
-      `B1-03 taper a side: segment back ${fmt(ts.deg, 2)} deg over ${ts.heights} heights, bowl ${fmt(tb.deg, 2)} deg over ${tb.heights} heights, want ${fmt(TAPER, 2)} within ${TAPER_TOL}`);
-  }
-}
-const steps = ['set slips', 'pull slips'];
-const missingSteps = steps.filter((a) => !acts.has(a));
-row(!missingSteps.length, `slips steps ran in the runs: ${[...acts].join(', ') || 'none'}${missingSteps.length ? `; never ran: ${missingSteps.join(', ')}` : ''}`);
-const minTravel = travel.size ? Math.min(...travel.values()) : 0;
-row(travel.size >= 3 && minTravel >= ROD_MOVE, `B1-05 each slips rod moves at least ${ROD_MOVE} m in inputs.runs: ${[...travel].map(([k, v]) => `${k} ${fmt(v, 4)}`).join(', ') || 'no rods'} m`);
-if (oldRec) {
-  const why = [...oldRec.fails.map((f) => f.split(' at "')[0].split(', slips')[0])];
-  const uniq = [...new Set(why)].slice(0, 6);
-  const oldFails = oldRec.fails.length > 0 || oldRec.missing.size > 0;
-  row(oldFails, `old box slips (reference) fail the same measurements: set die to pipe body ${fmt(oldRec.set.die[0], 4)} m, pulled tool joint ${fmt(oldRec.tj, 4)} m, elevator ${fmt(oldRec.elev, 4)} m, pipe overlap ${fmt(oldRec.pipeOver, 4)} m, missing ${[...oldRec.missing].join(', ') || 'nothing'}`, uniq);
-}
-// every run named in the contract must have been measured
-if (!ONLY) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
-// report only, not a B1-03 rule: slips and hose against the drawn top drive at its lowest
-{
-  const { buildMast } = await import('../src/rig/mast.js');
-  const { buildHoistingAssembly } = await import('../src/rig/topDrive.js');
-  const hoist = buildHoistingAssembly(buildMast());
-  const qLow = Math.min(...recs.map((r) => r.qMin));
-  hoist.update(qLow, 0, 0, true, null);
-  const boxes = collectBoxes([hoist.group]);
-  const parts = [];
-  for (const k of [0, 0.5, 1]) {
-    const O = slipsOnly(slipsShape, k);
-    let g = Infinity, gh = Infinity;
-    for (const m of O.mov) for (const b of boxes) g = Math.min(g, primBoxGap(m.pr, b));
-    for (const m of O.hose) for (const b of boxes) gh = Math.min(gh, primBoxGap(m.pr, b));
-    parts.push(`slips ${k}: slip parts ${fmt(g, 4)} m, hose ${fmt(gh, 4)} m`);
-  }
-  lines.push(`INFO  drawn top drive (mesh bounds) at its lowest in these runs, q ${fmt(qLow, 3)}: ${parts.join('; ')} (reported only, no pass rule)`);
-}
-for (const rec of recs) lines.push(`INFO  ${rec.name}: ${rec.skipped} elevator poses reused from a key within ${fmt(KEY_ERR, 5)} m; hose to elevator ${fmt(rec.elevHose, 4)} m`);
-console.log(lines.join('\n'));
-console.log(`\n${n - failed}/${n} Stage 7 B1 slips checks passed`);
-process.exit(failed ? 1 : 0);

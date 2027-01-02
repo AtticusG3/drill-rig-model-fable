@@ -96,14 +96,14 @@ export function snap(rig, t) {
  * Advance the rig, recording a snapshot every tick, until `until(rec, rig)` is true, the rig is no
  * longer busy (when stopWhenIdle), or maxTime seconds pass.
  */
-export function run(rig, { maxTime = 600, until = null, stopWhenIdle = true, onTick = null, ticks = [], t0 = 0, now = null } = {}) {
+export function run(rig, { maxTime = 600, until = null, stopWhenIdle = true, onTick = null, ticks = [], t0 = 0, now = null, recordTicks = true } = {}) {
   let t = t0;
   const end = t0 + maxTime;
   while (t < end - 1e-9) {
     rig.update(DT, now ? now(t) : t * 1000);
     t += DT;
     const rec = snap(rig, t);
-    ticks.push(rec);
+    if (recordTicks) ticks.push(rec);
     if (onTick) onTick(rec, rig);
     if (until && until(rec, rig)) break;
     if (stopWhenIdle && !rig.busy && !rig.pending) break;

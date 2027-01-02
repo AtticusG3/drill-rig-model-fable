@@ -14,6 +14,8 @@
 // scripts/stage7-clearance.mjs.
 //
 //   node scripts/stage71-hydraulics.mjs [--only <run name part>]
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { fmt, L } from './lib/stage7-harness.mjs';
 import { hydraulicsShape, drivenParts, HYDRAULICS_REQUIRED } from '../src/sim/hydraulicsShape.js';
@@ -22,10 +24,6 @@ import { slipsShape } from '../src/sim/slipsShape.js';
 import { primCover, primBound } from './lib/elevator-gap.mjs';
 const slipsBound = (pr) => pr._sb || (pr._sb = primBound(pr));
 import { V, handledPipe, segDist, segSeg, golden, finite, runContract, stepKey, lostRuns } from './lib/stage71-runs.mjs';
-
-const args = process.argv.slice(2);
-const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const ONLY = argOf('--only');
 
 /* ---------------- limits, held by the check ---------------- */
 const LEN_TOL = 0.001, ROD_IN = 0.05, PIN_TOL = 0.005, ROD_MOVE = 0.05, REST_PART = 0.0001, REST_ROD = 0.001;   // B1-05
@@ -97,7 +95,6 @@ const newRec = (name, main) => ({ name, main, ticks: 0, fails: [], more: 0, miss
   pipe: { doors: Infinity, tilt: Infinity }, pipeAt: { doors: '', tilt: '' }, slips: Infinity, slipsAt: '', link: Infinity, linkAt: '',
   movedTicks: new Map(), partTravel: new Map(), prev: null, end: null });
 const fail = (rec, msg) => { if (rec.fails.length < 12) rec.fails.push(msg); else rec.more++; };
-const len0 = new Map();
 const pinOf = (part) => (part ? part.prims.find((q) => q.joint === 'pin') : null);
 const mid = (pr) => pr.a.clone().lerp(pr.b, 0.5);
 const firstRod = (part) => part.prims.find((q) => q.type === 'rod' && !q.joint);
@@ -108,7 +105,10 @@ function drivenPoints(part) {
   return [pr.centre.clone(), pr.centre.clone().addScaledVector(pr.u, 0.2)];
 }
 
-function measure(rec, rig, label) {
+export function createHydraulicsObserver({ only = null } = {}) {
+  const len0 = new Map();
+
+  function measure(rec, rig, label) {
   const s = rig.state;
   rec.ticks++;
   for (const k of ['q', 'linkTilt', 'elevator', 'handlerYaw']) if (!Number.isFinite(s[k])) { fail(rec, `non-finite ${k} at "${label}"`); return; }
@@ -213,40 +213,62 @@ function measure(rec, rig, label) {
     if (!(best >= SLIPS_CLEAR)) fail(rec, `clearance ${part.name} ${fmt(best, 4)} m from ${who} (limit ${SLIPS_CLEAR}) at ${where}`);
   }
 }
-/* ---------------- runs ---------------- */
-const want = (name) => !ONLY || name.includes(ONLY);
-const recs = runContract({ want, newRec, onTick: (rec, rig, label) => measure(rec, rig, label), onRestart: (rec) => { rec.prev = null; } });
+  const observer = {
+    id: 'hydraulics',
+    newRec,
+    onTick: (rec, rig, label) => measure(rec, rig, label),
+    onRestart: (rec) => { rec.prev = null; },
+  };
 
-/* ---------------- report ---------------- */
-const lines = [];
-let failed = 0, n = 0;
-const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
-const r4 = (a) => fmt(a, 4);
-const travelMain = new Map(), partMain = new Map();
-for (const rec of recs) {
-  if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
-  if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
-  const probs = [...rec.fails];
-  if (rec.more) probs.push(`and ${rec.more} more`);
-  if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
-  if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
-  if (!rec.ticks) probs.push('no ticks');
-  const strokes = [...rec.rodRange].map(([k, [lo, hi]]) => `${k} ${r4(hi - lo)}`).join(', ');
-  row(!probs.length, `B1-05/06 ${rec.main ? 'built-in' : 'extra'} run "${rec.name}": ${rec.ticks} ticks, end ${rec.end ? rec.end.text : '-'}`, [
-    `cylinders: length change ${fmt(rec.lenDev, 6)} m (limit ${LEN_TOL}), least rod in barrel ${r4(rec.rodLeft)} m (limit ${ROD_IN}; ${rec.rodLeftAt || '-'}), worst pin miss ${r4(rec.pinMiss)} m (limit ${PIN_TOL}), worst pin drift in its part's frame ${fmt(rec.rideWorst, 6)} m (limit ${RIDE_TOL}; ${rec.rideAt || '-'}), rod move with its part still ${fmt(rec.restWorst, 6)} m (limit ${REST_ROD})`,
-    `rod travel this run: ${strokes || 'none'}`,
-    `hoses: worst fitting miss ${r4(rec.fitMiss)} m (limit ${FIT_TOL}), least gap to handled pipe ${r4(rec.hoseGap)} m (limit ${HOSE_CLEAR}; ${rec.hoseAt || 'no pipe'})`,
-    `clearance: door hydraulics to handled pipe ${r4(rec.pipe.doors)} m (limit ${PIPE_CLEAR.doors}; ${rec.pipeAt.doors || 'no pipe'}), tilt hydraulics ${r4(rec.pipe.tilt)} m (limit ${PIPE_CLEAR.tilt}; ${rec.pipeAt.tilt || 'no pipe'}), to slips ${r4(rec.slips)} m (limit ${SLIPS_CLEAR}; ${rec.slipsAt || 'never near'}), door hydraulics to the link bars ${r4(rec.link)} m (no contact; ${rec.linkAt || '-'})`,
-    ...probs]);
+  function report(recs, { print = true } = {}) {
+    const lines = [];
+    let failed = 0, n = 0;
+    const row = (ok, text, more = []) => { n++; if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${text}`); for (const m of more) lines.push(`      ${m}`); };
+    const r4 = (a) => fmt(a, 4);
+    const travelMain = new Map(), partMain = new Map();
+    for (const rec of recs) {
+      if (rec.main) for (const [nm, [lo, hi]] of rec.rodRange) travelMain.set(nm, Math.max(travelMain.get(nm) || 0, hi - lo));
+      if (rec.main) for (const [nm, rg2] of rec.partTravel) partMain.set(nm, Math.max(partMain.get(nm) || 0, ...rg2.map(([lo, hi]) => hi - lo)));
+      const probs = [...rec.fails];
+      if (rec.more) probs.push(`and ${rec.more} more`);
+      if (rec.missing.size) probs.unshift(`missing parts: ${[...rec.missing].join(', ')}`);
+      if (!rec.end || !rec.end.ok) probs.push(`did not reach its end state (${rec.end ? rec.end.text : 'not run'})`);
+      if (!rec.ticks) probs.push('no ticks');
+      const strokes = [...rec.rodRange].map(([k, [lo, hi]]) => `${k} ${r4(hi - lo)}`).join(', ');
+      row(!probs.length, `B1-05/06 ${rec.main ? 'built-in' : 'extra'} run "${rec.name}": ${rec.ticks} ticks, end ${rec.end ? rec.end.text : '-'}`, [
+        `cylinders: length change ${fmt(rec.lenDev, 6)} m (limit ${LEN_TOL}), least rod in barrel ${r4(rec.rodLeft)} m (limit ${ROD_IN}; ${rec.rodLeftAt || '-'}), worst pin miss ${r4(rec.pinMiss)} m (limit ${PIN_TOL}), worst pin drift in its part's frame ${fmt(rec.rideWorst, 6)} m (limit ${RIDE_TOL}; ${rec.rideAt || '-'}), rod move with its part still ${fmt(rec.restWorst, 6)} m (limit ${REST_ROD})`,
+        `rod travel this run: ${strokes || 'none'}`,
+        `hoses: worst fitting miss ${r4(rec.fitMiss)} m (limit ${FIT_TOL}), least gap to handled pipe ${r4(rec.hoseGap)} m (limit ${HOSE_CLEAR}; ${rec.hoseAt || 'no pipe'})`,
+        `clearance: door hydraulics to handled pipe ${r4(rec.pipe.doors)} m (limit ${PIPE_CLEAR.doors}; ${rec.pipeAt.doors || 'no pipe'}), tilt hydraulics ${r4(rec.pipe.tilt)} m (limit ${PIPE_CLEAR.tilt}; ${rec.pipeAt.tilt || 'no pipe'}), to slips ${r4(rec.slips)} m (limit ${SLIPS_CLEAR}; ${rec.slipsAt || 'never near'}), door hydraulics to the link bars ${r4(rec.link)} m (no contact; ${rec.linkAt || '-'})`,
+        ...probs]);
+    }
+    const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
+    // with --only, the rule applies to each rod whose driven part travelled at least ROD_MOVE in the
+    // selected built-in runs (that run should move the rod); a full run applies it to every rod
+    const due = (c) => !only || (partMain.get(c) || 0) >= ROD_MOVE;   // part travel: against the cylinder's foot pin
+    const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
+    const needTools = Object.keys(HYDRAULICS_REQUIRED).filter((t) => !cylNames.some((c) => c.startsWith(t === 'doors' ? 'door' : 'tilt')));
+    row(cylNames.length > 0 && !needTools.length && !still.length && (!only || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each door and link tilt rod moves at least ${ROD_MOVE} m in inputs.runs${only ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${only ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}${needTools.length ? `; no cylinder for ${needTools.join(', ')}` : ''}`);
+    if (!only) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
+    const summary = `${n - failed}/${n} Stage 7 B1 door and link tilt hydraulics checks passed`;
+    if (print) {
+      console.log(lines.join('\n'));
+      console.log(`\n${summary}`);
+    }
+    return { failed, total: n, lines, summary };
+  }
+
+  return { observer, report };
 }
-const cylNames = [...new Set(recs.flatMap((r) => [...r.rodRange.keys()]))];
-// with --only, the rule applies to each rod whose driven part travelled at least ROD_MOVE in the
-// selected built-in runs (that run should move the rod); a full run applies it to every rod
-const due = (c) => !ONLY || (partMain.get(c) || 0) >= ROD_MOVE;   // part travel: against the cylinder's foot pin
-const still = cylNames.filter((c) => due(c) && !((travelMain.get(c) || 0) >= ROD_MOVE));
-const needTools = Object.keys(HYDRAULICS_REQUIRED).filter((t) => !cylNames.some((c) => c.startsWith(t === 'doors' ? 'door' : 'tilt')));
-row(cylNames.length > 0 && !needTools.length && !still.length && (!ONLY || !recs.some((r) => r.main) || cylNames.some(due)), `B1-05 each door and link tilt rod moves at least ${ROD_MOVE} m in inputs.runs${ONLY ? ` (with --only: each rod whose driven part moved ${ROD_MOVE} m or more against the cylinder foot in the built-in runs measured)` : ''}: ${cylNames.map((c) => `${c} ${r4(travelMain.get(c) || 0)}${ONLY ? ` (part ${r4(partMain.get(c) || 0)})` : ''}`).join(', ') || 'no cylinders'} m${still.length ? `; never moved enough: ${still.join(', ')}` : ''}${needTools.length ? `; no cylinder for ${needTools.join(', ')}` : ''}`);
-if (!ONLY) { const lost = lostRuns(recs); row(!lost.length, `every run in inputs.runs and inputs.extra measured: ${recs.length} runs${lost.length ? `; missing ${lost.join(', ')}` : ''}`); }
-console.log(lines.join('\n'));
-console.log(`\n${n - failed}/${n} Stage 7 B1 door and link tilt hydraulics checks passed`);
-process.exit(failed ? 1 : 0);
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = process.argv.slice(2);
+  const argOf = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
+  const ONLY = argOf('--only');
+  const want = (name) => !ONLY || name.includes(ONLY);
+  const { observer, report } = createHydraulicsObserver({ only: ONLY });
+  const recs = runContract({ want, ...observer });
+  const { failed } = report(recs);
+  process.exit(failed ? 1 : 0);
+}
