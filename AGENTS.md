@@ -27,6 +27,12 @@ covers the architecture, world layout, procedures and telemetry format.
 or typecheck. The smoke test does not render anything, so check visual changes in a browser and say
 in the PR what you looked at.
 
+CI pins `container.image` in `.gitea/workflows/ci.yml` to a multi-architecture manifest `@sha256:`
+digest and pins `actions/checkout` to a full commit SHA. To refresh the Node 22 image digest, run
+`docker buildx imagetools inspect node:22-bookworm` (or `skopeo inspect`) and copy the top-level
+manifest index digest. To refresh `actions/checkout`, resolve the target release tag to its full
+commit SHA and keep `persist-credentials: false`.
+
 ## Code rules
 
 - `src/layout.js` is the single source of truth for dimensions, elevations, limits and positions.
