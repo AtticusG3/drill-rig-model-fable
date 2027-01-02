@@ -205,5 +205,46 @@ check('every star triangle turns the same way as in the almanac (a mirrored sky 
   check('next day after 31 December is 1 January of the next year', s.y === 2027 && s.m === 1 && s.d === 1, `${s.y}-${s.m}-${s.d}`);
 }
 
+/* ---- 7. shared GLSL helpers in star and sky dome shaders without duplicate definitions ---- */
+{
+  if (typeof globalThis.document === 'undefined') {
+    const grad = { addColorStop() {} };
+    const ctxStub = new Proxy({}, {
+      get(t, k) {
+        if (k === 'getImageData') return (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+        if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => grad;
+        if (k === 'measureText') return () => ({ width: 10 });
+        if (k in t) return t[k];
+        return () => {};
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    });
+    const makeEl = () => ({ width: 0, height: 0, style: {}, getContext: () => ctxStub });
+    globalThis.document = { createElement: makeEl, createElementNS: makeEl };
+  }
+  const { makeSkyEnvScene } = await imp('../src/environment.js');
+  const starVertex = sky.points.material.vertexShader;
+  const domeFragment = makeSkyEnvScene().material.fragmentShader;
+  const sharedDefs = [
+    ['hash', /\bfloat\s+hash\s*\(/g],
+    ['noise', /\bfloat\s+noise\s*\(/g],
+    ['fbm', /\bfloat\s+fbm\s*\(/g],
+    ['cloudUv', /\bvec2\s+cloudUv\s*\(/g],
+    ['cloudCover', /\bfloat\s+cloudCover\s*\(/g],
+    ['skyExtinctionMag', /\bfloat\s+skyExtinctionMag\s*\(/g],
+  ];
+  for (const [label, src] of [['STAR_VERTEX', starVertex], ['sky dome fragment shader', domeFragment]]) {
+    const counts = sharedDefs.map(([name, re]) => [name, (src.match(re) || []).length]);
+    const bad = counts.filter(([, n]) => n !== 1).map(([name, n]) => `${name}=${n}`);
+    check(`${label} defines each shared cloud/extinction GLSL helper exactly once`, bad.length === 0, bad.length ? bad.join(', ') : counts.map(([name]) => name).join(', '));
+  }
+  const domeOnlyDefs = [
+    ['skyHash', /\bfloat\s+skyHash\s*\(/g],
+    ['skyNoise', /\bfloat\s+skyNoise\s*\(/g],
+  ];
+  const domeOnlyBad = domeOnlyDefs.map(([name, re]) => [name, (domeFragment.match(re) || []).length]).filter(([, n]) => n !== 1);
+  check('sky dome fragment shader keeps moon skyHash/skyNoise helpers defined once', domeOnlyBad.length === 0, domeOnlyBad.map(([name, n]) => `${name}=${n}`).join(', '));
+}
+
 console.log(fails ? `\n${fails} sky check(s) failed` : '\nAll sky checks passed');
 process.exit(fails ? 1 : 0);
