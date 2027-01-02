@@ -154,6 +154,33 @@ const flagText = (snap, code) => snap.flags.find((f) => f.code === code)?.text ?
   const longest = Math.max(0, ...[...v.flags.values()].map((f) => f.text.length));
   if (v.flags.size > 3 || longest > 200) fails.push(`500 names: ${v.flags.size} flags, longest ${longest} chars`);
   check('Other feed settings and config under data or values are ignored with a flag and change nothing', fails.length === 0, fails.slice(0, 6).join('; '));
+
+  // hostile feed: many unique unknown keys and huge/non-string unknown unit values must stay bounded
+  const hv = new TelemetryValidator();
+  const hFails = [];
+  for (let f = 0; f < 20; f++) {
+    const frame = { blockHeight: 10 };
+    for (let k = 0; k < 100; k++) frame[`unknown_key_${f}_${k}_${'x'.repeat(80)}`] = k;
+    hv.ingest(frame, f * 100);
+  }
+  const longestKey = Math.max(0, ...[...hv.unknownKeys].map((k) => k.length));
+  if (hv.unknownKeys.size > 64 || longestKey > 33) hFails.push(`unknownKeys size ${hv.unknownKeys.size}, longest key ${longestKey}`);
+  let longestFlag = 0;
+  for (const badUnit of ['U'.repeat(100000), [1, 2, 3], { a: 1 }, Object.create(null), 'toString']) {
+    hv.ingest({ blockHeight: 10.5, units: { blockHeight: badUnit } }, 2100);
+    const snap = hv.snapshot(2150);
+    const unitFlag = snap.flags.find((fl) => fl.code === 'blockHeight.unit');
+    if (!unitFlag) hFails.push(`missing blockHeight.unit flag for ${typeof badUnit}`);
+    longestFlag = Math.max(longestFlag, ...[...hv.flags.values()].map((fl) => fl.text.length));
+  }
+  if (longestFlag > 200) hFails.push(`longest flag ${longestFlag} chars`);
+  const uv = new TelemetryValidator();
+  uv.ingest({ blockHeight: 50, hookload: 200, torque: 10, units: { blockHeight: 'ft', hookload: 'klbf', torque: 'kft.lbf' } }, 100);
+  const uSnap = uv.snapshot(110);
+  if (hasFlag(uSnap, 'blockHeight.unit') || hasFlag(uSnap, 'hookload.unit') || hasFlag(uSnap, 'torque.unit')) hFails.push('valid short units raised unit flag');
+  if (!near(uSnap.channels.blockHeight.value, 50 * 0.3048, 1e-3) || !near(uSnap.channels.hookload.value, 200 * 4.4482216, 0.1) || !near(uSnap.channels.torque.value, 10 * 1.3558179, 1e-3)) hFails.push('valid short units did not convert');
+  check('Unknown telemetry keys stay bounded and unknown/non-string unit flags stay clipped', hFails.length === 0, hFails.join('; ') || `unknownKeys ${hv.unknownKeys.size}, longest key ${longestKey}, longest flag ${longestFlag}`);
+
   const c = new TelemetryValidator();
   c.configure({ staleAfterMs: 4321, spikeConfirm: 5 });
   c.ingest({ ts: T0, blockHeight: 10 }, 0);
