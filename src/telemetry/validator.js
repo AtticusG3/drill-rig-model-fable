@@ -16,16 +16,17 @@ import { LAYOUT as L } from '../layout.js';
  */
 
 /* ---------------- units (factor converts to the internal unit) ---------------- */
-const UNITS = {
-  length: { m: 1, ft: 0.3048, in: 0.0254 },                                                    // m
-  force: { kn: 1, n: 0.001, dan: 0.01, kdan: 10, klbf: 4.4482216, kip: 4.4482216, klb: 4.4482216, lbf: 0.0044482216, t: 9.80665, tonne: 9.80665, kg: 0.00980665 },   // kN
-  torque: { 'kn.m': 1, knm: 1, 'n.m': 0.001, nm: 0.001, 'ft.lbf': 0.0013558179, 'ft.lb': 0.0013558179, 'kft.lbf': 1.3558179, 'kft.lb': 1.3558179 },                   // kN.m
-  pressure: { kpa: 1, mpa: 1000, bar: 100, psi: 6.894757 },                                    // kPa
-  flow: { 'l/min': 1, lpm: 1, gpm: 3.785412, 'm3/min': 1000, 'm3/h': 16.666667 },              // L/min
-  speed: { rpm: 1, 'rev/min': 1 },
-  rate: { 'm/h': 1, 'm/hr': 1, 'ft/h': 0.3048, 'ft/hr': 0.3048 },                              // m/h
-};
-const IMPERIAL = { length: 'ft', force: 'klbf', torque: 'kft.lbf', pressure: 'psi', flow: 'gpm', speed: 'rpm', rate: 'ft/h' };
+const unitTable = (entries) => Object.assign(Object.create(null), entries);
+const UNITS = unitTable({
+  length: unitTable({ m: 1, ft: 0.3048, in: 0.0254 }),                                                    // m
+  force: unitTable({ kn: 1, n: 0.001, dan: 0.01, kdan: 10, klbf: 4.4482216, kip: 4.4482216, klb: 4.4482216, lbf: 0.0044482216, t: 9.80665, tonne: 9.80665, kg: 0.00980665 }),   // kN
+  torque: unitTable({ 'kn.m': 1, knm: 1, 'n.m': 0.001, nm: 0.001, 'ft.lbf': 0.0013558179, 'ft.lb': 0.0013558179, 'kft.lbf': 1.3558179, 'kft.lb': 1.3558179 }),                   // kN.m
+  pressure: unitTable({ kpa: 1, mpa: 1000, bar: 100, psi: 6.894757 }),                                    // kPa
+  flow: unitTable({ 'l/min': 1, lpm: 1, gpm: 3.785412, 'm3/min': 1000, 'm3/h': 16.666667 }),              // L/min
+  speed: unitTable({ rpm: 1, 'rev/min': 1 }),
+  rate: unitTable({ 'm/h': 1, 'm/hr': 1, 'ft/h': 0.3048, 'ft/hr': 0.3048 }),                              // m/h
+});
+const IMPERIAL = unitTable({ length: 'ft', force: 'klbf', torque: 'kft.lbf', pressure: 'psi', flow: 'gpm', speed: 'rpm', rate: 'ft/h' });
 const normUnit = (u) => String(u).trim().toLowerCase().replace(/[\s]/g, '').replace(/[·*-]/g, '.').replace('³', '3');
 
 const BLOCK_MIN = L.hoistMin - L.rotaryTopY;     // drilled down: saver sub 0.9 m above the rotary table
@@ -169,9 +170,12 @@ export class TelemetryValidator {
     }
 
     const body = (msg.data && typeof msg.data === 'object' && msg.data) || (msg.values && typeof msg.values === 'object' && msg.values) || msg;
-    const units = { ...(msg.units || {}), ...(body.units || {}) };
-    const unitNorm = {};
-    for (const k of Object.keys(units)) unitNorm[ALIAS.get(keyNorm(k)) || k] = units[k];
+    const unitNorm = Object.create(null);
+    for (const src of body !== msg ? [msg.units, body.units] : [msg.units]) {
+      if (src !== null && typeof src === 'object' && !Array.isArray(src)) {
+        for (const k of Object.keys(src)) unitNorm[ALIAS.get(keyNorm(k)) || k] = src[k];
+      }
+    }
     const imperial = String(msg.unitSystem || body.unitSystem || '').toLowerCase().startsWith('imp');
 
     /* ---- source timestamp: ordering and sample spacing ---- */
@@ -262,12 +266,18 @@ export class TelemetryValidator {
     if (typeof v !== 'number' || !Number.isFinite(v)) return reject('invalid', `non-numeric value (${String(rawVal).slice(0, 16)})`);
 
     // 2. units
-    if (unit) {
-      const f = UNITS[spec.kind][normUnit(unit)];
-      if (f === undefined) this.raise(`${name}.unit`, `${spec.label}: unknown unit "${unit}" — assuming ${spec.unit}`, 'warn', now);
-      else v *= f;
+    if (unit !== null && unit !== undefined && unit !== '') {
+      const table = UNITS[spec.kind];
+      const u = typeof unit === 'string' ? normUnit(unit) : null;
+      const f = u !== null && table && Object.hasOwn(table, u) ? table[u] : undefined;
+      if (typeof f !== 'number' || !Number.isFinite(f)) {
+        this.raise(`${name}.unit`, `${spec.label}: unknown unit ${describe(unit)} — assuming ${spec.unit}`, 'warn', now);
+      } else {
+        v *= f;
+      }
     }
     if (name === 'blockHeight') v += this.config.blockDatum;
+    if (!Number.isFinite(v)) return reject('invalid', `non-finite value after conversion (${describe(rawVal)})`);
 
     // 3. plausibility
     if (v < spec.hard[0] || v > spec.hard[1]) return reject('range', `${fmt(v, spec.digits)} ${spec.unit} is outside the plausible range ${spec.hard[0]}..${spec.hard[1]}`);
