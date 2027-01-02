@@ -127,7 +127,7 @@ export function buildHoistingAssembly(mast) {
     const s = new THREE.Mesh(sheaveGeom, MATERIALS.galvanised);
     s.rotation.x = Math.PI / 2;
     s.position.set(0, sheaveY, z);
-    s.castShadow = true;
+    s.castShadow = false;
     block.add(s);
     blockSheaves.push(s);
     const g = new THREE.Mesh(grooveGeom, MATERIALS.topDriveDark);
@@ -193,9 +193,9 @@ export function buildHoistingAssembly(mast) {
         // group is one draw call (the draw call limits in scripts/stage7-browser-check.mjs)
         matFor: (part) => HYD_MAT[part.kind] || MATERIALS.topDriveDark,
         // the small cylinders, brackets and hoses are left out of the shadow pass (their shadows are a
-        // few centimetres across); the barrels still cast
+        // few centimetres across)
         skip: (part) => part.kind === 'hose',
-        castShadow: (mat) => mat === HYD_MAT.barrel,
+        castShadow: () => false,
       });
       const rods = hydHoseRods(shape);
       hydHose = new RodChain(rods.length, rods[0].r, MATERIALS.hoseBlack, 'Hydraulics_hoses');

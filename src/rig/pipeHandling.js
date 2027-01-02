@@ -77,8 +77,12 @@ export function buildPipeHandling() {
       }
     }
   });
+  bodies.castShadow = true;
+  // Tool-joint collars (+2 cm radius on tightly stacked racks) are sub-texel in the shadow map;
+  // bodies cast the complete rack shadow while skipping 36k collar shadow triangles.
+  joints.castShadow = false;
+  pins.castShadow = false;
   for (const im of [bodies, joints, pins]) {
-    im.castShadow = true;
     im.receiveShadow = true;
     racks.add(im);
   }

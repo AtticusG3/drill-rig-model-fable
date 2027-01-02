@@ -35,6 +35,7 @@ export function buildFloorEquipment() {
   const slipsBuilt = buildGroupMeshes(slipsShape0, slips, { prefix: 'Slips', matFor: (part, pr) => (pr.joint === 'fitting' && part.kind === 'arm' ? MATERIALS.drillCollar : SLIPS_MAT[part.kind] || MATERIALS.topDriveDark), skip: (part) => part.kind === 'hose' });
   const hose0 = slipsShape0.parts.find((p) => p.kind === 'hose');
   const slipsHose = new RodChain(hose0.prims.length, hose0.prims[0].r, MATERIALS.hoseBlack, 'SlipsHose');
+  slipsHose.mesh.castShadow = false;
   slipsHose.update(hose0.prims);
   slips.add(slipsHose.mesh);
   group.add(slips);
@@ -50,11 +51,12 @@ export function buildFloorEquipment() {
   // the bright dies read against each other in the shade under the head
   const RN_MAT = { yellow: MATERIALS.topDriveYellow, grey: MATERIALS.subSteelLight, steel: MATERIALS.drillCollar, roller: MATERIALS.rotaryHose, mark: MATERIALS.safetyRed };
   const rn0 = roughneckShape({ roughneck: 0, roughneckSwing: 0, roughneckGrip: 0, roughneckSpin: 0 });
-  const rnBuilt = buildGroupMeshes(rn0, roughneck, { prefix: 'Roughneck', matFor: (part, pr) => RN_MAT[pr.mat || part.mat], skip: (part) => part.kind === 'hose' });
+  const rnBuilt = buildGroupMeshes(rn0, roughneck, { prefix: 'Roughneck', matFor: (part, pr) => RN_MAT[pr.mat || part.mat], skip: (part) => part.kind === 'hose', castShadow: (mat) => mat !== RN_MAT.mark });
   // all three hoses in one chain (one draw call), each hose a run of its rods
   const rnHoseParts = (shape) => shape.parts.filter((q) => q.kind === 'hose');
   const rnHoseRods = (shape) => rnHoseParts(shape).flatMap((q) => q.prims);
   const rnHose = new RodChain(rnHoseRods(rn0).length, rnHoseParts(rn0)[0].prims[0].r, MATERIALS.hoseBlack, 'Roughneck_hoses');
+  rnHose.mesh.castShadow = false;
   rnHose.update(rnHoseRods(rn0));
   roughneck.add(rnHose.mesh);
   group.add(roughneck);
