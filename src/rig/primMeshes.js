@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sharedPaint } from '../merge.js';
 import { primFlip, primMatrix } from './primFrames.js';
 
@@ -125,12 +125,14 @@ export function buildGroupMeshes(shape, parent, { prefix, matFor, skip = () => f
   return { meshes, frames };
 }
 
+const _firsts = new Map();
+
 /** Move each group mesh to the frame of its group's first primitive in `shape`. */
 export function placeGroupMeshes(shape, { meshes, frames }) {
-  const firsts = new Map();
-  for (const part of shape.parts) { const g = part.group || part.name; if (!firsts.has(g)) firsts.set(g, part.prims[0]); }
+  _firsts.clear();
+  for (const part of shape.parts) { const g = part.group || part.name; if (!_firsts.has(g)) _firsts.set(g, part.prims[0]); }
   for (const e of meshes) {
-    primMatrix(firsts.get(e.group), frames.get(e.group).flip, _m);
+    primMatrix(_firsts.get(e.group), frames.get(e.group).flip, _m);
     _m.decompose(e.mesh.position, e.mesh.quaternion, e.mesh.scale);
   }
 }

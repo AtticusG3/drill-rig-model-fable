@@ -256,6 +256,26 @@ check('every star triangle turns the same way as in the almanac (a mirrored sky 
   check('NightSkyStars shares the precomputed cloudNoise texture via skyMat.uniforms',
     sharedSky.points.material.uniforms.cloudNoise.value === noiseTex);
 
+  // Shared GLSL helpers in star and sky dome shaders without duplicate definitions
+  const starVertex = sky.points.material.vertexShader;
+  const domeFragment = mainSkyMat.fragmentShader;
+  const sharedDefs = [
+    ['cloudUv', /\bvec2\s+cloudUv\s*\(/g],
+    ['cloudCover', /\bfloat\s+cloudCover\s*\(/g],
+    ['skyExtinctionMag', /\bfloat\s+skyExtinctionMag\s*\(/g],
+  ];
+  for (const [label, src] of [['STAR_VERTEX', starVertex], ['sky dome fragment shader', domeFragment]]) {
+    const counts = sharedDefs.map(([name, re]) => [name, (src.match(re) || []).length]);
+    const bad = counts.filter(([, n]) => n !== 1).map(([name, n]) => `${name}=${n}`);
+    check(`${label} defines each shared cloud/extinction GLSL helper exactly once`, bad.length === 0, bad.length ? bad.join(', ') : counts.map(([name]) => name).join(', '));
+  }
+  const domeOnlyDefs = [
+    ['skyHash', /\bfloat\s+skyHash\s*\(/g],
+    ['skyNoise', /\bfloat\s+skyNoise\s*\(/g],
+  ];
+  const domeOnlyBad = domeOnlyDefs.map(([name, re]) => [name, (domeFragment.match(re) || []).length]).filter(([, n]) => n !== 1);
+  check('sky dome fragment shader keeps moon skyHash/skyNoise helpers defined once', domeOnlyBad.length === 0, domeOnlyBad.map(([name, n]) => `${name}=${n}`).join(', '));
+
   // Throttled PMREM baking during 60 simulated seconds of steady daytime (dayLength = 600)
   const dnScene = new THREE.Scene();
   dnScene.fog = new THREE.Fog(0xffffff, 280, 1250);

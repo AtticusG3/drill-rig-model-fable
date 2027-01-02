@@ -29,7 +29,9 @@ npm install
 npm run dev        # Vite dev server -> http://localhost:5173
 npm run build      # production bundle in dist/
 npm run preview    # serve the production bundle
-npm run check      # headless procedure checks + telemetry checks (no browser)
+npm run check      # all 24 headless procedure and telemetry checks in parallel (no browser; set CHECK_CONCURRENCY=n or pass -- --concurrency n to bound workers)
+npm run check:fast # fast tier: 13 headless checks in parallel (< 15 s for local iteration)
+npm run check:slow # slow tier: 11 heavy headless checks in parallel (all check scripts outside check:fast)
 npm run telemetry  # simulated rig feed on ws://localhost:8787 (add -- --faults, -- --imperial)
 npm run smoke      # headless build of the whole site, 12 simulated minutes of site life, all 18 start-up checks, 6 far-shadow checks, the merged-originals check and the maximum-zoom shadow check
 npm run check:switches # seeded mode switches through the panel route: 30 pairs x 50 seeds, then three-mode sequences (about 2 min)
@@ -330,7 +332,12 @@ both truck routes are swept against every mesh on the pad and must keep more tha
 - **Birds.** Black kites soar on the thermals from mid morning; galahs, sulphur-crested and
   red-tailed black cockatoos and cockatiels fly over in flocks in the morning and late afternoon;
   a flock of budgerigars wheels in to drink at the bore; Bourke's parrots come down to the water in
-  the half light; a pair of brolgas feeds below the bore all day. No bird flies low over the pad.
+  the half light; a pair of brolgas feeds on open ground below the bore all day. They walk with
+  their feet planted, stop to dig with the bill, look about, and now and then run into the wind,
+  take off, circle and land again. Brolgas have their own skeleton, with a jointed neck, knees and
+  toes, and their own random stream (`src/site/animals/brolga.js`); `npm run check` runs
+  `scripts/brolga-check.mjs` on them (feet, neck, heading, no snaps, clear of trees and the bore).
+  No bird flies low over the pad.
   At night moths and beetles swarm round the floodlights.
 - **Wind.** One wind direction drives the windsock, windmill, cloud drift, dust and the tumbleweeds,
   which roll through every 5–20 s on lines that pass either side of the pad.

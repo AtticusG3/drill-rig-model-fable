@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SITE, skyMatrix, sunAndMoon, siteMidnightJd, EQ_TO_GAL } from './astro.js';
 import { unpackStars } from './starCodec.js';
 import { STAR_DATA } from './starData.js';
+import { SKY_CLOUD_GLSL, SKY_EXTINCTION_GLSL } from './skyChunk.js';
 
 /*
  * The real night sky over the site: catalogue stars as one point layer (one draw call), and the
@@ -50,6 +51,8 @@ const STAR_VERTEX = /* glsl */ `
   uniform sampler2D cloudNoise;
   varying vec3 vColor;
   varying float vSigma;
+  ${SKY_CLOUD_GLSL}
+  ${SKY_EXTINCTION_GLSL}
   void main() {
     vec3 v = normalize(eqToWorld * position);
     // the dome point behind this star, for the same painted clouds the dome shows
@@ -58,16 +61,12 @@ const STAR_VERTEX = /* glsl */ `
     vec3 d = normalize(cameraPosition + v * (-b + sqrt(max(b * b - c, 0.0))));
     float cover = 0.0;
     if (d.y > 0.015) {
-      vec2 uv = d.xz / (d.y + 0.14) * 1.5 - wind * time * 0.012;
-      float n = texture2D(cloudNoise, uv * 0.125).r;
-      cover = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, n) * smoothstep(0.015, 0.2, d.y) * 0.92;
+      cover = cloudCover(cloudUv(d, wind, time), d.y, cloudAmount);
     }
     // extinction: 0.16 magnitudes per airmass, for clear dry inland air. The dimming stops growing at
     // 5 airmasses (about 11 deg up). Real air dims lower stars further, but the overview camera only
     // frames the lowest 18 deg or so of sky, and the full dimming leaves the bottom of it empty.
-    float alt = max(v.y, 0.0);
-    float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
-    float m = aMag + 0.16 * min(airmass - 1.0, 4.0);
+    float m = aMag + skyExtinctionMag(v.y);
     // the moon brightens the sky most close to it
     float nearMoon = exp(-(1.0 - dot(v, uMoonDir)) / 0.03);
     float lim = uLimit - 2.2 * uMoonWash * nearMoon;

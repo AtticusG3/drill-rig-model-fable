@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MATERIALS, registerMaterial } from './materials.js';
 import { LAYOUT } from './layout.js';
 import { box, cyl, BeamBatch, v3 } from './geometry.js';
-import { skyNightUniforms, SKY_NIGHT_GLSL, SKY_NIGHT_VERTEX, SKY_NIGHT_VERTEX_MAIN } from './sky/skyChunk.js';
+import { skyNightUniforms, SKY_CLOUD_GLSL, SKY_NIGHT_GLSL, SKY_NIGHT_VERTEX, SKY_NIGHT_VERTEX_MAIN } from './sky/skyChunk.js';
 import { mulberry32, terrainHeight, roadCenterX, GATE_X, GATE_Z, ROAD_END_Z, WIND, STOCK_BORE } from './site/terrain.js';
 import { buildGround } from './site/country/ground.js';
 import { buildTracks } from './site/country/tracks.js';
@@ -19,7 +19,6 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
-const _e = new THREE.Euler();
 
 /**
  * Plants and rocks cast shadows only within this distance of the pad edge. src/site/country/plants.js
@@ -146,6 +145,7 @@ export function makeSkyMaterial({ sunIntensity = 10, clouds = true, nightSky = t
       ${nightSky ? 'uniform float night; uniform vec3 moonDir;' : ''}
       varying vec3 vDir;
       ${nightSky ? SKY_NIGHT_GLSL : ''}
+      ${clouds ? SKY_CLOUD_GLSL : ''}
       void main() {
         vec3 d = normalize(vDir);
         float h = max(d.y, 0.0);
@@ -156,12 +156,10 @@ export function makeSkyMaterial({ sunIntensity = 10, clouds = true, nightSky = t
         col = mix(col, glowColor, glow * az * smoothstep(0.42, 0.0, d.y));
         ${clouds ? `float cover = 0.0;
         if (d.y > 0.015) {
-          vec2 uv = d.xz / (d.y + 0.14) * 1.5 - wind * time * 0.012;
-          float n = texture2D(cloudNoise, uv * 0.125).r;
-          float c = smoothstep(1.0 - cloudAmount, 1.0 - cloudAmount + 0.26, n);
+          vec2 uv = cloudUv(d, wind, time);
           float shade = smoothstep(0.25, 0.85, texture2D(cloudNoise, uv * 0.3375 + vec2(0.37, 0.19)).g);
           vec3 cc = mix(vec3(0.74, 0.77, 0.83), vec3(1.0, 0.99, 0.97), shade);
-          cover = c * smoothstep(0.015, 0.2, d.y) * 0.92;
+          cover = cloudCover(uv, d.y, cloudAmount);
           col = mix(col, cc * cloudTint, cover);
         }` : ''}
         float sd = max(dot(d, sunDir), 0.0);
@@ -477,15 +475,12 @@ export function buildEnvironment() {
   pad.receiveShadow = true;
   g.add(pad);
 
-  const hx = LAYOUT.siteX / 2;
-  const hz = LAYOUT.siteZ / 2;
   /* the windrow a grader leaves round the pad edge: one continuous bank (src/site/padWindrow.js).
      The old row of lumps drew from rnd(); the same draws are made here, so nothing placed later moves */
   skipOldBermDraws(rnd);
   const berm = buildPadWindrow();
   registerMaterial(berm.material);
   g.add(berm);
-  const bermMat = registerMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }));   // termite mounds below
 
   /* ---- Rig mats around the substructure (instanced, slight tone variation) ---- */
   const matGeom = new THREE.BoxGeometry(2.4, 0.2, 8);
@@ -513,7 +508,7 @@ export function buildEnvironment() {
 
   buildRoad(g);
 
-  /* ---- Oil-stained working areas: drawn by the pad finish (src/finish/padMask.js OIL_STAINS) ----
+  /* ---- No oil stains on the ground ----
    * The random draws the old stain discs made are kept, so everything placed after them stays put. */
   for (let i = 0; i < 7; i++) rnd();
 

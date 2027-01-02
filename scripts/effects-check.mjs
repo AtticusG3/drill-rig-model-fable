@@ -35,6 +35,7 @@ import { windSpeed } from '../src/site/effects/index.js';
 import { ParticleSystem } from '../src/site/particles.js';
 import { insidePad, terrainHeight } from '../src/site/terrain.js';
 import { LAYOUT as L } from '../src/layout.js';
+import { floodlightHeads } from '../src/rig/auxiliary.js';
 
 const DT = 1 / 30;
 const MAX_CALLS = 6;
@@ -633,6 +634,107 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
   } });
   report.check('FX-35', 'Show mud system turned off at full returns: on the next tick no mud particle is left and the mud surfaces are hidden', hidAt > 0 && before > 300 && after === 0 && !surf,
     `${before} mud particles when hidden, ${after} on the next tick, surfaces ${surf ? 'shown' : 'hidden'}`);
+}
+{
+  // FX-36: no two different surfaces share the top of a mud tank at the same height, or they flicker
+  // against each other (z-fighting). Samples a 10 cm grid over every tank top, takes the highest level
+  // up-facing surface at each point, and counts points where another colour or material is within 3 mm
+  const rig = buildRigScene();
+  const group = rig.mud.group;
+  group.updateWorldMatrix(true, true);
+  const tops = rig.mud.effectPoints.tankTops, STEP = 0.1;
+  const grids = tops.map((t) => ({ t, x0: t.x - t.length / 2, z0: t.z - t.width / 2, nx: Math.round(t.length / STEP), nz: Math.round(t.width / STEP), cells: new Map() }));
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const side = (p, q, x, z) => (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+  group.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.visible) return;
+    const g = o.geometry, pos = g.getAttribute('position'), col = g.getAttribute('color'), idx = g.index;
+    const n = idx ? idx.count : pos.count;
+    for (let k = 0; k < n; k += 3) {
+      const v = [k, k + 1, k + 2].map((i) => (idx ? idx.getX(i) : i));
+      a.fromBufferAttribute(pos, v[0]).applyMatrix4(o.matrixWorld);
+      b.fromBufferAttribute(pos, v[1]).applyMatrix4(o.matrixWorld);
+      c.fromBufferAttribute(pos, v[2]).applyMatrix4(o.matrixWorld);
+      if (a.y < L.mudTankHeight - 0.5 || Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y) > 1e-4) continue;
+      if ((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) <= 1e-9) continue;      // not facing up
+      const key = col ? `${o.id} ${col.getX(v[0]).toFixed(3)} ${col.getY(v[0]).toFixed(3)} ${col.getZ(v[0]).toFixed(3)}` : `${o.id}`;
+      for (const G of grids) {
+        const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - G.x0) / STEP)), i1 = Math.min(G.nx - 1, Math.floor((Math.max(a.x, b.x, c.x) - G.x0) / STEP));
+        const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - G.z0) / STEP)), j1 = Math.min(G.nz - 1, Math.floor((Math.max(a.z, b.z, c.z) - G.z0) / STEP));
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const x = G.x0 + (i + 0.5) * STEP, z = G.z0 + (j + 0.5) * STEP;
+          const s = [side(a, b, x, z), side(b, c, x, z), side(c, a, x, z)];
+          if (!(s.every((q) => q <= 0) || s.every((q) => q >= 0))) continue;
+          const id = i * G.nz + j;
+          if (!G.cells.has(id)) G.cells.set(id, []);
+          G.cells.get(id).push([a.y, key]);
+        }
+      }
+    }
+  });
+  const rows = grids.map((G) => {
+    let shared = 0, bare = 0;
+    for (const [id, list] of G.cells) {
+      const top = Math.max(...list.map((q) => q[0]));
+      // inside the 10 cm rim the top must be mud or walkway, never the tank's own top showing through a hole
+      const x = G.x0 + (Math.floor(id / G.nz) + 0.5) * STEP, z = G.z0 + ((id % G.nz) + 0.5) * STEP;
+      const inside = Math.abs(x - G.t.x) < G.t.length / 2 - 0.12 && z > G.z0 + 0.12 && z < G.z0 + G.t.width - 0.02;
+      if (inside && top < L.mudTankHeight + 0.055) bare++;
+      if (new Set(list.filter((q) => top - q[0] < 0.003).map((q) => q[1])).size > 1) shared++;
+    }
+    return { z: G.t.z, covered: G.cells.size, all: G.nx * G.nz, shared, bare };
+  });
+  report.check('FX-36', 'nothing flickers on top of the mud tanks: every tank top is covered by mud or walkway with no hole, and no two different level surfaces there are within 3 mm in height',
+    rows.length === L.mudTankZs.length + 1 && rows.every((r) => r.covered === r.all && r.shared === 0 && r.bare === 0),
+    rows.map((r) => `tank z ${r.z}: ${r.covered} of ${r.all} points covered, ${(r.shared * STEP * STEP).toFixed(2)} m2 shared, ${(r.bare * STEP * STEP).toFixed(2)} m2 bare tank top`).join('; '));
+}
+{
+  // FX-37: every floodlight head is held: bracket base on the lamp bar, both arms against the housing, a
+  // pivot pin through each arm into the housing, and the arms down to the base. Each part is measured in
+  // its own lamp's frame (tower yaw and fan taken out), where the widths and the bracket heights are exact
+  const rig = buildRigScene();
+  rig.aux.group.updateWorldMatrix(true, true);
+  const parts = [];
+  rig.aux.group.traverse((o) => {
+    const mp = o.isMesh && o.userData.mergedParts;
+    if (mp) mp.boxes.forEach((b, i) => parts.push({ b, m: new THREE.Matrix4().fromArray(mp.matrices, i * 16).premultiply(o.matrixWorld), s: b.getSize(new THREE.Vector3()) }));
+  });
+  const like = (p, w, h, d) => Math.abs(p.s.x - w) < 0.002 && Math.abs(p.s.y - h) < 0.002 && Math.abs(p.s.z - d) < 0.002;
+  const TOUCH = 0.001;
+  const heads = floodlightHeads(), loose = [];
+  heads.forEach((head, n) => {
+    const inv = new THREE.Matrix4().makeTranslation(head.position.x, head.position.y, head.position.z)
+      .multiply(new THREE.Matrix4().makeRotationY(Math.atan2(head.direction.x, head.direction.z))).invert();
+    const near = (w, h, d, reach) => parts.filter((p) => like(p, w, h, d))
+      .map((p) => p.b.clone().applyMatrix4(inv.clone().multiply(p.m)))
+      .filter((q) => { const c = q.getCenter(new THREE.Vector3()); return Math.hypot(c.x, c.z) < reach && Math.abs(c.y) < 1; });
+    const housing = near(0.62, 0.44, 0.1, 0.2), base = near(0.68, 0.02, 0.06, 0.2), arms = near(0.02, 0.36, 0.06, 0.38), pins = near(0.05, 0.07, 0.07, 0.38), bar = near(3.0, 0.14, 0.14, 1.3);
+    if (housing.length !== 1 || base.length !== 1 || arms.length !== 2 || pins.length !== 2 || bar.length !== 1) {
+      loose.push(`lamp ${n}: found ${housing.length} housing, ${base.length} base, ${arms.length} arms, ${pins.length} pins, ${bar.length} bar`);
+      return;
+    }
+    const gap = (p, q) => Math.max(p.min.x - q.max.x, q.min.x - p.max.x, p.min.y - q.max.y, q.min.y - p.max.y);
+    const gaps = { 'base to bar': base[0].min.y - bar[0].max.y };
+    for (const a of arms) {
+      gaps['arm to housing'] = Math.max(gaps['arm to housing'] ?? -1, gap(a, housing[0]));
+      gaps['arm to base'] = Math.max(gaps['arm to base'] ?? -1, gap(a, base[0]));
+      gaps['pin to arm'] = Math.max(gaps['pin to arm'] ?? -1, Math.min(...pins.map((p) => gap(p, a))));
+    }
+    for (const p of pins) gaps['pin to housing'] = Math.max(gaps['pin to housing'] ?? -1, gap(p, housing[0]));
+    for (const [k, v] of Object.entries(gaps)) if (v > TOUCH) loose.push(`lamp ${n} ${k} ${(v * 1000).toFixed(0)} mm`);
+  });
+  report.check('FX-37', 'every floodlight head is held: bracket base on the lamp bar, arms against the housing and down to the base, pins through both',
+    heads.length === 16 && loose.length === 0, `${heads.length} lamps; loose: ${loose.slice(0, 6).join('; ') || 'none'}`);
+
+  // FX-38: the lamp glare and the insects show only while the floodlights are on
+  const seen = {};
+  for (const hour of [11, 22]) {
+    rig.dayNight.setTime(hour); rig.dayNight.state.auto = false;
+    for (let i = 0; i < 30; i++) rig.step(DT);
+    seen[hour] = ['LampGlow', 'LampInsects'].map((name) => rig.scene.getObjectByName(name)?.visible);
+  }
+  report.check('FX-38', 'the lamp glare and the insects are hidden at 11:00 and shown at 22:00',
+    seen[11].every((v) => v === false) && seen[22].every((v) => v === true), `glare, insects at 11:00 ${seen[11].join(', ')}; at 22:00 ${seen[22].join(', ')}`);
 }
 
 process.exit(report.print() ? 1 : 0);

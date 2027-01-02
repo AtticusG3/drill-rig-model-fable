@@ -2,7 +2,7 @@
 
 # Textures
 
-> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2026-12-30 · **Owner:** @kevyn
+> **Type:** Reference · **Audience:** developers and agents · **Last reviewed:** 2027-01-01 · **Owner:** @kevyn
 
 The site uses six photo-scanned texture sets, all under the CC0 1.0 public domain dedication. Rig geometry stays in code. The textures give the pad, the red earth, the rig mats and the deck plate their surfaces, and the wear pack gives every painted part its chips, rust and grime.
 
@@ -28,7 +28,7 @@ No texture comes from Google imagery, and none carries a logo, a real company na
 | File | Contents | Encoding |
 |---|---|---|
 | `<set>-albedo.ktx2` | sRGB colour, with large-scale light flattened so the repeat is harder to see | Basis ETC1S |
-| `<set>-nr.ktx2` | R, G: normal X and Y (OpenGL convention). B: roughness. A: occlusion | Basis UASTC, RDO, Zstandard |
+| `<set>-nr.ktx2` | R, G: normal X and Y (OpenGL convention). B: roughness. A: occlusion. Omitted for `earth`, which ships only `earth-albedo.ktx2` | Basis UASTC, RDO, Zstandard |
 | `wear-pack.ktx2` | R: grime. G: rust mask. B: chip height. A: rust tone | Basis UASTC, RDO, Zstandard |
 
 The Basis transcoder that ships with three.js (`three/examples/jsm/libs/basis/`) is bundled by Vite. The repo keeps no copy of it.
@@ -57,9 +57,9 @@ The patterns come from a 256 x 256 seeded value-noise table made in code (`src/f
 | Rust | Spots, thin streaks and broad runs down vertical faces | Matt orange-brown |
 | Drilling mud | The drill floor round the rotary, down the substructure, on the mats round it and a few metres past them, along the catwalk and flowline, at the shakers and past their skid, mud tanks and sump | Red clay slurry, a deep saturated red-brown with a darker, wetter core and a pale dried rim, satin. On the drill floor a satin coat of fresh red clay with a ragged edge and small sharp splash spots |
 | Drill floor wear | Worn paths from both stairs, the V-door and the driller's side to the rotary, and round it, with patches of dark grime on the deck between them | Raised lugs of the deck plate rubbed to bare steel (the whole plate once a pixel covers several lugs), dried mud trodden along the paths; brown-black grime worked into the plate off them |
-| Floor grease | Rotary housing, drawworks drum ends, bearings and skid, iron roughneck carriage and track, the leg boots, and the deck round them and round the foot of each mast leg | Black and glossy, low down on the machines only |
+| Floor grease | Rotary housing, drawworks drum ends and bearings, iron roughneck carriage and track. Never on the deck round them | Black and glossy, low down on the machines only |
 | Floor kit rust | Painted boxes and skids at least 0.3 m across standing on the drill floor | Crisp rust at the foot, out of chipped edges and corners, and narrow tears down the faces. Handrails, posts and small parts are left out |
-| Oil | Under the pumps and generators and a metre or two past their skids, a service patch at each generator's engine end, the fuel bund, power house and drawworks, plus older stains | A warm black satin core in a ring of soaked, dark chocolate dust |
+| Oil | Nowhere on the ground or the deck. A working site contains oil and cleans it up | Not drawn |
 | Grease | Wire rope, top drive rails, crown and block sheaves, tool joint threads | Dark, glossy |
 | Mast | The white mast paint over its whole height, heavier on the lower bays and patchy bay by bay; runs under the crown sheaves and the top bays below the crown; both guide rails; members round the well centre lane and the V-door face below the racking board; the bottom two metres of each leg | A dusty warm grey film and narrow grime runs from the nodes, rust runs below every ring joint, red dust on top of every horizontal member, black grease and rust on the top bays, grease runs and a greasy band down the rails, black grime where the block and pipe rub, red mud splashed up the foot of the legs. Only light, unsaturated paint takes the film, so the yellow top drive, racking board rails and signs stay clean |
 
@@ -69,7 +69,7 @@ These are the spec 0002 limits, measured on the built files.
 
 | | Desktop | Phone | Limit |
 |---|---|---|---|
-| Texture download, with the Basis transcoder (wasm 527 kB, js 58 kB) | 6.52 MB + 0.59 MB = 7.11 MB | 1.69 MB + 0.59 MB = 2.28 MB | 8 MB and 3 MB |
+| Texture download, with the Basis transcoder (wasm 527 kB, js 58 kB) | 5.15 MB + 0.59 MB = 5.74 MB | 1.32 MB + 0.59 MB = 1.91 MB | 8 MB and 3 MB |
 
 ## See also
 
