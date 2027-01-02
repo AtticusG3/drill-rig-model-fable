@@ -45,7 +45,7 @@ export function encodeFinish(f, out = new THREE.Vector4()) {
 const n = (v) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
 /** How far the pad mesh in src/environment.js runs past the pad edge, m (terrain is flat to 6 m). */
-export const PAD_BLEND = 6;
+export const PAD_BLEND = L.padBlend;
 
 const tankX = L.mudTankX, tl = L.mudTankLength, tw = L.mudTankWidth, th = L.mudTankHeight;
 const tankZ0 = Math.min(...L.mudTankZs) - tw / 2, tankZ1 = Math.max(...L.mudTankZs) + tw / 2;
@@ -230,15 +230,17 @@ FinOut finishSurface(vec3 base) {
       col = mix(col, ecol * 1.08, drift);
       col = mix(col, ecol, toEarth);
     }
-    // last metre of the mesh: the ground's own colour, so there is no line where the mesh ends
+    // the windrow: raised or sloped surface only (stays opaque and gets crest/toe shading below)
+    float bank = smoothstep(0.03, 0.25, P.y) + smoothstep(0.985, 0.94, N.y);
+    // noise-feathered alpha fade over at least padFeatherMin (3 m nominal) into vertex-colored CountryGround,
+    // with a meshEdge safety ramp that reaches 0 before padBlend so the rectangular plane never clips visibly
     float meshEdge = max(abs(w.x) - ${n(L.siteX / 2)}, abs(w.y) - ${n(L.siteZ / 2)});
-    float toGround = smoothstep(${n(PAD_BLEND - 2.0)}, ${n(PAD_BLEND - 0.2)}, meshEdge);
-    if (toGround > 0.0) col = mix(col, finGround(w), toGround);
+    float edgeClip = 1.0 - smoothstep(${n(L.padBlend - L.padFeatherMin)}, ${n(L.padBlend - 0.15)}, meshEdge);
+    float padFade = smoothstep(-0.5, ${n(-0.5 + Math.max(L.padFeatherMin, 3.0))}, sd + rag);
+    o.alpha = bank > 0.0 ? 1.0 : (1.0 - padFade) * edgeClip;
     float rough = mix(mix(0.82, 0.98, gnr.z), 0.97, toEarth);
     // working wear from the mask: tyre tracks, wet mud, oil, contact shade
     vec4 mk = textureGrad(finPadMask, muv, mdx, mdy);
-    // the windrow: raised or sloped surface only (see the end of this branch)
-    float bank = smoothstep(0.03, 0.25, P.y) + smoothstep(0.985, 0.94, N.y);
     // each wear layer only where the mask has it: most of the pad has none of them
     float fine = 0.5;
     #ifdef FINISH_LITE
@@ -285,7 +287,7 @@ FinOut finishSurface(vec3 base) {
     o.n = finNormal(gnr, N, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), 0.9 * nk); o.nW = 1.0;
     // the windrow: loose stones and fines roll to the toe, so the slopes are a little darker and
     // coarser than its crest, which bakes pale in the sun. Only where the surface is raised or sloped
-    o.color *= mix(1.0, mix(0.86, 1.14, smoothstep(0.15, 0.6, P.y)) * (0.9 + 0.2 * fine), clamp(bank, 0.0, 1.0));
+    o.color *= mix(1.0, mix(0.86, 1.14, smoothstep(0.15, ${n(L.padShoulderHeight[1] * 0.85)}, P.y)) * (0.9 + 0.2 * fine), clamp(bank, 0.0, 1.0));
     return o;
   }
   #else
