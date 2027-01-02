@@ -67,7 +67,7 @@ export function hydraulicsShape(s) {
   const add = (name, kind, group, tool, prims, x = {}) => parts.push({ name, kind, group, tool, prims, ...x });
 
   /* ---- elevator doors ---- */
-  const dc = L.elevatorDoorCyl, f = elevatorFrame(s), R = L.elevatorRingRadius;
+  const dc = L.elevatorDoorCyl, f = elevatorFrame(s);
   const th = (1 - clamp01(s.elevator)) * L.elevatorDoorSwing;
   const loc = (x, y, z) => f.o.clone().addScaledVector(f.x, x).addScaledVector(f.y, y).addScaledVector(f.z, z);
   for (const sx of [-1, 1]) {
@@ -108,7 +108,7 @@ export function hydraulicsShape(s) {
 
   /* ---- link tilt ---- */
   const tc = L.linkTiltCyl, yaw = s.handlerYaw || 0;
-  const hx = V(1, 0, 0).applyAxisAngle(V(0, 1, 0), yaw), hz = V(0, 0, 1).applyAxisAngle(V(0, 1, 0), yaw), Y = V(0, 1, 0);
+  const hx = V(1, 0, 0).applyAxisAngle(V(0, 1, 0), yaw), Y = V(0, 1, 0);
   const ends = linkEnds(s, f);
   for (const e of ends) {
     const S = e.sx < 0 ? 'Left' : 'Right';
