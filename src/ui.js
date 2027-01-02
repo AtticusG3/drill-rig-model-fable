@@ -244,6 +244,17 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   const setShadows = (on) => { renderer.shadowMap.enabled = on; rig.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); };
   const shadowBox = checkbox('Shadows', true, setShadows);
   viewSec.append(shadowBox);
+  let shortcutsOn = true;
+  try {
+    const saved = localStorage.getItem('rigKeyboardCameraShortcuts');
+    if (saved !== null) shortcutsOn = saved !== 'false';
+  } catch { /* storage unavailable */ }
+  fly.setShortcutsEnabled(shortcutsOn);
+  viewSec.append(checkbox('Keyboard camera shortcuts', shortcutsOn, (on) => {
+    try { localStorage.setItem('rigKeyboardCameraShortcuts', String(on)); } catch { /* storage unavailable */ }
+    fly.setShortcutsEnabled(on);
+    showHint(fly.active);
+  }));
   body.append(viewSec);
 
   /* ---------------- Site activity ---------------- */
@@ -380,9 +391,18 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   hint.id = 'hint';
   let hintTimer = 0;
   function showHint(flying) {
+    const keys = fly.shortcutsEnabled;
     hint.textContent = flying
-      ? (IS_TOUCH ? 'Drag: look around · Hold the buttons or pinch: fly' : 'Drag: look · W/S: forward and back · A/D: sideways · E/Q: up and down · Shift: faster · Esc: orbit')
-      : (IS_TOUCH ? 'One finger: orbit · Two fingers: pan and zoom · Tap the bar for controls' : 'Drag: orbit · Right-drag: pan · Wheel: zoom · W/S: fly · Keys 1–9: camera presets');
+      ? (IS_TOUCH
+        ? 'Drag: look around · Hold the buttons or pinch: fly'
+        : keys
+          ? 'Drag: look · W/S: forward and back · A/D: sideways · E/Q: up and down · Shift: faster · Esc: orbit'
+          : 'Drag: look · Arrows: move · Shift: faster · Esc: orbit')
+      : (IS_TOUCH
+        ? 'One finger: orbit · Two fingers: pan and zoom · Tap the bar for controls'
+        : keys
+          ? 'Drag: orbit · Right-drag: pan · Wheel: zoom · W/S: fly · Keys 1–9: camera presets'
+          : 'Drag: orbit · Right-drag: pan · Wheel: zoom · Arrows: fly');
     hint.classList.remove('faded');
     clearTimeout(hintTimer);
     if (IS_TOUCH) hintTimer = setTimeout(() => hint.classList.add('faded'), 8000);

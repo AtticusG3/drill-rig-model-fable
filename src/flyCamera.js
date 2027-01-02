@@ -24,11 +24,14 @@ export const FLY = {
   tapStep: 3,            // metres moved by one press of a button from a screen reader
 };
 
-const KEYS = {
-  KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+const CHAR_KEYS = {
+  KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right',
   KeyE: 'up', KeyQ: 'down',
 };
+const ARROW_KEYS = {
+  ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right',
+};
+const KEYS = { ...CHAR_KEYS, ...ARROW_KEYS };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -94,6 +97,7 @@ export class FlyCamera {
     this.pitch = 0;
     this.held = new Set();
     this.fast = false;
+    this.shortcutsEnabled = true;
     this.invertX = false;      // mouse only: drag right to turn right
     this.invertY = false;      // mouse only: drag down to look down
     this.range = FLY.range;
@@ -187,6 +191,11 @@ export class FlyCamera {
   release() {
     this.held.clear();
     this.fast = false;
+  }
+
+  setShortcutsEnabled(on) {
+    this.shortcutsEnabled = Boolean(on);
+    if (!this.shortcutsEnabled) this.release();
   }
 
   hold(move, on) {
@@ -318,7 +327,7 @@ export class FlyCamera {
       this.fast = e.shiftKey;
       if (isTyping(e.target, e.code) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Escape') { this.leave(); return; }
-      const move = KEYS[e.code];
+      const move = ARROW_KEYS[e.code] || (this.shortcutsEnabled ? CHAR_KEYS[e.code] : undefined);
       if (!move) return;
       e.preventDefault();
       this.enter();
