@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import * as THREE from 'three';
 import { buildRigScene } from './lib/rig-scene.mjs';
 import { Report } from './lib/stage7-harness.mjs';
@@ -157,8 +157,8 @@ function traceAt(hour, id, unplugRoadUser = false, reduced = false) {
 }
 
 /* ---------------- calendar ---------------- */
-const skill = new URL('.agents/skills/calendar-easter-eggs/scripts/', root);
-const cal = spawnSync(process.execPath, [fileURLToPath(new URL('test_holidays.mjs', skill)), fileURLToPath(new URL('src/site/seasonal/holidays.js', root))], { encoding: 'utf8' });
+const repoRoot = path.resolve(import.meta.dirname, '..');
+const cal = spawnSync(process.execPath, [path.join(repoRoot, '.agents/skills/calendar-easter-eggs/scripts/test_holidays.mjs'), path.join(repoRoot, 'src/site/seasonal/holidays.js')], { encoding: 'utf8' });
 report.check('CAL', "the skill's calendar test passes on the port", cal.status === 0, (cal.stdout + (cal.status ? cal.stderr : '')).trim());
 report.check('CAL', 'Friday the 13th is left out of the site catalogue', !SITE_DAYS.some((h) => h.id === 'friday13'), `${new Set(SITE_DAYS.map((h) => h.id)).size} days`);
 report.check('CAL', 'every day module is in the catalogue, once', allDays.every((d) => SITE_DAYS.some((h) => h.id === d.id)) && new Set(allDays.map((d) => d.id)).size === allDays.length, allDays.map((d) => d.id).join(', ') || 'no day modules');
