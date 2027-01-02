@@ -17,7 +17,7 @@
 // those frames to keep the run short on software rendering; a few frames of every run are fully
 // rendered. Measured factors against the table are in scripts/frame-tick-check.mjs, which drives the
 // same ModeController.frame route. Fails on a missing element, no readings or a run with no frames.
-//   node scripts/stage7-browser-check.mjs [--dist dist] [--out .stage/7/browser] [--only desktop|phone]
+//   node scripts/stage7-browser-check.mjs [--dist dist] [--out .stage/7/browser] [--keep-out] [--only desktop|phone]
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, Report, serve, launch, openPage, log } from './lib/stage4-browser.mjs';
@@ -27,6 +27,7 @@ import { RigFeed } from './lib/rig-feed.mjs';
 const args = parseArgs(process.argv.slice(2));
 const DIST = path.resolve(args.dist || 'dist');
 const OUT = path.resolve(args.out || '.stage/7/browser');
+const KEEP_OUT = Boolean(args.out || args['keep-out']);
 const TOL_LAG = 0.5;                                        // s of simulated time
 const MIN_PX = 12;
 const MIN_CONTRAST = 4.5;
@@ -418,6 +419,15 @@ try {
   if (browser) await browser.close().catch(() => {});
   if (srv) await srv.close();
 }
-const file = rep.save();
-console.log(`\n${rep.items.length - rep.failed.length}/${rep.items.length} stage 7 browser checks passed  ${path.relative(process.cwd(), file)}`);
-process.exit(rep.failed.length || !rep.items.length ? 1 : 0);
+const ok = rep.failed.length === 0 && rep.items.length > 0;
+if (ok && !KEEP_OUT) {
+  fs.rmSync(path.join(OUT, `${rep.name}.json`), { force: true });
+  for (const dir of [OUT, path.dirname(OUT), path.dirname(path.dirname(OUT))]) {
+    try { fs.rmdirSync(dir); } catch { break; }
+  }
+  console.log(`\n${rep.items.length}/${rep.items.length} stage 7 browser checks passed`);
+} else {
+  const file = rep.save();
+  console.log(`\n${rep.items.length - rep.failed.length}/${rep.items.length} stage 7 browser checks passed  ${path.relative(process.cwd(), file)}`);
+}
+process.exit(ok ? 0 : 1);

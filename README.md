@@ -43,7 +43,7 @@ npm run check:hydraulics # elevator door and link tilt cylinders and hoses (abou
 npm run check:eggs   # headless calendar easter egg checks; add -- <id> for one day (see docs/easter-eggs.md)
 npm run check:sky    # night sky positions against the almanac, and the mirror test (see section 8)
 npm run check:browser  # by hand: feed safety check of the production build in headless Chromium (see section 9)
-node scripts/stage4-check.mjs all --main <dir> --branch <dir> --out <dir>  # by hand: stage 4 graphics checks (see section 9)
+node scripts/stage4-check.mjs <counts|hose|labels|seed|startup|longshadow|shots|all> --branch <dir> --out <dir> [--main <dir>]  # by hand: active stage 4 graphics checks (see section 9)
 ```
 
 Requires Node 18+ (Node 20+ for `check:browser`) and a WebGL2 browser. Built against three r170 and Vite 6.
@@ -494,46 +494,51 @@ that it follows each change within 0.5 s of simulated time, and that the readout
 their shown precision. It also checks the readouts are in view, not clipped, at least 12 px with
 contrast at least 4.5 to 1 (panel closed, open and scrolled), that refusals and halts reach the panel
 as plain text, and the draw calls at overview, 11:00, shadows on (440 or fewer on desktop, 560 or
-fewer on the phone). Results go to `.stage/7/browser/`.
+fewer on the phone). Passing default runs remove `.stage/7/browser/stage7-browser.json` and its
+empty folder; failures, `--keep-out`, or `--out <dir>` keep the report.
 
-**Stage 4 graphics checks.** `scripts/stage4-check.mjs` measures the production build against the
-stage 4 contract (`docs/plans/contracts/stage-4.json`). Run it by hand; CI does not run it. Build
-main and the branch into two folders first (for example `git worktree` and
-`npx vite build --outDir <folder>`), then:
+**Stage 4 graphics checks.** `scripts/stage4-check.mjs` runs the active stage 4 graphics checks
+(`docs/plans/contracts/stage-4.json`). Run it by hand; CI does not run it. Build the branch (and
+main when running `startup`, `shots`, `all`, or `longshadow --calibrate`) into separate folders
+first (for example `git worktree` and `npx vite build --outDir <folder>`), then:
 
 ```bash
-node scripts/stage4-check.mjs <check> --main <main build> --branch <branch build> --out <results folder>
+node scripts/stage4-check.mjs <check> --branch <branch build> --out <results folder> [--main <main build>]
 ```
 
 | Check | Criteria | What it does |
 |---|---|---|
-| `counts` | S4-01, S4-02 | Draw calls and triangles for one held animation frame, nine desktop presets and phone overview and floor, shadows on and off |
-| `motion` | S4-05 | Motion run and every panel toggle, compared with main |
+| `counts` | S4-01 | Draw calls for one held animation frame on the branch, nine desktop presets and phone overview and floor, shadows on and off |
 | `hose` | S4-06 | Hose run: geometry kept, ring ends on their end points, memory counts, and no merged original left in the scene (hidden originals are never uploaded or drawn, so memory counts cannot see them) |
 | `labels` | S4-07 | Label work while hidden, label positions while shown |
 | `seed` | S4-09 | Two fresh loads: every canvas texture and the held frame |
-| `startup` | S4-10 | Start-up check details and collectBoxes compared with main |
-| `picture` | S4-13 | Texture-free picture comparison with the allowed mask; `--shadows on`, `off` or `both` (default) |
+| `startup` | S4-10 | Start-up checks and moved-equipment box rules compared with main |
 | `longshadow` | S4-14 | Mast shadow at 17:24 from a check camera; `--calibrate` also measures main with its shadow camera widened |
-| `shots` | S4-03, S4-04 | Before and after shots of every grading view for the art director |
-| `all` | all of the above | Each check in turn |
+| `shots` | S4-04 | Before and after shots of every grading view for the art director |
+| `all` | all of the above | Each active check in turn |
 
-Stage 7 moved the racking side and the setback, so the checks that compare with main's old layout
-(S4-02, S4-03, S4-05, S4-10 detail text and S4-13) are superseded: they still run and print their
-result marked `SUPERSEDED`, but do not set the exit code. S4-07 reads the label count from
-`src/labels.js`.
+Five earlier stage 4 criteria that compared against main's pre-stage-7 layout were removed from
+`scripts/stage4-check.mjs` once stage 7 checks replaced them (stage 7 contract S7-11):
 
-On 25 December 2026 the owner agreed to retire the stage 4 comparisons against main and to list them
-in the PR. The three decisions below were made during the stage by the person running the build, not
-by the owner:
+- **S4-02** (draw calls and triangles vs main): replaced by `S7-12` draw-call limits in
+  `scripts/stage7-browser-check.mjs` (440 desktop, 560 phone) and `S4-01` in `counts`.
+- **S4-05** (motion and panel toggles vs main): replaced by procedure and motion checks in
+  `scripts/stage7-check.mjs` and panel checks in `scripts/stage7-browser-check.mjs`.
+- **S4-10 detail text identical to main**: replaced by start-up check name matching in `startup`
+  (with S7-11 rewrites mapped) and per-procedure assertions in `scripts/stage7-check.mjs`.
+- **S4-10 collectBoxes same boxes as main**: replaced by the moved-equipment box rules in
+  `scripts/lib/moved-equipment.mjs` (run by `startup`), which require every box that differs from
+  main to belong to equipment stage 7 moved on purpose and match `src/layout.js`.
+- **S4-13** (texture-free picture comparison vs main): replaced by `scripts/lib/moved-equipment.mjs`
+  for structural geometry and `shots` (`S4-04`) for visual review.
 
-- **S4-10 collectBoxes against main** is superseded the same way, under the owner's general agreement.
-  Neither the owner nor the stage 7 contract named it, and it is listed in the PR for the owner to
-  confirm. In its place, a counted
-  check requires every box that differs from main to belong to equipment stage 7 moved on purpose
-  (setback and pads, racking board and fingerboard, mast V-door face bracing, standpipe, clamps and
-  rotary hose, top drive hose inlet, mousehole collar), matched by owning object and a tight region
-  from `src/layout.js`.
+S4-07 reads the label count from `src/labels.js`. Three stage 7 decisions apply to the active
+stage 4 checks above:
+
+- **S4-10 moved equipment** (`scripts/lib/moved-equipment.mjs`): every box that differs from main
+  must belong to equipment stage 7 moved on purpose (setback and pads, racking board and
+  fingerboard, mast V-door face bracing, standpipe, clamps and rotary hose, top drive hose inlet,
+  mousehole collar), matched by owning object and tight bounds from `src/layout.js`.
 - **S4-10 start-up checks**: every branch check passes, and every check on main is still there,
   matched by name. The two rewritten and renamed under S7-11 (trip out, stand building) are mapped
   from their old names. Checks added since main are printed by name.

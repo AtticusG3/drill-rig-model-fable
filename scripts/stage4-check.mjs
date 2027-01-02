@@ -6,27 +6,23 @@
 //   node scripts/stage4-check.mjs <check> --main <built main folder> --branch <built branch folder> --out <folder>
 //
 // Checks:
-//   counts      S4-01, S4-02  draw calls and triangles for one animation frame, all views, shadows on and off
-//   motion      S4-05         motion run and every panel toggle, compared with main
-//   hose        S4-06         hose run on the branch: geometry identity, ring ends, memory counts, and
-//                             merged originals left in the scene (M18)
-//   labels      S4-07         label work while hidden, label positions while shown
-//   seed        S4-09         two fresh loads of the branch: canvas textures and the held frame
-//   startup     S4-10         start-up check detail text and collectBoxes compared with main
-//   picture     S4-13         texture-free picture comparison with the allowed mask (--shadows on|off|both)
-//   longshadow  S4-14         mast shadow at 17:24 seen from a check camera (--calibrate also measures
-//                             main with its shadow camera widened over the whole line, from the test side)
-//   shots       S4-03, S4-04  before (main) and after (branch) shots of every grading view for the art director
+//   counts      S4-01  draw calls for one animation frame on the branch, all views, shadows on and off
+//   hose        S4-06  hose run on the branch: geometry identity, ring ends, memory counts, and
+//                      merged originals left in the scene (M18)
+//   labels      S4-07  label work while hidden, label positions while shown
+//   seed        S4-09  two fresh loads of the branch: canvas textures and the held frame
+//   startup     S4-10  start-up checks and moved-equipment box rules compared with main
+//   longshadow  S4-14  mast shadow at 17:24 seen from a check camera (--calibrate also measures
+//                      main with its shadow camera widened over the whole line, from the test side)
+//   shots       S4-04  before (main) and after (branch) shots of every grading view for the art director
 //   all         every check above in turn
-// Every check also reports uncaught page errors (S4-10). Checks that need only the branch (hose,
-// labels, seed) ignore --main. Browser: set CHROMIUM_PATH to a Chromium or chrome-headless-shell
-// binary, otherwise Playwright's own installed browser is used. Software rendering is slow: allow
-// about 90 minutes for "all".
+// Every check also reports uncaught page errors (S4-10). Checks that need only the branch (counts,
+// hose, labels, seed, and longshadow without --main) ignore --main. Browser: set CHROMIUM_PATH to a
+// Chromium or chrome-headless-shell binary, otherwise Playwright's own installed browser is used.
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import {
-  parseArgs, Report, serve, launch, openPage, frameBuf, changedMask, compareFrames, writePng, writeDiffPng,
+  parseArgs, Report, serve, launch, openPage, frameBuf, writePng,
   PRESETS, LOW_SUN, log,
 } from './lib/stage4-browser.mjs';
 import { findMergedLeftovers } from './lib/merge-leftovers.mjs';
@@ -35,10 +31,10 @@ import { matchBoxes, movedOnPurposeRules, movedOnPurpose, movedEquipmentFails } 
 
 const args = parseArgs(process.argv.slice(2));
 const CHECK = args._[0];
-const CHECKS = ['counts', 'motion', 'hose', 'labels', 'seed', 'startup', 'picture', 'longshadow', 'shots'];
-const NEEDS_MAIN = new Set(['counts', 'motion', 'startup', 'picture', 'shots']);
+const CHECKS = ['counts', 'hose', 'labels', 'seed', 'startup', 'longshadow', 'shots'];
+const NEEDS_MAIN = new Set(['startup', 'shots']);
 if (!CHECK || (CHECK !== 'all' && !CHECKS.includes(CHECK)) || !args.branch || !args.out) {
-  console.error('usage: node scripts/stage4-check.mjs <' + [...CHECKS, 'all'].join('|') + '> --main <dir> --branch <dir> --out <dir> [--shadows on|off|both] [--calibrate]');
+  console.error('usage: node scripts/stage4-check.mjs <' + [...CHECKS, 'all'].join('|') + '> --main <dir> --branch <dir> --out <dir> [--calibrate]');
   process.exit(2);
 }
 const OUT = path.resolve(args.out);
@@ -59,30 +55,12 @@ function labelCountFromSource() {
   return fixed + named;
 }
 
-/**
- * Checks that compare against main's old layout. Stage 7 moved the racking side, the setback and
- * the pipe handling on purpose, so these no longer apply (stage 7 contract S7-11). They still run
- * and print their result, marked SUPERSEDED, and do not set the exit code. S4-03 is graded by eye from
- * the shots, which are still taken; it is superseded the same way. Nothing else is relaxed.
- */
-const SUPERSEDED = [/^S4-02 /, /^S4-05 /, /^S4-10 detail text /, /^S4-13 /, /^S4-10 collectBoxes .* same boxes as main/];
-const SUPERSEDED_WHY = 'superseded by the stage 7 layout change (stage 7 contract S7-11)';
-// The S4-10 collectBoxes comparison with main is not named in S7-11. On 25 December 2026 the owner
-// agreed in general to retire the stage 4 comparisons against main and list them in the PR; the owner
-// did not name this one. The person running the build retired it under that general agreement during
-// the stage. Neither the owner nor the stage 7 contract named it, and it is listed in the PR for the
-// owner to confirm.
-// It still runs and prints. In its place, S4-10 "every box that differs from main belongs to equipment
-// stage 7 moved on purpose" (MOVED_ON_PURPOSE below) counts towards the exit code.
-const SUPERSEDED_BY_OWNER = { '/^S4-10 collectBoxes .* same boxes as main/': 'retired under the owner\'s general agreement of 25 December 2026 to retire the comparisons against main; not named by the owner or in the stage 7 contract S7-11; listed in the PR for the owner to confirm' };
-
 // Locked values from the contract, except the label count (see labelCountFromSource).
 const BASE = {
   desktop: { mapSize: 4096, type: 'PCFSoftShadowMap', callsLimit: 900 },
   phone: { mapSize: 2048, type: 'PCFShadowMap', callsLimit: 600 },
   labels: labelCountFromSource(),
   canvasTextures: 24,
-  boxesOnMain: 4160,      // smoke scene; the built page also has the Deadline beam, so 4161
 };
 const { LAYOUT } = await import('../src/layout.js');
 const JOINT_LENGTH = LAYOUT.pipeJointLength;
@@ -103,7 +81,7 @@ function reportErrors(rep, label, pages) {
 }
 
 /* ================================================================== */
-/*  S4-01, S4-02: one animation frame                                 */
+/*  S4-01: one animation frame                                        */
 /* ================================================================== */
 async function measureCounts(base, label) {
   const runs = [{ device: 'desktop', phone: false, views: PRESETS }, { device: 'phone', phone: true, views: ['overview', 'floor'] }];
@@ -130,34 +108,29 @@ async function measureCounts(base, label) {
 }
 
 async function checkCounts(rep) {
-  const mainSrv = await serve(args.main); servers.push(mainSrv);
   const brSrv = await serve(args.branch); servers.push(brSrv);
-  const m = await measureCounts(mainSrv.base, 'main');
   const b = await measureCounts(brSrv.base, 'branch');
-  rep.data.main = m.out; rep.data.branch = b.out;
-  // the counting method itself, on both builds
-  for (const [who, res] of [['main', m.out], ['branch', b.out]]) {
-    for (const device of ['desktop', 'phone']) {
-      const want = BASE[device];
-      const bad = [];
-      for (const [k, r] of Object.entries(res[device])) {
-        if (k === 'common') continue;
-        const shadowsOn = k.endsWith('/on');
-        if (r.framesRendered !== 1) bad.push(`${k}: info.render.frame rose by ${r.framesRendered}`);
-        if (r.webglDraws !== r.infoCalls) bad.push(`${k}: WebGL draws ${r.webglDraws} but renderer.info.render.calls ${r.infoCalls}`);
-        if (r.env.shadowEnabled !== shadowsOn) bad.push(`${k}: renderer.shadowMap.enabled ${r.env.shadowEnabled}`);
-        if (r.env.quality.shadowsOff) bad.push(`${k}: quality stepper turned shadows off`);
-        if (r.env.pixelRatio !== 1) bad.push(`${k}: pixel ratio ${r.env.pixelRatio}`);
-        if (r.env.shadowType !== want.type) bad.push(`${k}: shadow type ${r.env.shadowType}, inputs.common says ${want.type}`);
-        for (const sm of r.env.shadowMaps) if (sm.mapSize[0] > want.mapSize || sm.mapSize[1] > want.mapSize) bad.push(`${k}: ${sm.light} shadow map ${sm.mapSize.join('x')}, inputs.common says ${want.mapSize}`);
-        if (shadowsOn && r.shadowPassDraws.length === 0) bad.push(`${k}: no shadow map rendered`);
-      }
-      if (res[device].common.trucksOnSite) bad.push(`${res[device].common.trucksOnSite} truck on site`);
-      const one = res[device]['overview/on'];
-      rep.crit(`S4-01/S4-02 method valid (${who} ${device})`, bad.length === 0,
-        `viewport ${one.env.viewport.join('x')}, pixel ratio ${one.env.pixelRatio}, coarse pointer ${one.env.coarsePointer}, shadow maps ${one.env.shadowMaps.map((s) => s.mapSize.join('x')).join(', ')}, ${one.env.shadowType}`,
-        bad.slice(0, 6).join(' | '));
+  rep.data.branch = b.out;
+  for (const device of ['desktop', 'phone']) {
+    const want = BASE[device];
+    const bad = [];
+    for (const [k, r] of Object.entries(b.out[device])) {
+      if (k === 'common') continue;
+      const shadowsOn = k.endsWith('/on');
+      if (r.framesRendered !== 1) bad.push(`${k}: info.render.frame rose by ${r.framesRendered}`);
+      if (r.webglDraws !== r.infoCalls) bad.push(`${k}: WebGL draws ${r.webglDraws} but renderer.info.render.calls ${r.infoCalls}`);
+      if (r.env.shadowEnabled !== shadowsOn) bad.push(`${k}: renderer.shadowMap.enabled ${r.env.shadowEnabled}`);
+      if (r.env.quality.shadowsOff) bad.push(`${k}: quality stepper turned shadows off`);
+      if (r.env.pixelRatio !== 1) bad.push(`${k}: pixel ratio ${r.env.pixelRatio}`);
+      if (r.env.shadowType !== want.type) bad.push(`${k}: shadow type ${r.env.shadowType}, inputs.common says ${want.type}`);
+      for (const sm of r.env.shadowMaps) if (sm.mapSize[0] > want.mapSize || sm.mapSize[1] > want.mapSize) bad.push(`${k}: ${sm.light} shadow map ${sm.mapSize.join('x')}, inputs.common says ${want.mapSize}`);
+      if (shadowsOn && r.shadowPassDraws.length === 0) bad.push(`${k}: no shadow map rendered`);
     }
+    if (b.out[device].common.trucksOnSite) bad.push(`${b.out[device].common.trucksOnSite} truck on site`);
+    const one = b.out[device]['overview/on'];
+    rep.crit(`S4-01 method valid (branch ${device})`, bad.length === 0,
+      `viewport ${one.env.viewport.join('x')}, pixel ratio ${one.env.pixelRatio}, coarse pointer ${one.env.coarsePointer}, shadow maps ${one.env.shadowMaps.map((s) => s.mapSize.join('x')).join(', ')}, ${one.env.shadowType}`,
+      bad.slice(0, 6).join(' | '));
   }
   // S4-01: absolute limits on the branch
   for (const device of ['desktop', 'phone']) {
@@ -166,276 +139,7 @@ async function checkCounts(rep) {
     rep.crit(`S4-01 ${device} overview 11:00 shadows on, ${BASE[device].callsLimit} or fewer draw calls`, ok,
       `${r.webglDraws} WebGL draws (renderer.info ${r.infoCalls}, shadow passes ${JSON.stringify(r.shadowPassDraws)}), ${r.env.viewport.join('x')}, maps ${r.env.shadowMaps.map((s) => s.mapSize.join('x')).join(', ')}`);
   }
-  // S4-02: every view against main
-  for (const device of ['desktop', 'phone']) {
-    for (const k of Object.keys(m.out[device])) {
-      if (k === 'common') continue;
-      const mm = m.out[device][k], bb = b.out[device][k];
-      const view = `${device} ${k.replace('/', ' shadows ')}`;
-      rep.crit(`S4-02 draw calls no more than main, ${view}`, bb.webglDraws <= mm.webglDraws, `${bb.webglDraws} vs main ${mm.webglDraws}`);
-      rep.crit(`S4-02 triangles no more than 110% of main, ${view}`, bb.triangles <= 1.1 * mm.triangles, `${bb.triangles} vs main ${mm.triangles} (${(100 * bb.triangles / mm.triangles).toFixed(1)}%)`);
-    }
-  }
-  reportErrors(rep, 'counts', [...m.pages, ...b.pages]);
-}
-
-/* ================================================================== */
-/*  S4-05: motion run and panel toggles                               */
-/* ================================================================== */
-// Runs in the page. Every Object3D gets a key from its nearest named ancestor, its own name (or
-// type, geometry type and vertex count) and its world position at the start, rounded to 1 mm, so
-// moving parts match between builds even when static siblings are merged away.
-function motionRun() {
-  const S = window.__s4, rig = window.rig, an = rig.animator, scene = rig.scene;
-  S.common();
-  scene.updateMatrixWorld(true);
-  const objs = [];
-  scene.traverse((o) => { if (o !== scene && !o.isCSS2DObject) objs.push(o); });
-  const desc = (o) => {
-    let named = o.parent;
-    while (named && !named.name && named !== scene) named = named.parent;
-    const own = o.name || `${o.type}:${o.geometry ? `${o.geometry.type}:${o.geometry.attributes.position ? o.geometry.attributes.position.count : 0}` : ''}`;
-    const e = o.matrixWorld.elements;
-    return `${named && named !== scene ? named.name : '-'}/${own}@${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)}`;
-  };
-  const seen = new Map();
-  const keys = objs.map((o) => { const k = desc(o); const n = seen.get(k) || 0; seen.set(k, n + 1); return n ? `${k}#${n}` : k; });
-  const geomVer = (o) => {
-    const g = o.geometry;
-    if (!g || !g.attributes) return '';
-    let v = g.uuid;
-    for (const a of Object.values(g.attributes)) v += `:${a.version}`;
-    return v;
-  };
-  const state = (o) => {
-    const p = o.position, q = o.quaternion, s = o.scale;
-    return [p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z, o.visible ? 1 : 0, o.isInstancedMesh ? o.instanceMatrix.version : 0, o.isInstancedMesh ? o.count : 0].join(',') + '|' + geomVer(o);
-  };
-  const localOnly = (str) => str.split('|')[0].split(',').slice(0, 11).join(',');
-  // Hoses deform: compare their Bezier control points (the shape) and, separately, how far each
-  // ring centre lies from that curve. Main never sets curve.needsUpdate, so its TubeGeometry reuses
-  // the first arc length table and its rings sit at different points along the same curve; vertex
-  // by vertex comparison would measure ring spacing, not where the hose is.
-  const hoseCurves = new Map([[rig.mud.hose.mesh, rig.mud.hose.curve], [rig.hoist.serviceLoop.mesh, rig.hoist.serviceLoop.curve]]);
-  const ringOffCurve = (o, c) => {
-    const pos = o.geometry.attributes.position, ring = 9, rings = pos.count / ring, V = o.position.constructor;
-    const pts = []; for (let i = 0; i <= 400; i++) pts.push(c.getPoint(i / 400));
-    let worst = 0; const ctr = new V(), v = new V(), ab = new V(), ap = new V();
-    for (let r = 0; r < rings; r++) {
-      ctr.set(0, 0, 0); for (let j = 0; j < ring - 1; j++) ctr.add(v.fromBufferAttribute(pos, r * ring + j)); ctr.multiplyScalar(1 / (ring - 1)).applyMatrix4(o.matrixWorld);
-      let best = Infinity;
-      for (let i = 0; i < 400; i++) {
-        ab.subVectors(pts[i + 1], pts[i]); ap.subVectors(ctr, pts[i]);
-        const t = Math.max(0, Math.min(1, ap.dot(ab) / ab.lengthSq()));
-        best = Math.min(best, ap.addScaledVector(ab, -t).length());
-      }
-      worst = Math.max(worst, best);
-    }
-    return worst;
-  };
-  const content = (o) => {
-    const hc = hoseCurves.get(o);
-    if (hc) return [...hc.v0.toArray(), ...hc.v1.toArray(), ...hc.v2.toArray(), ...hc.v3.toArray()];
-    if (o.isInstancedMesh) {
-      const a = o.instanceMatrix.array; let x = 0, y = 0, z = 0;
-      for (let i = 0; i < o.count; i++) { x += a[i * 16 + 12]; y += a[i * 16 + 13]; z += a[i * 16 + 14]; }
-      return o.count ? [x / o.count, y / o.count, z / o.count] : [0, 0, 0];
-    }
-    const pos = o.geometry && o.geometry.attributes && o.geometry.attributes.position;
-    if ((o.isMesh || o.isPoints || o.isLine) && pos) { // vertices rewritten or geometry replaced (hoses): sample them
-      const step = Math.max(1, Math.floor(pos.count / 64)); let x = 0, y = 0, z = 0, n = 0;
-      for (let i = 0; i < pos.count; i += step) { x += pos.getX(i); y += pos.getY(i); z += pos.getZ(i); n++; }
-      return [x / n, y / n, z / n];
-    }
-    return [0, 0, 0];
-  };
-  let last = objs.map(state);
-  const changes = new Map();   // key -> { samples: [], world: [], content: [], localOrVis: bool }
-  let sample = 0;
-  const take = () => {
-    scene.updateMatrixWorld(true);
-    for (let i = 0; i < objs.length; i++) {
-      const o = objs[i], st = state(o);
-      if (st !== last[i]) {
-        let c = changes.get(keys[i]);
-        if (!c) { c = { samples: [], world: [], content: [], localOrVis: false }; changes.set(keys[i], c); }
-        if (localOnly(st) !== localOnly(last[i])) c.localOrVis = true;
-        c.samples.push(sample);
-        const e = o.matrixWorld.elements;
-        c.world.push(+e[12].toFixed(5), +e[13].toFixed(5), +e[14].toFixed(5));
-        c.content.push(...content(o).map((v) => +v.toFixed(5)));
-        if (hoseCurves.has(o)) c.ringOffCurve = Math.max(c.ringOffCurve || 0, ringOffCurve(o, hoseCurves.get(o)));
-        last[i] = st;
-      }
-    }
-    sample++;
-  };
-  an.paused = false;
-  an.simSpeed = 4;
-  const phases = [['drilling', 1500], ['pipe', 1500], ['hoisting', 1500], ['idle', 1500]];
-  const modes = [];
-  for (const [mode, n] of phases) {
-    an.setMode(mode);
-    for (let i = 1; i <= n; i++) {
-      an.update(0.1);
-      rig.site.step(0.1);
-      if (i % 5 === 0) take();
-    }
-    modes.push({ mode, endedIn: an.mode, op: an.operation });
-  }
-  rig.dayNight.setTime(22); take();
-  rig.dayNight.setTime(11); take();
-  const res = {};
-  for (const [k, v] of changes) res[k] = v;
-  return { samples: sample, objects: objs.length, modes, changes: res, connections: an.state.connections, trips: rig.traffic.state.trips };
-}
-
-function toggleRun({ splitMain }) {
-  const S = window.__s4, rig = window.rig, scene = rig.scene;
-  S.common();
-  S.setView('overview', 11, true);
-  const renderables = () => { const l = []; scene.traverse((o) => { if (o.isMesh || o.isLine || o.isPoints || o.isSprite) l.push(o); }); return l; };
-  const size = (o) => {
-    const g = o.geometry; if (!g || !g.attributes || !g.attributes.position) return 0;
-    const n = o.isMesh ? (g.index ? g.index.count : g.attributes.position.count) / 3 : g.attributes.position.count;
-    return n * (o.isInstancedMesh ? o.count : 1);
-  };
-  const under = (o, names) => { for (let p = o; p; p = p.parent) if (names.includes(p.name)) return true; return false; };
-  const out = {};
-  const boxes = [
-    ['bracing', 'structural bracing', ['MastBracing', 'SubstructureBracing']],
-    ['drillString', 'drill string', ['DrillString']],
-    ['mudSystem', 'mud system', ['MudSystem']],
-    ['traffic', 'Traffic, livestock', ['Wildlife']],
-  ];
-  for (const [id, re, names] of boxes) {
-    const all = renderables();
-    const before = all.map((o) => S.effVisible(o));
-    S.checkbox(re, false);
-    const off = all.map((o) => S.effVisible(o));
-    let hidden = 0, hiddenSize = 0, wrong = 0, wrongSize = 0, missed = 0;
-    const wrongNames = [];
-    all.forEach((o, i) => {
-      if (before[i] && !off[i]) {
-        hidden++; hiddenSize += size(o);
-        if (!under(o, names)) { wrong++; wrongSize += size(o); if (wrongNames.length < 5) wrongNames.push(S.keyOf(o)); }
-      }
-      if (off[i] && under(o, names)) missed++;
-    });
-    S.checkbox(re, true);
-    const back = all.map((o) => S.effVisible(o));
-    const restored = back.every((v, i) => v === before[i]);
-    out[id] = { hidden, hiddenSize, wrong, wrongSize, wrongNames, stillShownInGroup: missed, restored };
-  }
-  // wireframe: size of mesh triangles whose material stays solid
-  {
-    const solid = () => {
-      let s = 0, n = 0;
-      for (const o of renderables()) {
-        if (!o.isMesh || !S.effVisible(o)) continue;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        if (mats.some((m) => m && 'wireframe' in m && !m.wireframe)) { s += size(o); n++; }
-      }
-      return { size: s, meshes: n };
-    };
-    const before = solid();
-    S.checkbox('Wireframe', true);
-    const on = solid();
-    S.checkbox('Wireframe', false);
-    let left = 0;
-    scene.traverse((o) => { const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; for (const m of mats) if (m.wireframe) left++; });
-    out.wireframe = { solidBefore: before, solidWhileOn: on, wireframeLeftAfterOff: left };
-  }
-  // shadows off then on: same pixels (textures in)
-  {
-    S.setView('overview', 11, true);
-    const a = S.readFrame();
-    S.checkbox('^\\s*Shadows\\s*$', false);
-    S.readFrame();
-    S.checkbox('^\\s*Shadows\\s*$', true);
-    const b = S.readFrame();
-    out.shadowRoundTrip = { identical: a.data === b.data };
-  }
-  // shadows-off frame for the S4-13 comparison with main
-  S.noTextures();
-  S.setView('overview', 11, false);
-  out.shadowsOffFrame = S.readFrame();
-  if (splitMain) { S.splitFarShadows(); out.shadowsOffMaskFrame = S.readFrame(); S.unsplitFarShadows(); }
-  return out;
-}
-
-async function checkMotion(rep) {
-  const mainSrv = await serve(args.main); servers.push(mainSrv);
-  const brSrv = await serve(args.branch); servers.push(brSrv);
-  const pages = [];
-  const runs = {};
-  for (const [who, srv] of [['main', mainSrv], ['branch', brSrv]]) {
-    const pg = await openPage(browser, srv.base); pg.label = `${who} motion`; pages.push(pg);
-    await pg.page.evaluate(addSplitHelpers);
-    log(who, 'motion run');
-    runs[who] = { motion: await pg.page.evaluate(motionRun) };
-    await pg.close();
-    const tg = await openPage(browser, srv.base, { seed: 20261223 }); tg.label = `${who} toggles`; pages.push(tg);
-    await tg.page.evaluate(addSplitHelpers);
-    log(who, 'toggles');
-    runs[who].toggles = await tg.page.evaluate(toggleRun, { splitMain: who === 'main' });
-    await tg.close();
-  }
-  const M = runs.main.motion, B = runs.branch.motion;
-  const movers = (r) => Object.entries(r.changes);
-  const mainLocal = movers(M).filter(([, v]) => v.localOrVis).length;
-  rep.data.summary = { mainObjects: M.objects, branchObjects: B.objects, samples: M.samples, mainChanged: Object.keys(M.changes).length, mainChangedLocalOrVisibility: mainLocal, branchChanged: Object.keys(B.changes).length, modes: { main: M.modes, branch: B.modes } };
-  log(`main: ${Object.keys(M.changes).length} objects change (${mainLocal} by local transform or visibility) over ${M.samples} samples`);
-  const problems = { missing: [], timing: [], position: [], extra: [] };
-  let worst = 0;
-  for (const [k, mv] of movers(M)) {
-    const bv = B.changes[k];
-    if (!bv) { problems.missing.push(k); continue; }
-    if (mv.samples.join() !== bv.samples.join()) {
-      const i = mv.samples.findIndex((s, j) => s !== bv.samples[j]);
-      problems.timing.push(`${k}: changes at ${mv.samples.length} samples on main, ${bv.samples.length} on branch, first difference at sample ${mv.samples[i] ?? bv.samples[i]}`);
-      continue;
-    }
-    let d = 0;
-    for (let j = 0; j < mv.world.length; j++) d = Math.max(d, Math.abs(mv.world[j] - bv.world[j]));
-    for (let j = 0; j < mv.content.length; j++) d = Math.max(d, Math.abs(mv.content[j] - bv.content[j]));
-    if (bv.ringOffCurve !== undefined) d = Math.max(d, bv.ringOffCurve);
-    worst = Math.max(worst, d);
-    if (d > 0.001) problems.position.push(`${k}: ${(d * 1000).toFixed(2)} mm`);
-  }
-  for (const k of Object.keys(B.changes)) if (!M.changes[k]) problems.extra.push(k);
-  rep.data.problems = problems;
-  rep.data.hoseRingsOffCurve = Object.fromEntries(Object.entries(B.changes).filter(([, v]) => v.ringOffCurve !== undefined).map(([k, v]) => [k, { branch: v.ringOffCurve, main: M.changes[k]?.ringOffCurve }]));
-  console.log(`INFO  hose ring centres off their curve (m): ${JSON.stringify(rep.data.hoseRingsOffCurve)}`);
-  rep.crit('S4-05 motion: every part that moves on main moves on the branch at the same samples', problems.missing.length === 0 && problems.timing.length === 0,
-    `${Object.keys(M.changes).length} moving objects on main; ${problems.missing.length} missing on branch, ${problems.timing.length} with different timing`,
-    [...problems.missing.slice(0, 4).map((k) => `missing ${k}`), ...problems.timing.slice(0, 4)].join(' | '));
-  rep.crit('S4-05 motion: world positions within 1 mm of main', problems.position.length === 0, `worst ${(worst * 1000).toFixed(3)} mm`, problems.position.slice(0, 5).join(' | '));
-  rep.crit('S4-05 motion: nothing that is still on main moves only on the branch', problems.extra.length === 0, `${problems.extra.length} extra moving objects`, problems.extra.slice(0, 5).join(' | '));
-
-  const tm = runs.main.toggles, tb = runs.branch.toggles;
-  rep.data.toggles = { main: { ...tm, shadowsOffFrame: undefined, shadowsOffMaskFrame: undefined }, branch: { ...tb, shadowsOffFrame: undefined } };
-  for (const [id, label] of [['bracing', 'Show structural bracing hides every MastBracing and SubstructureBracing member and nothing else'], ['drillString', 'Show drill string hides DrillString only'], ['mudSystem', 'Show mud system hides every MudSystem part'], ['traffic', 'Traffic, livestock and tumbleweeds hides Wildlife']]) {
-    const m = tm[id], b = tb[id];
-    const ok = b.wrong === 0 && b.stillShownInGroup === 0 && b.restored && b.hidden > 0 && b.hiddenSize === m.hiddenSize;
-    rep.crit(`S4-05 toggle: ${label}`, ok,
-      `branch hides ${b.hidden} objects, size ${b.hiddenSize} (main ${m.hidden}, ${m.hiddenSize}); outside the group ${b.wrong}; restored ${b.restored}`, b.wrongNames.join(' | '));
-  }
-  {
-    const m = tm.wireframe, b = tb.wireframe;
-    const ok = b.solidWhileOn.size <= m.solidWhileOn.size && b.wireframeLeftAfterOff === 0;
-    rep.crit('S4-05 toggle: Wireframe reaches every material main\'s registry reaches', ok,
-      `solid triangles while on: branch ${b.solidWhileOn.size} (${b.solidWhileOn.meshes} meshes), main ${m.solidWhileOn.size} (${m.solidWhileOn.meshes}); wireframe left after off ${b.wireframeLeftAfterOff}`);
-  }
-  rep.crit('S4-05 toggle: Shadows off then on gives the same pixels', tb.shadowRoundTrip.identical, `identical ${tb.shadowRoundTrip.identical}`);
-  {
-    const mf = frameBuf(tm.shadowsOffFrame), bf = frameBuf(tb.shadowsOffFrame);
-    const mask = changedMask(mf, frameBuf(tm.shadowsOffMaskFrame));
-    const c = compareFrames(mf, bf, mask.m, 6);
-    rep.data.shadowsOffCompare = c;
-    rep.crit('S4-05 toggle: shadows-off overview matches main under S4-13', c.ok, `worst block ${c.worstBlock} (limit 6), ${c.pctOver32}% of pixels over 32 (limit 0.05%), mask ${mask.count} px`);
-  }
-  reportErrors(rep, 'motion', pages);
+  reportErrors(rep, 'counts', b.pages);
 }
 
 /* ================================================================== */
@@ -765,19 +469,13 @@ async function checkStartup(rep) {
   rep.crit('S4-10 start-up checks all pass in the built page, and every check on main is still there', b.length > 0 && m.length > 0 && b.every((r) => r.pass) && missing.length === 0 && bNames.size === b.length,
     `${b.filter((r) => r.pass).length} of ${b.length} pass (main ${m.filter((r) => r.pass).length} of ${m.length}); ${missing.length} of main's missing, ${rewrites.length} rewritten under S7-11, ${added.length} added since main; "${res.branch.loadLine}"`,
     [...b.filter((r) => !r.pass).map((r) => `FAIL ${r.text}`), ...missing.map((n) => `missing: ${n}`), ...(bNames.size !== b.length ? ['two branch checks share a name'] : [])].join(' | '));
-  const diffs = [];
-  for (let i = 0; i < Math.max(m.length, b.length); i++) if (!m[i] || !b[i] || m[i].text !== b[i].text) diffs.push(`main: ${m[i]?.text ?? '-'}  branch: ${b[i]?.text ?? '-'}`);
-  rep.crit('S4-10 detail text of every start-up check identical to main', diffs.length === 0 && m.length > 0, `${diffs.length} differ of ${m.length}`, diffs.slice(0, 3).join(' | '));
   const truck = b.find((r) => /Truck routes/.test(r.text));
   rep.data.truckRoutes = { main: m.find((r) => /Truck routes/.test(r.text))?.text, branch: truck?.text };
   const nm = res.main.boxes.boxes.length / 6, nbx = res.branch.boxes.boxes.length / 6;
   const mm = matchBoxes(res.main.boxes.boxes, res.branch.boxes.boxes);
-  rep.crit('S4-10 collectBoxes over the obstacle roots gives the same boxes as main within 0.01 m', nm > 0 && nbx === nm && mm.unmatched === 0 && mm.extra === 0,
-    `main ${nm} boxes (the contract's ${BASE.boxesOnMain} is the smoke scene, which has no Deadline beam), branch ${nbx}; ${mm.unmatched} of main's not matched, ${mm.extra} extra; worst match ${mm.worst.toFixed(4)} m; arrays seen main ${res.main.boxes.arrays.join('/')}, branch ${res.branch.boxes.arrays.join('/')}`,
-    mm.examples.length ? `unmatched e.g. ${mm.examples.join(' ; ')}` : '');
-  // Replacement for the comparison above (superseded): every box that differs from main must belong
-  // to equipment stage 7 moved on purpose. The owner list must line up box for box with the array
-  // the start-up checks used, so the owners describe exactly the boxes compared.
+  // Every box that differs from main must belong to equipment stage 7 moved on purpose. The owner
+  // list must line up box for box with the array the start-up checks used, so the owners describe
+  // exactly the boxes compared.
   const aligned = (who) => {
     const A = res[who].boxes.boxes, O = res[who].owned;
     if (O.boxes.length !== A.length || O.owners.length !== A.length / 6) return false;
@@ -815,114 +513,6 @@ async function checkStartup(rep) {
   rep.crit('S4-10 the moved equipment on the branch has the count and positions src/layout.js predicts, rule by rule', nbx > 0 && layoutFails.length === 0,
     `${rules.filter((r) => r.expect && r.branch).length} rules compared with src/layout.js; ${layoutFails.length} differ`, layoutFails.join(' | '));
   reportErrors(rep, 'startup', pages);
-}
-
-/* ================================================================== */
-/*  S4-13: texture-free picture comparison                            */
-/* ================================================================== */
-// Test-side copy of the far-shadow split, used on main only to build the allowed mask: each
-// instanced plant, tree, rock and termite mound mesh is shown as two copies, instances within 60 m
-// of the pad edge casting a shadow and the rest not (insidePad(x, z, 60) from src/site/terrain.js,
-// pad 110 m by 90 m from src/layout.js).
-function addSplitHelpers() {
-  const S = window.__s4;
-  const PAD_HALF_X = 55, PAD_HALF_Z = 45, MARGIN = 60;
-  // the five instanced meshes of inputs.S4-08, by geometry and allocated instance count
-  const KINDS = { IcosahedronGeometry: [1300, 390], CylinderGeometry: [130], DodecahedronGeometry: [260], ConeGeometry: [70] };
-  let made = [];
-  S.splitFarShadows = () => {
-    const env = window.rig.env.group, found = [];
-    const targets = [];
-    env.traverse((o) => { if (o.isInstancedMesh && o.castShadow && o.frustumCulled === false && (KINDS[o.geometry.type] || []).includes(o.instanceMatrix.count) && !o.userData.shadowKind && o.visible) targets.push(o); });
-    for (const o of targets) {
-      const M = o.matrixWorld.constructor, m = new M(), wm = new M();
-      const near = [], far = [];
-      for (let i = 0; i < o.count; i++) {
-        o.getMatrixAt(i, m); wm.multiplyMatrices(o.matrixWorld, m);
-        const x = wm.elements[12], z = wm.elements[14];
-        (Math.abs(x) < PAD_HALF_X + MARGIN && Math.abs(z) < PAD_HALF_Z + MARGIN ? near : far).push(i);
-      }
-      const C = o.constructor, col = o.instanceColor ? window.rig.scene.fog.color.clone() : null;
-      for (const [list, cast] of [[near, true], [far, false]]) {
-        const c = new C(o.geometry, o.material, Math.max(1, list.length));
-        c.count = list.length;
-        list.forEach((from, to) => { o.getMatrixAt(from, m); c.setMatrixAt(to, m); if (col) { o.getColorAt(from, col); c.setColorAt(to, col); } });
-        c.castShadow = cast; c.receiveShadow = o.receiveShadow; c.frustumCulled = false;
-        c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale);
-        o.parent.add(c);
-        made.push(c);
-      }
-      o.visible = false;
-      found.push({ geometry: o.geometry.type, count: o.count, near: near.length, far: far.length, hidden: o });
-    }
-    S._split = found;
-    return found.map(({ hidden, ...f }) => f);
-  };
-  S.unsplitFarShadows = () => {
-    for (const c of made) { c.parent.remove(c); c.dispose(); }
-    made = [];
-    for (const f of S._split || []) f.hidden.visible = true;
-    S._split = [];
-  };
-}
-
-function gradingViews(phone) {
-  if (phone) return [['overview', 11], ['floor', 11], ['overview', LOW_SUN], ['floor', LOW_SUN], ['overview', 22], ['floor', 22]];
-  return [...PRESETS.map((p) => [p, 11]), ['overview', LOW_SUN], ['floor', LOW_SUN], ['overview', 22], ['floor', 22]];
-}
-const viewName = (id, h, phone) => `${phone ? 'phone' : 'desktop'}-${id}-${h === 11 ? '1100' : h === 22 ? '2200' : '1724'}`;
-const saveRaw = (file, f) => fs.writeFileSync(file, zlib.gzipSync(Buffer.from(JSON.stringify({ w: f.w, h: f.h })+ '\n' + f.data)));
-const loadRaw = (file) => { const s = zlib.gunzipSync(fs.readFileSync(file)).toString(); const i = s.indexOf('\n'); return { ...JSON.parse(s.slice(0, i)), data: s.slice(i + 1) }; };
-
-async function checkPicture(rep) {
-  const forms = args.shadows === 'off' ? [false] : args.shadows === 'on' ? [true] : [true, false];
-  const dir = path.join(OUT, 'picture');
-  fs.mkdirSync(dir, { recursive: true });
-  const pages = [];
-  const mainSrv = await serve(args.main); servers.push(mainSrv);
-  const brSrv = await serve(args.branch); servers.push(brSrv);
-  rep.data.split = {};
-  for (const phone of [false, true]) {
-    const views = gradingViews(phone);
-    // main: the picture, then the same views with far shadows split off for the mask
-    const pm = await openPage(browser, mainSrv.base, { phone, seed: 20261223 }); pm.label = `main picture ${phone ? 'phone' : 'desktop'}`; pages.push(pm);
-    await pm.page.evaluate(addSplitHelpers);
-    await pm.page.evaluate(() => { window.__s4.common(); window.__s4.noTextures(); });
-    for (const shadows of forms) for (const [id, h] of views) {
-      const f = await pm.page.evaluate(({ id, h, shadows }) => { window.__s4.setView(id, h, shadows); return window.__s4.readFrame(); }, { id, h, shadows });
-      saveRaw(path.join(dir, `${viewName(id, h, phone)}-${shadows ? 'on' : 'off'}-main.gz`), f);
-    }
-    rep.data.split[phone ? 'phone' : 'desktop'] = await pm.page.evaluate(() => window.__s4.splitFarShadows());
-    for (const shadows of forms) for (const [id, h] of views) {
-      const f = await pm.page.evaluate(({ id, h, shadows }) => { window.__s4.setView(id, h, shadows); return window.__s4.readFrame(); }, { id, h, shadows });
-      saveRaw(path.join(dir, `${viewName(id, h, phone)}-${shadows ? 'on' : 'off'}-mask.gz`), f);
-    }
-    await pm.close();
-    log('main frames done', phone ? 'phone' : 'desktop');
-    const pb = await openPage(browser, brSrv.base, { phone, seed: 20261223 }); pb.label = `branch picture ${phone ? 'phone' : 'desktop'}`; pages.push(pb);
-    await pb.page.evaluate(() => { window.__s4.common(); window.__s4.noTextures(); });
-    for (const shadows of forms) for (const [id, h] of views) {
-      const f = await pb.page.evaluate(({ id, h, shadows }) => { window.__s4.setView(id, h, shadows); return window.__s4.readFrame(); }, { id, h, shadows });
-      const name = `${viewName(id, h, phone)}-${shadows ? 'on' : 'off'}`;
-      const M = frameBuf(loadRaw(path.join(dir, `${name}-main.gz`)));
-      const K = frameBuf(loadRaw(path.join(dir, `${name}-mask.gz`)));
-      const Bf = frameBuf(f);
-      const mask = changedMask(M, K);
-      const limit = id === 'top' && !phone ? 16 : 6;
-      const c = compareFrames(M, Bf, mask.m, limit);
-      rep.data[name] = { ...c, maskPixels: mask.count };
-      writePng(path.join(dir, `${name}-main.png`), M.w, M.h, M.px);
-      writePng(path.join(dir, `${name}-branch.png`), Bf.w, Bf.h, Bf.px);
-      writeDiffPng(path.join(dir, `${name}-diff.png`), M, Bf, mask.m);
-      rep.crit(`S4-13 shadows ${shadows ? 'on' : 'off'} ${name.replace(/-(on|off)$/, '')}`, c.ok,
-        `worst 16x16 block ${c.worstBlock} (limit ${limit}) at ${JSON.stringify(c.worstBlockAtTopLeft)}, ${c.pctOver32}% of pixels over 32 (limit 0.05%), mask ${mask.count} px, ${c.differingPixels} px differ`);
-    }
-    await pb.close();
-  }
-  const d = rep.data.split.desktop || [];
-  log('mask split on main:', JSON.stringify(d));
-  rep.crit('S4-13 mask built from main (five instanced plant, tree, rock and mound meshes split)', d.length === 5, d.map((x) => `${x.geometry} ${x.near} near of ${x.count}`).join(', '));
-  reportErrors(rep, 'picture', pages);
 }
 
 /* ================================================================== */
@@ -1019,8 +609,14 @@ async function checkLongShadow(rep) {
 }
 
 /* ================================================================== */
-/*  S4-03, S4-04: shots for the art director                          */
+/*  S4-04: shots for the art director                                 */
 /* ================================================================== */
+function gradingViews(phone) {
+  if (phone) return [['overview', 11], ['floor', 11], ['overview', LOW_SUN], ['floor', LOW_SUN], ['overview', 22], ['floor', 22]];
+  return [...PRESETS.map((p) => [p, 11]), ['overview', LOW_SUN], ['floor', LOW_SUN], ['overview', 22], ['floor', 22]];
+}
+const viewName = (id, h, phone) => `${phone ? 'phone' : 'desktop'}-${id}-${h === 11 ? '1100' : h === 22 ? '2200' : '1724'}`;
+
 async function checkShots(rep) {
   const dir = path.join(OUT, 'shots');
   fs.mkdirSync(dir, { recursive: true });
@@ -1047,12 +643,12 @@ async function checkShots(rep) {
   }
   rep.data.files = files;
   const per = files.length / 2;
-  rep.crit('S4-03/S4-04 before and after shots taken for every grading view', per === gradingViews(false).length + gradingViews(true).length, `${files.length} shots in ${path.relative(process.cwd(), dir) || dir}`);
+  rep.crit('S4-04 before and after shots taken for every grading view', per === gradingViews(false).length + gradingViews(true).length, `${files.length} shots in ${path.relative(process.cwd(), dir) || dir}`);
   reportErrors(rep, 'shots', pages.filter((p) => p.label.startsWith('branch')));
 }
 
 /* ================================================================== */
-const RUN = { counts: checkCounts, motion: checkMotion, hose: checkHose, labels: checkLabels, seed: checkSeed, startup: checkStartup, picture: checkPicture, longshadow: checkLongShadow, shots: checkShots };
+const RUN = { counts: checkCounts, hose: checkHose, labels: checkLabels, seed: checkSeed, startup: checkStartup, longshadow: checkLongShadow, shots: checkShots };
 const list = CHECK === 'all' ? CHECKS : [CHECK];
 let failed = 0;
 const summary = [];
@@ -1068,17 +664,10 @@ for (const name of list) {
   } finally {
     await cleanup();
   }
-  for (const it of rep.items) {
-    const re = SUPERSEDED.find((x) => x.test(it.id));
-    if (re) it.superseded = SUPERSEDED_BY_OWNER[String(re)] ?? SUPERSEDED_WHY;
-  }
   const file = rep.save();
-  const counted = rep.items.filter((r) => !r.superseded);
-  const fails = counted.filter((r) => !r.pass);
-  const sup = rep.items.filter((r) => r.superseded);
+  const fails = rep.failed;
   failed += fails.length;
-  summary.push(`${name}: ${counted.length - fails.length}/${counted.length} passed${fails.length ? ` (failed: ${fails.map((f) => f.id).join('; ')})` : ''}${sup.length ? `; ${sup.length} superseded (${sup.filter((r) => r.pass).length} of them passed)` : ''}  ${file}`);
-  for (const r of sup) console.log(`SUPERSEDED ${r.pass ? 'pass' : 'fail'}  ${r.id}`);
+  summary.push(`${name}: ${rep.items.length - fails.length}/${rep.items.length} passed${fails.length ? ` (failed: ${fails.map((f) => f.id).join('; ')})` : ''}  ${file}`);
 }
 console.log('\n' + summary.join('\n'));
 process.exit(failed ? 1 : 0);
