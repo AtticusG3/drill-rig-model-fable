@@ -24,6 +24,7 @@ import { LiveDriver } from './telemetry/liveDriver.js';
 import { TelemetryClient } from './telemetry/client.js';
 import { createLabels } from './labels.js';
 import { RigAnimator } from './animations.js';
+import { modeName } from './sim/controller.js';
 import { createUI } from './ui.js';
 import { runValidation } from './validation.js';
 import { beamBetween } from './geometry.js';
@@ -37,7 +38,7 @@ import { FlyCamera, cameraFrame, isTyping } from './flyCamera.js';
 import { terrainHeight } from './site/terrain.js';
 
 const container = document.getElementById('app');
-const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale } = createScene(container);
+const { renderer, labelRenderer, scene, camera, controls, cameraRig, sun, hemi, ambient, setEnvironmentFrom, setViewShift, setResolutionScale, setCanvasLabel } = createScene(container);
 // stage 5: photo-scanned texture sets, half size on phones; downloads while the site is built
 loadFinishTextures(renderer, { phone: IS_TOUCH });
 
@@ -105,10 +106,21 @@ animator.setMode('drilling');     // start drilling ahead; Idle and the other mo
 rig.seasonal = buildSeasonal(rig, particles);     // calendar easter eggs: read the rig, never write to it
 rig.effects = buildRigEffects(rig, particles);    // exhaust, dust, mud and vapour: read the rig, never write to it
 const fly = new FlyCamera(camera, controls, terrainHeight);
-const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly });
-fly.onChange = (on) => { if (on) cameraRig.stop(); ui.setFlying(on); };
-cameraRig.onStart = () => fly.cancel();
+let isFlying = false;
+let lastLabelMode = '';
+function syncCanvasLabel() {
+  lastLabelMode = animator.pending || animator.mode;
+  setCanvasLabel({
+    camera: cameraRig.currentPreset?.name || 'Custom',
+    mode: modeName(lastLabelMode),
+    flying: isFlying,
+  });
+}
+const ui = createUI({ animator, rig, cameraRig, labels, renderer, fly, onStateChange: syncCanvasLabel });
+fly.onChange = (on) => { isFlying = on; if (on) cameraRig.stop(); ui.setFlying(on); syncCanvasLabel(); };
+cameraRig.onStart = () => { fly.cancel(); syncCanvasLabel(); };
 fly.listen(renderer.domElement);
+syncCanvasLabel();
 
 // keyboard camera presets
 window.addEventListener('keydown', (e) => {
@@ -176,13 +188,30 @@ function frame() {
   if (labels.visible) labelRenderer.render(scene, camera);
   ui.update(dt, performance.now());
   adaptQuality(dt, performance.now());
+  const activeMode = animator.pending || animator.mode;
+  if (activeMode !== lastLabelMode) syncCanvasLabel();
   if (!validated) {
     validated = true;
     const results = runValidation(rig);
     const passed = results.filter((r) => r.pass).length;
     ui.validationLine.textContent = `${passed}/${results.length} start-up checks passed — details in the browser console (F12).`;
     ui.validationLine.className = `status-line ${passed === results.length ? 'ok' : 'warn'}`;
-    document.getElementById('loading').classList.add('hidden');
+    const loading = document.getElementById('loading');
+    if (loading) {
+      loading.classList.add('hidden');
+      loading.setAttribute('aria-hidden', 'true');
+      let hideTimer = 0;
+      const finishHide = () => {
+        clearTimeout(hideTimer);
+        loading.removeEventListener('transitionend', onTransitionEnd);
+        loading.hidden = true;
+      };
+      const onTransitionEnd = (e) => {
+        if (e.target === loading && e.propertyName === 'opacity') finishHide();
+      };
+      loading.addEventListener('transitionend', onTransitionEnd);
+      hideTimer = setTimeout(finishHide, 450);
+    }
   }
 }
 // The first frame waits for the textures (or 15 s at most), so it never shows the flat placeholders.

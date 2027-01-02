@@ -110,7 +110,7 @@ function button(label, onClick, cls = 'btn') {
 /**
  * Dark control-room panel: rig controls, view controls, diagnostics.
  */
-export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
+export function createUI({ animator, rig, cameraRig, labels, renderer, fly, onStateChange = () => {} }) {
   const root = document.getElementById('ui');
   root.innerHTML = '';
   const s = animator.state;
@@ -363,8 +363,9 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   diagSec.append(validationLine);
   body.append(diagSec);
 
-  const hint = el('div');
+  const hint = el('section');
   hint.id = 'hint';
+  hint.setAttribute('aria-label', 'Navigation shortcuts');
   let hintTimer = 0;
   function showHint(flying) {
     hint.textContent = flying
@@ -378,8 +379,9 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
   document.body.append(hint);
 
   /* ---------------- Fly camera: a switch, and on touch screens buttons to hold ---------------- */
-  const flyBox = el('div');
+  const flyBox = el('section');
   flyBox.id = 'fly';
+  flyBox.setAttribute('aria-label', 'Fly camera controls');
   const flyBtn = button('Fly', () => { if (fly.active && !fly.leaving) fly.leave(); else fly.enter(); });
   flyBtn.setAttribute('aria-pressed', 'false');
   flyBtn.title = 'Look anywhere, including straight up, and fly around the site';
@@ -427,6 +429,7 @@ export function createUI({ animator, rig, cameraRig, labels, renderer, fly }) {
     btnPause.classList.toggle('active', animator.paused);
     hoist.input.disabled = !manual;
     if (document.activeElement !== mode.select) mode.select.value = animator.pending || animator.mode;
+    onStateChange();
   }
   sync();
 
