@@ -29,6 +29,31 @@ export function skyNightUniforms() {
 export const SKY_NIGHT_VERTEX = 'varying vec3 vWorld;';
 export const SKY_NIGHT_VERTEX_MAIN = 'vWorld = (modelMatrix * vec4(position, 1.0)).xyz;';
 
+export const SKY_CLOUD_GLSL = /* glsl */ `
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.5; float s = 0.0;
+        for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+        return s;
+      }
+      vec2 cloudUv(vec3 d, vec2 w, float t) { return d.xz / (d.y + 0.14) * 1.5 - w * t * 0.012; }
+      float cloudCover(vec2 uv, float dy, float amount) {
+        return smoothstep(1.0 - amount, 1.0 - amount + 0.26, fbm(uv)) * smoothstep(0.015, 0.2, dy) * 0.92;
+      }
+`;
+
+export const SKY_EXTINCTION_GLSL = /* glsl */ `
+      float skyExtinctionMag(float vy) {
+        float alt = max(vy, 0.0);
+        float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
+        return 0.16 * min(airmass - 1.0, 4.0);
+      }
+`;
+
 export const SKY_NIGHT_GLSL = /* glsl */ `
       uniform sampler2D mwMap; uniform float mwStrength; uniform mat3 worldToGal;
       uniform vec3 moonLight; uniform float moonIllum; uniform float moonWash; uniform float moonRadius;
@@ -38,14 +63,13 @@ export const SKY_NIGHT_GLSL = /* glsl */ `
         vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), f.x), mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), f.x), f.y);
       }
+      ${SKY_EXTINCTION_GLSL}
       /** Milky Way and moon for view direction v (unit, world), under cloud cover 0..1. */
       vec3 nightSky(vec3 col, vec3 v, float cover) {
         float up = smoothstep(-0.004, 0.03, v.y);
         // extinction: the same as the stars in src/sky/nightSky.js, 0.16 magnitudes per airmass and
         // no more dimming past 5 airmasses (0.921 turns magnitudes into a natural exponent)
-        float alt = max(v.y, 0.0);
-        float airmass = 1.0 / (alt + 0.025 * exp(-11.0 * alt));
-        float ext = exp(-0.921 * 0.16 * min(airmass - 1.0, 4.0));
+        float ext = exp(-0.921 * skyExtinctionMag(v.y));
         float cm = dot(v, moonDir);
         float nearMoon = exp(-(1.0 - cm) / 0.03);
         float dim = (1.0 - 0.7 * moonWash) * (1.0 - 0.9 * moonWash * nearMoon);
