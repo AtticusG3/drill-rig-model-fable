@@ -9,7 +9,7 @@ import { PAD_MASK } from './shader.js';
  *
  *   R  tyre wear along the truck routes
  *   G  wet drilling mud: round the cellar, along the flowline, at the shakers, tanks and sump
- *   B  oil: under the pumps, generators, fuel bund and power house, and older stains
+ *   B  not used, always 0: a working site keeps oil off the ground, so none is drawn
  *   A  contact shade: a dark band round everything that stands on the pad (skids, cabins,
  *      containers, racks, tanks, parked vehicles). This is the phone's contact shadow, and it
  *      darkens the ground under parts on desktop too
@@ -19,9 +19,6 @@ import { PAD_MASK } from './shader.js';
 
 const X0 = -64, Z0 = -54, W = 128, D = 108;     // m, the area the mask covers (pad plus its blend)
 const RES = 0.25;                               // m per texel
-
-/** Older oil stains on the pad (moved here from src/environment.js, where they were dark discs). */
-export const OIL_STAINS = [[-11, 6, 2.2], [-12.5, -1, 1.6], [6, -9, 1.9], [-15, -30, 2.6], [-21, -27, 1.8], [10, 24, 1.4], [-3, 15, 1.2]];
 
 function field(nx, nz) {
   return { nx, nz, r: new Float32Array(nx * nz), g: new Float32Array(nx * nz), b: new Float32Array(nx * nz), a: new Float32Array(nx * nz) };
@@ -114,27 +111,6 @@ export function buildPadMask({ routes = {}, boxes = [] } = {}) {
       (x, zz) => 0.7 * wet(x, zz, boxDist(x, zz, tankX, z, tl / 2, tw / 2) - 0.1, 1.2) * (0.5 + nz2(x, zz, 0.6)));
   }
   stamp(F, 'g', 8, -24, 16, -16, (x, z) => wet(x, z, boxDist(x, z, 12, -20, 2.2, 1.7), 1.6));           // sump
-
-  /* B: oil */
-  const pumpX0 = Math.min(...L.mudPumpXs) - 1.9, pumpX1 = Math.max(...L.mudPumpXs) + 1.9;
-  // each pump skid is 3.2 x 7.6 m; oil weeps from the fluid end and the crankcase and spreads past the skid
-  for (const px of L.mudPumpXs) {
-    // spreading a metre or two past the skid, so it shows beside the pump and not only under it
-    stamp(F, 'b', px - 7, L.mudPumpZ - 9, px + 7, L.mudPumpZ + 9, (x, z) => 0.95 * (1 - smooth(0.8, 3.4, boxDist(x, z, px, L.mudPumpZ, 1.6, 3.8) + ragged(x, z) * 1.4)));
-  }
-  stamp(F, 'b', pumpX0 - 2, L.mudPumpZ - 6, pumpX1 + 2, L.mudPumpZ + 6, (x, z) => 0.35 * (1 - smooth(0, 2.5, boxDist(x, z, (pumpX0 + pumpX1) / 2, L.mudPumpZ, (pumpX1 - pumpX0) / 2, 4) + ragged(x, z))));
-  // generator containers are 12 x 3 m with the engine at the exhaust (-X) end
-  for (const gz of L.generatorZs) {
-    stamp(F, 'b', L.generatorX - 11, gz - 6, L.generatorX + 8, gz + 6, (x, z) => 0.85 * (1 - smooth(0.6, 3.2, boxDist(x, z, L.generatorX - 3.5, gz, 3.0, 1.5) + ragged(x, z) * 1.3)));
-    // a fuelling and service patch on the open, sunlit side by the engine end, where it is seen
-    stamp(F, 'b', L.generatorX - 12, gz - 3, L.generatorX - 4, gz + 3, (x, z) => 0.9 * (1 - smooth(0.4, 1.8, Math.hypot((x - (L.generatorX - 7.8)) * 0.8, z - gz - 0.6) + ragged(x, z) * 0.9)));
-  }
-  const [fx, , fz] = L.fuelTank;
-  stamp(F, 'b', fx - 6, fz - 9, fx + 6, fz + 9, (x, z) => 0.6 * (1 - smooth(-1, 1.5, boxDist(x, z, fx, fz, 3.2, 6.2) + ragged(x, z))));
-  stamp(F, 'b', L.powerHouse[0] + 1, L.powerHouse[2] - 9, L.powerHouse[0] + 6, L.powerHouse[2] - 4, (x, z) => 0.6 * (1 - smooth(-0.3, 1.2, boxDist(x, z, L.powerHouse[0] + 3.2, L.powerHouse[2] - 6.5, 1.1, 0.9) + ragged(x, z))));
-  for (const [sx, sz, r] of OIL_STAINS) {
-    stamp(F, 'b', sx - r - 2, sz - r - 2, sx + r + 2, sz + r + 2, (x, z) => 0.75 * (1 - smooth(r * 0.5, r * 1.15, Math.hypot(x - sx, (z - sz) * 1.15) + ragged(x, z) * 0.6)));
-  }
 
   /* A: contact shade round everything standing on the ground */
   for (const b of boxes) {

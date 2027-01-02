@@ -41,12 +41,17 @@ jobs:
       fail-fast: false
       matrix:
         script:
+          - scripts/effects-check.mjs
+          - scripts/stage71-live-unlatched.mjs
           - scripts/stage7-handback.mjs
           - scripts/stage71-elevator-view.mjs
-          - scripts/stage71-live-unlatched.mjs
+          - scripts/brolga-check.mjs
+          - scripts/emu-check.mjs
           - scripts/rotation-check.mjs
           - scripts/kangaroo-ground-check.mjs
-          - scripts/emu-check.mjs
+          - scripts/telemetry-sim-check.mjs
+          - scripts/stage7-string-speed.mjs
+          - scripts/kangaroo-check.mjs
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

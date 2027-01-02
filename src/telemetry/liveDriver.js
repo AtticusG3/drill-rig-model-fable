@@ -176,7 +176,7 @@ export class LiveDriver {
     const wantSlips = snap.slips;
     if (!lost && wantSlips && !this.inSlips) {
       this.inSlips = true;
-      this.setQ = snap.q === null ? s.q : THREE.MathUtils.clamp(snap.q, L.hoistMin, L.hoistMax);   // where the rig says the block was when the slips went in
+      this.setQ = !Number.isFinite(snap.q) ? s.q : THREE.MathUtils.clamp(snap.q, L.hoistMin, L.hoistMax);   // where the rig says the block was when the slips went in
     } else if (!lost && !wantSlips && this.inSlips) {
       this.inSlips = false;
       // an elevator not yet able to close round the stump (makeUp says why) leaves the string in the
@@ -188,7 +188,7 @@ export class LiveDriver {
 
     /* ---- hoist ---- */
     // a stale or lost link holds the block where it is; it moves on smoothly once samples come back
-    let goal = snap.q === null || snap.link !== 'live' ? s.q : snap.q;
+    let goal = !Number.isFinite(snap.q) || snap.link !== 'live' ? s.q : snap.q;
     const onHook = s.connected || s.stringInElevator;
     if (this.inSlips && onHook) {
       // string is held by the slips: the block cannot take it anywhere. Moving away means the top drive
@@ -213,8 +213,10 @@ export class LiveDriver {
     this.aimAt(s);
     const maxV = 5;
     // exponential approach (frame-rate independent), limited to a believable block speed
-    s.q += THREE.MathUtils.clamp((goal - s.q) * (1 - Math.exp(-8 * dt)), -maxV * dt, maxV * dt);
-    s.q = THREE.MathUtils.clamp(s.q, L.hoistMin, L.hoistMax);
+    if (Number.isFinite(goal)) {
+      s.q += THREE.MathUtils.clamp((goal - s.q) * (1 - Math.exp(-8 * dt)), -maxV * dt, maxV * dt);
+      s.q = THREE.MathUtils.clamp(s.q, L.hoistMin, L.hoistMax);
+    }
     this.speed += ((s.q - prevQ) / Math.max(dt, 1e-3) - this.speed) * Math.min(1, dt * 3);
     // the block has moved: a stand the shut doors were waiting under is taken on this tick if the seat
     // has now come up to its box shoulder (decided before the move, it would be one tick late, with the
@@ -229,8 +231,10 @@ export class LiveDriver {
     /* ---- rotation, pumps, links ---- */
     const free = s.connected && !this.inSlips && s.slips < 0.01;
     const rpmGoal = lost || !free ? 0 : snap.rpm;
-    s.rpm = approach(s.rpm, rpmGoal, 150, dt);
-    if (s.rpm < 0.3 && rpmGoal === 0) s.rpm = 0;
+    if (Number.isFinite(rpmGoal)) {
+      s.rpm = approach(s.rpm, rpmGoal, 150, dt);
+      if (s.rpm < 0.3 && rpmGoal === 0) s.rpm = 0;
+    }
     if (snap.pumpsOn && !s.connected) this.raise('pumps.open', 'Pumps reported on while the top drive is broken out — circulation not shown', 'info', now);
     s.pumpsOn = !lost && snap.pumpsOn && s.connected;
     // flow and standpipe pressure from the feed while the model can circulate. With only pressure
