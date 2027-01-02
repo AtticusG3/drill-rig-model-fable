@@ -38,6 +38,7 @@ import { RigFeed } from './lib/rig-feed.mjs';
 import { STAND } from '../src/sim/rigState.js';
 import { elevatorShape } from '../src/sim/elevatorShape.js';
 import { handledPipe, partPipeGap } from './lib/elevator-gap.mjs';
+import { FeedTape, cloneValue, snapshotLiveRig, restoreLiveRig } from './lib/sim-checkpoint.mjs';
 
 const CLOSED = 0.999, TOL = 1e-6, CLEAR = 0.010, GRIP_OVERLAP = 0.002, TURN_MAX = 5;
 const QUICK = process.argv.includes('--quick');
@@ -50,51 +51,250 @@ const PHASES = ['take', 'e30', 'e70', 'held', 'swing'];
 // (measured with this harness: the trip program's own racking offsets, not a pick-up fault)
 const MAIN_SETBACK_OFFSET = 3;
 
-function runCase(program, seed, kase, phase) {
-  const rate = { rate2: 2, rate3: 3 }[kase] || 1;
-  const feed = new RigFeed({ program, seed });
+/** Shared per-(program, seed) FeedTape and phase checkpoints for rate=1 cases. */
+const PREFIXES = new Map();
+function phaseHit(phase, st, s) {
+  if (phase === 'take') return !!st;
+  if (phase === 'e30') return !!(st && !st.held && s.elevator > 0.3);
+  if (phase === 'e70') return !!(st && !st.held && s.elevator > 0.7);
+  if (phase === 'held') return !!(st && st.held);
+  if (phase === 'swing') return !!(st && st.plumb > 0.3);
+  return false;
+}
+
+const pipeKey = (t) => (t ? `${t.top.x},${t.top.y},${t.top.z},${t.axis.x},${t.axis.y},${t.axis.z},${t.len}` : '');
+const GAP_CACHE = new Map();
+function clearanceForState(s) {
+  const closed = s.elevator >= CLOSED;
+  const stY = s.stringTopY > L.rotaryTopY ? s.stringTopY : 0;
+  if (!s.stand && !s.single && !s.build && stY === 0) return null;
+  const eu = s.elevatorUp;
+  const key = `${s.q}|${s.linkTilt}|${s.elevator}|${eu[0]},${eu[1]},${eu[2]}|${stY}|${pipeKey(s.stand)}|${pipeKey(s.single)}|${pipeKey(s.build)}`;
+  let res = GAP_CACHE.get(key);
+  if (res !== undefined) return res;
+  const pieces = handledPipe(s, L.rotaryTopY);
+  if (!pieces.length) { res = null; }
+  else {
+    let minGrip = Infinity, minGripPart = '', minGripWho = '';
+    let minGap = Infinity, minGapPart = '', minGapWho = '';
+    let nonFinitePart = '';
+    for (const p of elevatorShape(s).parts) {
+      const { gap, who } = partPipeGap(p, pieces);
+      if (!Number.isFinite(gap)) { nonFinitePart = p.name; break; }
+      if (p.kind === 'grip' && closed) {
+        if (gap < minGrip) { minGrip = gap; minGripPart = p.name; minGripWho = who; }
+      } else {
+        if (gap < minGap) { minGap = gap; minGapPart = p.name; minGapWho = who; }
+      }
+    }
+    res = { minGrip, minGripPart, minGripWho, minGap, minGapPart, minGapWho, nonFinitePart };
+  }
+  if (GAP_CACHE.size >= 65536) GAP_CACHE.clear();
+  GAP_CACHE.set(key, res);
+  return res;
+}
+
+function applyClearance(s, n, r, fail) {
+  const c = clearanceForState(s);
+  if (!c) return;
+  if (c.nonFinitePart) { fail(`non-finite distance ${c.nonFinitePart}, tick ${n}`); return; }
+  if (c.minGrip < r.leastGrip) r.leastGrip = c.minGrip;
+  if (c.minGrip < -GRIP_OVERLAP - 1e-9) fail(`${c.minGripPart} into ${c.minGripWho} by ${fmt(-c.minGrip, 4)} m (closed faces may overlap ${GRIP_OVERLAP}), tick ${n}`);
+  if (c.minGap < r.leastGap) { r.leastGap = c.minGap; r.leastAt = `${c.minGapPart} to ${c.minGapWho}, tick ${n}, q ${fmt(s.q, 2)}, doors ${fmt(s.elevator, 2)}, "${s.label}"`; }
+  if (c.minGap < CLEAR - 1e-9) fail(`${c.minGapPart} ${fmt(c.minGap, 4)} m from ${c.minGapWho} (limit ${CLEAR}), tick ${n}, doors ${fmt(s.elevator, 2)}, "${s.label}"`);
+}
+
+function getPrefix(program, seed) {
+  const key = `${program}:${seed}`;
+  let entry = PREFIXES.get(key);
+  if (entry) return entry;
+  const tape = new FeedTape(program, seed);
   const v = new TelemetryValidator();
   const rig = makeRig();
   rig.live = new LiveDriver(v);
   rig.setMode('live');
-  const r = { program, seed, kase, phase, ticks: 0, takes: 0, holds: 0, returns: 0, flicker: 0, conns: 0, connNoStand: 0, leastGap: Infinity, leastAt: '', leastGrip: Infinity, worstTurn: 0, fails: [], applied: null };
+  const wanted = program === 'trip' ? ['take', 'e30', 'e70', 'held'] : ['take', 'e30', 'e70', 'held', 'swing'];
+  const phases = new Map();
+  const r = { program, seed, kase: 'plain', phase: '-', ticks: 0, takes: 0, holds: 0, returns: 0, flicker: 0, conns: 0, connNoStand: 0, leastGap: Infinity, leastAt: '', leastGrip: Infinity, worstTurn: 0, fails: [], applied: null };
   const fail = (m) => { if (r.fails.length < 6) r.fails.push(m); };
-  const fc = () => (program === 'trip' ? feed.state.standsRacked : feed.state.connections);
-  let now = 0, next = 0, shift = 0, shiftUntil = Infinity, blockUntil = -1, applied = false, started = false, target = null;
+  let now = 0, next = 0, started = false;
   let prev = null, prevHeld = false, take = null, lastReturn = { slot: -1, n: -1e9 }, heldSinceConn = false, prevConn = false;
-  let prevUp = null, resetTick = -1, leftLive = false, visitReturns = 0;
-  const whole = WHOLE.includes(kase) && kase !== 'plain';
+  let prevUp = null, visitReturns = 0;
   for (let n = 0; n < 2400 * 30; n++) {
-    feed.step(DT * rate); now += DT * 1000;
+    now += DT * 1000;
     if (now >= next) {
       next += 200;
-      const m = feed.sample();
-      if (now >= shiftUntil) shift = 0;
-      if (started && kase === 'offset10') m.blockHeight = +(m.blockHeight + 0.10).toFixed(3);
-      if (started && kase === 'wave') m.blockHeight = +(m.blockHeight + (Math.floor(now / 400) % 2 ? 0.3 : -0.3)).toFixed(3);
-      if (shift) m.blockHeight = +(m.blockHeight + shift).toFixed(3);
-      if (!(now < blockUntil)) { m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
+      const m = tape.sampleAt(n);
+      m.ts = 1.7e12 + Math.round(now);
+      v.ingest(JSON.stringify(m), now);
+    } else {
+      tape.ensure(n);
     }
     rig.update(DT, now);
     r.ticks++;
-    let s = rig.state, live = rig.live, st = live ? live.stand : null, t = s.stand;
-    // ledger
+    const s = rig.state, live = rig.live, st = live ? live.stand : null, t = s.stand;
     if (st && st !== prev) {
       r.takes++;
       if (st.slot === lastReturn.slot && n - lastReturn.n < 30) r.flicker++;
       take = { top: t.top.clone(), axis: t.axis.clone() };
-      if (!started) { started = true; target = null; }
+      if (!started) started = true;
     }
     if (!st && prev && !prevHeld && !prev.stabbed && s.setback[prev.slot]) { r.returns++; lastReturn = { slot: prev.slot, n }; visitReturns++; }
     if (st && st.held && !prevHeld) { r.holds++; heldSinceConn = true; }
-    if (s.connected && !prevConn && started && program === 'drilling') { r.conns++; if (!heldSinceConn && !leftLive) r.connNoStand++; heldSinceConn = false; }
+    if (s.connected && !prevConn && started && program === 'drilling') { r.conns++; if (!heldSinceConn) r.connNoStand++; heldSinceConn = false; }
     prevConn = s.connected;
+    if (started) {
+      for (const p of wanted) {
+        if (!phases.has(p) && phaseHit(p, st, s)) {
+          phases.set(p, {
+            n, now, next,
+            rigSnap: snapshotLiveRig(rig, now),
+            r: cloneValue(r),
+            prevHeld,
+            take: cloneValue(take),
+            lastReturn: { ...lastReturn },
+            heldSinceConn,
+            prevConn,
+            prevUp: prevUp ? prevUp.clone() : null,
+            visitReturns,
+            started,
+          });
+        }
+      }
+      if (phases.size === wanted.length) break;
+    }
+    if (t && st) {
+      if (t.attach === 'elevator' && !(t.latched && s.elevator >= CLOSED)) fail(`stand carried by the elevator with the doors ${fmt(s.elevator, 3)} closed, latched ${t.latched}, tick ${n}`);
+      if (!st.held && take) {
+        const pinY = t.top.y + t.axis.y * STAND, dPin = Math.abs(pinY - L.setbackY), dTop = t.top.distanceTo(take.top) + t.axis.distanceTo(take.axis);
+        if (!(dPin <= TOL) || !(dTop <= TOL)) fail(`stand not yet held moved: pin ${fmt(pinY - L.setbackY, 4)} m off the deck, top ${fmt(dTop, 4)} m, tick ${n}, doors ${fmt(s.elevator, 3)}`);
+      }
+      if (s.setback[t.slot]) fail(`slot ${t.slot} full while its stand is in hand, tick ${n}`);
+    }
+    if (started) {
+      applyClearance(s, n, r, fail);
+      const up = new THREE.Vector3().fromArray(s.elevatorUp);
+      if (prevUp) {
+        const a = prevUp.angleTo(up) * 180 / Math.PI;
+        if (a > r.worstTurn) r.worstTurn = a;
+        if (a > TURN_MAX + 1e-9) fail(`elevator turned ${fmt(a, 2)} deg in one tick (limit ${TURN_MAX}), tick ${n}`);
+      }
+      prevUp = up;
+    }
+    if (st && st.held) visitReturns = 0;
+    if (visitReturns > 1) fail(`${visitReturns} returns in one visit of the block, tick ${n}`);
+    if (!st && live && live.visit === null) visitReturns = 0;
+    prev = st; prevHeld = !!(st && st.held);
+  }
+  entry = { tape, phases };
+  PREFIXES.set(key, entry);
+  return entry;
+}
+
+function runCase(program, seed, kase, phase) {
+  const rate = { rate2: 2, rate3: 3 }[kase] || 1;
+  const whole = WHOLE.includes(kase) && kase !== 'plain';
+  let tape = null, feed = null, v, rig, r;
+  let now = 0, next = 0, shift = 0, shiftUntil = Infinity, blockUntil = -1, applied = false, started = false, target = null;
+  let prev = null, prevHeld = false, take = null, lastReturn = { slot: -1, n: -1e9 }, heldSinceConn = false, prevConn = false;
+  let prevUp = null, resetTick = -1, leftLive = false, visitReturns = 0;
+  let startN = 0, resumed = false;
+
+  if (rate === 1) {
+    const prefix = getPrefix(program, seed);
+    tape = prefix.tape;
+    const cpPhase = (kase === 'plain' || whole) ? 'take' : phase;
+    const cp = prefix.phases.get(cpPhase);
+    if (cp) {
+      const restored = restoreLiveRig(cp.rigSnap);
+      rig = restored.rig;
+      v = restored.v;
+      now = cp.now;
+      next = cp.next;
+      r = cloneValue(cp.r);
+      r.kase = kase;
+      r.phase = phase;
+      prevHeld = cp.prevHeld;
+      take = cloneValue(cp.take);
+      lastReturn = { ...cp.lastReturn };
+      heldSinceConn = cp.heldSinceConn;
+      prevConn = cp.prevConn;
+      prevUp = cp.prevUp ? cp.prevUp.clone() : null;
+      visitReturns = cp.visitReturns;
+      started = cp.started;
+      startN = cp.n;
+      resumed = true;
+    } else {
+      v = new TelemetryValidator();
+      rig = makeRig();
+      rig.live = new LiveDriver(v);
+      rig.setMode('live');
+      r = { program, seed, kase, phase, ticks: 0, takes: 0, holds: 0, returns: 0, flicker: 0, conns: 0, connNoStand: 0, leastGap: Infinity, leastAt: '', leastGrip: Infinity, worstTurn: 0, fails: [], applied: null };
+    }
+  } else {
+    feed = new RigFeed({ program, seed });
+    v = new TelemetryValidator();
+    rig = makeRig();
+    rig.live = new LiveDriver(v);
+    rig.setMode('live');
+    r = { program, seed, kase, phase, ticks: 0, takes: 0, holds: 0, returns: 0, flicker: 0, conns: 0, connNoStand: 0, leastGap: Infinity, leastAt: '', leastGrip: Infinity, worstTurn: 0, fails: [], applied: null };
+  }
+
+  const fail = (m) => { if (r.fails.length < 6) r.fails.push(m); };
+  let lastN = startN;
+  const fc = (n) => (tape ? tape.fcAt(n) : (program === 'trip' ? feed.state.standsRacked : feed.state.connections));
+
+  for (let n = startN; n < 2400 * 30; n++) {
+    lastN = n;
+    let s, live, st, t;
+    if (resumed && n === startN) {
+      s = rig.state; live = rig.live; st = live ? live.stand : null; t = s.stand;
+    } else {
+      if (tape) {
+        now += DT * 1000;
+        if (now >= next) {
+          next += 200;
+          const m = tape.sampleAt(n);
+          if (now >= shiftUntil) shift = 0;
+          if (started && kase === 'offset10') m.blockHeight = +(m.blockHeight + 0.10).toFixed(3);
+          if (started && kase === 'wave') m.blockHeight = +(m.blockHeight + (Math.floor(now / 400) % 2 ? 0.3 : -0.3)).toFixed(3);
+          if (shift) m.blockHeight = +(m.blockHeight + shift).toFixed(3);
+          if (!(now < blockUntil)) { m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
+        } else {
+          tape.ensure(n);
+        }
+      } else {
+        feed.step(DT * rate); now += DT * 1000;
+        if (now >= next) {
+          next += 200;
+          const m = feed.sample();
+          if (now >= shiftUntil) shift = 0;
+          if (started && kase === 'offset10') m.blockHeight = +(m.blockHeight + 0.10).toFixed(3);
+          if (started && kase === 'wave') m.blockHeight = +(m.blockHeight + (Math.floor(now / 400) % 2 ? 0.3 : -0.3)).toFixed(3);
+          if (shift) m.blockHeight = +(m.blockHeight + shift).toFixed(3);
+          if (!(now < blockUntil)) { m.ts = 1.7e12 + Math.round(now); v.ingest(JSON.stringify(m), now); }
+        }
+      }
+      rig.update(DT, now);
+      r.ticks++;
+      s = rig.state; live = rig.live; st = live ? live.stand : null; t = s.stand;
+      // ledger
+      if (st && st !== prev) {
+        r.takes++;
+        if (st.slot === lastReturn.slot && n - lastReturn.n < 30) r.flicker++;
+        take = { top: t.top.clone(), axis: t.axis.clone() };
+        if (!started) { started = true; target = null; }
+      }
+      if (!st && prev && !prevHeld && !prev.stabbed && s.setback[prev.slot]) { r.returns++; lastReturn = { slot: prev.slot, n }; visitReturns++; }
+      if (st && st.held && !prevHeld) { r.holds++; heldSinceConn = true; }
+      if (s.connected && !prevConn && started && program === 'drilling') { r.conns++; if (!heldSinceConn && !leftLive) r.connNoStand++; heldSinceConn = false; }
+      prevConn = s.connected;
+    }
     // the event, once, at its phase of the first pick-up
     if (!applied && started && !whole && kase !== 'plain') {
-      const hit = phase === 'take' ? !!st : phase === 'e30' ? st && !st.held && s.elevator > 0.3 : phase === 'e70' ? st && !st.held && s.elevator > 0.7
-        : phase === 'held' ? st && st.held : phase === 'swing' ? st && st.plumb > 0.3 : false;
+      const hit = phaseHit(phase, st, s);
       if (hit) {
-        applied = true; target = fc() + 2;
+        applied = true; target = fc(n) + 2;
         r.applied = { n, doors: +s.elevator.toFixed(3), held: !!(st && st.held) };
         if (kase === 'up3') { shift = 3; shiftUntil = now + 10000; } else if (kase === 'dn0.2hold') shift = -0.2;
         else if (kase === 'dn5') { shift = -5; shiftUntil = now + 10000; } else if (kase === 'stop') blockUntil = now + 15000;
@@ -106,7 +306,7 @@ function runCase(program, seed, kase, phase) {
         if (!st) prevHeld = false;
       }
     }
-    if ((whole || kase === 'plain') && started && target === null) { applied = true; target = fc() + 2; r.applied = { n }; }
+    if ((whole || kase === 'plain') && started && target === null) { applied = true; target = fc(n) + 2; r.applied = { n }; }
     // per tick: a stand in hand
     if (t && st) {
       if (t.attach === 'elevator' && !(t.latched && s.elevator >= CLOSED)) fail(`stand carried by the elevator with the doors ${fmt(s.elevator, 3)} closed, latched ${t.latched}, tick ${n}`);
@@ -118,21 +318,7 @@ function runCase(program, seed, kase, phase) {
     }
     // per tick: elevator to pipe
     if (started) {
-      const pieces = handledPipe(s, L.rotaryTopY);
-      if (pieces.length) {
-        const closed = s.elevator >= CLOSED;
-        for (const p of elevatorShape(s).parts) {
-          const { gap, who } = partPipeGap(p, pieces);
-          if (!Number.isFinite(gap)) { fail(`non-finite distance ${p.name}, tick ${n}`); continue; }
-          if (p.kind === 'grip' && closed) {
-            if (gap < r.leastGrip) r.leastGrip = gap;
-            if (gap < -GRIP_OVERLAP - 1e-9) fail(`${p.name} into ${who} by ${fmt(-gap, 4)} m (closed faces may overlap ${GRIP_OVERLAP}), tick ${n}`);
-            continue;
-          }
-          if (gap < r.leastGap) { r.leastGap = gap; r.leastAt = `${p.name} to ${who}, tick ${n}, q ${fmt(s.q, 2)}, doors ${fmt(s.elevator, 2)}, "${s.label}"`; }
-          if (gap < CLEAR - 1e-9) fail(`${p.name} ${fmt(gap, 4)} m from ${who} (limit ${CLEAR}), tick ${n}, doors ${fmt(s.elevator, 2)}, "${s.label}"`);
-        }
-      }
+      applyClearance(s, n, r, fail);
       const up = new THREE.Vector3().fromArray(s.elevatorUp);
       // a reset and a Live hand-back settle the elevator at once: the ticks the contract exempts
       if (prevUp && n !== resetTick && n !== resetTick + 1) {
@@ -146,14 +332,14 @@ function runCase(program, seed, kase, phase) {
     if (visitReturns > 1) fail(`${visitReturns} returns in one visit of the block, tick ${n}`);
     if (!st && live && live.visit === null) visitReturns = 0;
     prev = st; prevHeld = !!(st && st.held);
-    if (applied && target !== null && fc() >= target && !s.stand) break;
+    if (applied && target !== null && fc(n) >= target && !s.stand) break;
     if (leftLive && rig.mode !== 'live' && applied && n > r.applied.n + 30 * 30) break;
   }
   const s = rig.state;
-  r.setback = s.setback.filter(Boolean).length; r.feedSetback = feed.state.setback.filter(Boolean).length;
+  r.setback = s.setback.filter(Boolean).length; r.feedSetback = tape ? tape.setbackAt(lastN) : feed.state.setback.filter(Boolean).length;
   if (!started) fail('no stand was ever taken');
   else if (!applied) fail('the event never applied');
-  else if (!leftLive && fc() < target) fail(`the feed made ${fc()} of ${target} connections or stands by the end`);
+  else if (!leftLive && fc(lastN) < target) fail(`the feed made ${fc(lastN)} of ${target} connections or stands by the end`);
   if (r.flicker) fail(`${r.flicker} takes within 1 s of a return of the same slot`);
   if (r.connNoStand) fail(`${r.connNoStand} connections made with no stand carried`);
   const off = Math.abs(r.setback - r.feedSetback);

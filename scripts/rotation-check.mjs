@@ -54,14 +54,16 @@ const snap = () => {
 };
 // stand building needs the bit inside casing: trip out 8 stands first, stop at the next safe point, then
 // carry on without a reset
-const DIRECTED = [...RIGHT, ...LEFT];
+const DIRECTED = new Set([...RIGHT, ...LEFT]);
 function watch(seconds, until = () => false) {
   let last = snap();
   for (let i = 0; i < 30 * seconds && !until(); i++) {
-    rig.step(1 / 30);
+    rig.animator.frame(1 / 30, 0);
+    const key = rig.animator.seq.step?.key;
+    if (DIRECTED.has(key)) rig.animator.applyView(1 / 30);
     const now = snap();
     if (now.key === last.key) {
-      if (DIRECTED.includes(now.key)) {
+      if (DIRECTED.has(now.key)) {
         let y = turn(last.quill, now.quill).y;
         for (const k of ['stand', 'single']) if (last[k]?.up && now[k]?.up) { const t = turn(last[k].q, now[k].q).y; if (Math.abs(t) > Math.abs(y)) y = t; }
         // a step shorter than half a turn a tick, so the direction is not ambiguous

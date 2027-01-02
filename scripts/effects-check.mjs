@@ -21,7 +21,6 @@
 //             within the pools; switching the effects off empties every pool at once
 // It does not render anything: look at the effects in a browser before you merge them.
 //   node scripts/effects-check.mjs
-import crypto from 'node:crypto';
 import * as THREE from 'three';
 import { buildRigScene } from './lib/rig-scene.mjs';
 import { Report } from './lib/stage7-harness.mjs';
@@ -46,22 +45,110 @@ const r4 = (v) => v;
 // mode, seconds, and what the site does: the same session in every run
 const SCRIPT = [['drilling', 150], ['hoisting', 240, 'water'], ['tripIn', 150], ['pipe', 120, 'fuel'], ['idle', 30], ['live', 90], ['drilling', 60]];
 
-/** Every rig state value, plus the truck and the animals, as one string. */
-function snapshot(rig) {
+// Shared resettable 3D rig fixture reused across all sessions and fxRun cases (avoids rebuilding the scene 19+ times)
+const sharedRig = buildRigScene();
+const STATE_KEYS = Object.keys(sharedRig.animator.state);
+const OBJ_KEYS = STATE_KEYS.filter((k) => {
+  const v = sharedRig.animator.state[k];
+  return v === null || typeof v === 'object';
+});
+const PRIM_KEYS = STATE_KEYS.filter((k) => !OBJ_KEYS.includes(k));
+const HERD_LEN = sharedRig.wildlife.herds.reduce((n, h) => n + h.animals.length, 0);
+
+function cloneObjField(v) {
+  if (v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.slice();
+  if (v.top && v.axis) {
+    return {
+      len: v.len, spin: v.spin, attach: v.attach, latched: v.latched, slot: v.slot, rackIndex: v.rackIndex,
+      tx: v.top.x, ty: v.top.y, tz: v.top.z, ax: v.axis.x, ay: v.axis.y, az: v.axis.z,
+    };
+  }
+  if (v.axis) return { ax: v.axis.x, ay: v.axis.y, az: v.axis.z };
+  return structuredClone(v);
+}
+
+function sameObjField(snap, v) {
+  if (snap === v) return true;
+  if (snap === null || v === null || typeof snap !== 'object' || typeof v !== 'object') return false;
+  if (Array.isArray(snap)) {
+    if (!Array.isArray(v) || snap.length !== v.length) return false;
+    for (let i = 0; i < snap.length; i++) if (snap[i] !== v[i]) return false;
+    return true;
+  }
+  if (v.top && v.axis) {
+    return snap.len === v.len && snap.spin === v.spin && snap.attach === v.attach && snap.latched === v.latched
+      && snap.slot === v.slot && snap.rackIndex === v.rackIndex
+      && snap.tx === v.top.x && snap.ty === v.top.y && snap.tz === v.top.z
+      && snap.ax === v.axis.x && snap.ay === v.axis.y && snap.az === v.axis.z;
+  }
+  if (v.axis) return snap.ax === v.axis.x && snap.ay === v.axis.y && snap.az === v.axis.z;
+  return JSON.stringify(snap) === JSON.stringify(v);
+}
+
+/** Capture every rig state value, plus the truck and the animals, without JSON.stringify or SHA1. */
+function captureTick(rig) {
   const s = rig.animator.state;
+  const prims = new Array(PRIM_KEYS.length);
+  for (let i = 0; i < PRIM_KEYS.length; i++) prims[i] = s[PRIM_KEYS[i]];
+  const objs = new Array(OBJ_KEYS.length);
+  for (let i = 0; i < OBJ_KEYS.length; i++) objs[i] = cloneObjField(s[OBJ_KEYS[i]]);
   const t = rig.traffic.state;
   const a = t.active;
   const road = a ? [a.truck.name, r4(a.s), r4(a.v), r4(a.heading), a.stopIdx] : null;
-  const herds = rig.wildlife.herds.map((h) => h.animals.map((x) => [r4(x.x), r4(x.z), x.state]));
-  return JSON.stringify([s, rig.animator.mode, road, t.status, t.trips, herds], (k, v) => r4(v));
+  const herdsX = new Float64Array(HERD_LEN);
+  const herdsZ = new Float64Array(HERD_LEN);
+  const herdsS = new Array(HERD_LEN);
+  let idx = 0;
+  for (const h of rig.wildlife.herds) {
+    for (const x of h.animals) {
+      herdsX[idx] = r4(x.x);
+      herdsZ[idx] = r4(x.z);
+      herdsS[idx] = x.state;
+      idx++;
+    }
+  }
+  return { prims, objs, mode: rig.animator.mode, road, status: t.status, trips: t.trips, herdsX, herdsZ, herdsS };
+}
+
+/** Exact IEEE-754 comparison of live rig state against a captured baseline tick (catches 1e-9 nudges). */
+function matchesTick(base, rig) {
+  const s = rig.animator.state;
+  const prims = base.prims;
+  for (let i = 0; i < PRIM_KEYS.length; i++) {
+    const a = prims[i], b = s[PRIM_KEYS[i]];
+    if (a !== b && !(Number.isNaN(a) && Number.isNaN(b))) return false;
+  }
+  const objs = base.objs;
+  for (let i = 0; i < OBJ_KEYS.length; i++) {
+    if (!sameObjField(objs[i], s[OBJ_KEYS[i]])) return false;
+  }
+  if (base.mode !== rig.animator.mode) return false;
+  const t = rig.traffic.state;
+  if (base.status !== t.status || base.trips !== t.trips) return false;
+  const a = t.active;
+  if (base.road === null) { if (a !== null) return false; }
+  else {
+    if (a === null) return false;
+    if (base.road[0] !== a.truck.name || base.road[1] !== r4(a.s) || base.road[2] !== r4(a.v) || base.road[3] !== r4(a.heading) || base.road[4] !== a.stopIdx) return false;
+  }
+  const hx = base.herdsX, hz = base.herdsZ, hs = base.herdsS;
+  let idx = 0;
+  for (const h of rig.wildlife.herds) {
+    for (const x of h.animals) {
+      if (hx[idx] !== r4(x.x) || hz[idx] !== r4(x.z) || hs[idx] !== x.state) return false;
+      idx++;
+    }
+  }
+  return true;
 }
 
 /**
  * One session. `effects`: 'none' (not built), 'on', 'toggle' (off for a spell part way) or
  * 'fault' (on, with a planted part that writes to the rig state once). `each(rig, fx, tick)` runs after every tick.
  */
-function session(effects, each) {
-  const rig = buildRigScene();
+function session(effects, each, { baseline = null, stopOnDiff = false } = {}) {
+  const rig = sharedRig.reset({ withWildlife: true, withTraffic: true });
   rig.dayNight.setTime(13);      // early afternoon: the wind gusts over the dust lift speed and drops below it
   rig.dayNight.state.auto = false;
   const feed = new RigFeed({ program: 'drilling', seed: 11 });
@@ -74,9 +161,11 @@ function session(effects, each) {
       fx.parts.push({ name: 'planted fault', update(dt, s) { if (!done && fx.state.time > 200) { s.flow += 1e-9; done = true; } } });
     }
   }
-  const hashes = [];
-  let tick = 0, now = 0, next = 0;
+  const snaps = baseline ? null : [];
+  let firstDiffTick = -1;
+  let tick = 0, now = 0, next = 0, stopped = false;
   for (const [mode, seconds, truck] of SCRIPT) {
+    if (stopped) break;
     rig.animator.setMode(mode);
     if (truck) rig.traffic.call(truck, rig.site.time);
     for (let i = 0; i < Math.round(seconds / DT); i++) {
@@ -89,22 +178,23 @@ function session(effects, each) {
       }
       if (effects === 'toggle' && tick === 2400) fx.setEnabled(false);
       if (effects === 'toggle' && tick === 4200) fx.setEnabled(true);
-      rig.step(DT);
+      rig.stepSim(DT, { withWildlife: true, applyView: false });
       if (fx) fx.update(DT);
-      hashes.push(crypto.createHash('sha1').update(snapshot(rig)).digest('hex'));
+      if (baseline) {
+        if (firstDiffTick === -1 && (tick >= baseline.length || !matchesTick(baseline[tick], rig))) {
+          firstDiffTick = tick;
+          if (stopOnDiff) { stopped = true; break; }
+        }
+      } else {
+        snaps.push(captureTick(rig));
+      }
       if (each) each(rig, fx, tick);
       tick++;
     }
   }
-  return { rig, fx, hashes };
+  if (fx) rig.scene.remove(fx.group);
+  return { rig, fx, snaps, tickCount: tick, firstDiff: firstDiffTick };
 }
-
-/** First tick where two runs differ, or -1. */
-const firstDiff = (a, b) => {
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
-  return -1;
-};
 
 /* ---------------- one-way link ---------------- */
 const base = session('none');
@@ -219,19 +309,20 @@ const on = session('on', (rig, fx, tick) => {
   }
   const act = rig.animator.mode === 'idle' && !rig.animator.busy ? 'idleMode' : rig.animator.state.activity;
   (loadBy[act] ||= []).push(fx.state.load);
-});
-const toggle = session('toggle');
-const fault = session('fault');
-const dOn = firstDiff(base.hashes, on.hashes);
-const dToggle = firstDiff(base.hashes, toggle.hashes);
-const dFault = firstDiff(base.hashes, fault.hashes);
+}, { baseline: base.snaps });
+const toggle = session('toggle', null, { baseline: base.snaps });
+const fault = session('fault', null, { baseline: base.snaps, stopOnDiff: true });
+const dOn = on.firstDiff;
+const dToggle = toggle.firstDiff;
+const dFault = fault.firstDiff;
 const faultTick = Math.round(200 / DT);
-report.check('FX-1', `rig state, trucks and animals identical on every tick with the effects not built and on (${base.hashes.length} ticks, every mode, Live included)`,
-  dOn === -1 && base.hashes.length === on.hashes.length && base.hashes.length > 20000, dOn === -1 ? `${base.hashes.length} ticks compared` : `first difference at tick ${dOn}`);
+report.check('FX-1', `rig state, trucks and animals identical on every tick with the effects not built and on (${base.tickCount} ticks, every mode, Live included)`,
+  dOn === -1 && base.tickCount === on.tickCount && base.tickCount > 20000, dOn === -1 ? `${base.tickCount} ticks compared` : `first difference at tick ${dOn}`);
 report.check('FX-2', 'identical again with the effects switched off for a minute part way and back on',
-  dToggle === -1 && toggle.hashes.length === base.hashes.length, dToggle === -1 ? 'no difference' : `first difference at tick ${dToggle}`);
+  dToggle === -1 && toggle.tickCount === base.tickCount, dToggle === -1 ? 'no difference' : `first difference at tick ${dToggle}`);
 report.check('FX-3', 'the comparison can fail: a planted effect that adds 1e-9 L/min to the flow once is caught on that tick',
   dFault !== -1 && Math.abs(dFault - faultTick) <= 1, `planted at tick ${faultTick}, caught at tick ${dFault}`);
+base.snaps.length = 0;
 
 /* ---------------- budget ---------------- */
 report.check('FX-4', `at most ${MAX_CALLS} extra draw calls on any tick, none cast a shadow`, maxCalls <= MAX_CALLS && shadowCasters === 0, `${maxCalls} at most, ${shadowCasters} shadow casters`);
@@ -361,7 +452,7 @@ report.check('FX-5', 'particles stay within their pools and every position is fi
  * counted as overwritten (the slot it takes is read the way the pool itself chooses it).
  */
 function fxRun({ phone = false, dt = DT, seconds = 60, mode = 'drilling', reduced = false, simSpeed = 1, hours = 13, before, each } = {}) {
-  const rig = buildRigScene();
+  const rig = sharedRig.reset({ withWildlife: false, withTraffic: false });
   rig.dayNight.setTime(hours);
   rig.dayNight.state.auto = false;
   rig.animator.simSpeed = simSpeed;
@@ -388,10 +479,11 @@ function fxRun({ phone = false, dt = DT, seconds = 60, mode = 'drilling', reduce
   if (mode) rig.animator.setMode(mode);
   const n = Math.round(seconds / dt);
   for (let tick = 0; tick < n; tick++) {
-    rig.step(dt);
+    rig.stepSim(dt, { withWildlife: false, applyView: false });
     fx.update(dt);
     if (each) each(rig, fx, tick, watch);
   }
+  rig.scene.remove(fx.group);
   return { rig, fx, watch };
 }
 
@@ -511,7 +603,7 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
 {
   // FX-30: a state load and mode changes are not hoisting: no dark burst, no block jump read as travel.
   // The saved state is a rig in Idle with the block at its start height, so loading it lifts a low block in one go
-  const saved = (() => { const r = buildRigScene(); r.animator.setMode('idle'); for (let i = 0; i < 90; i++) r.step(DT); return structuredClone(r.animator.state); })();
+  const saved = (() => { const r = sharedRig.reset({ withWildlife: false, withTraffic: false }); r.animator.setMode('idle'); for (let i = 0; i < 90; i++) r.stepSim(DT, { withWildlife: false, applyView: false }); return structuredClone(r.animator.state); })();
   const res = [];
   let ok = true;
   // a state load from a low block in Idle
@@ -613,9 +705,9 @@ const isChip = (p, i) => p.life[i] > 0 && Math.abs(p.shape[i] - 1) < 0.01;
   const adds = [...vs.matchAll(/light \+= ([^;]+);/g)].map((mm) => mm[1]);
   const fixed = adds.filter((a) => /vec3\s*\(/.test(a) || !/uSunCol|uLampCol|uAmb/.test(a));
   const mults = [...vs.matchAll(/light \*= ([^;]+);/g)].map((mm) => mm[1]).filter((a) => /vec3\s*\(/.test(a));
-  const rig = buildRigScene();
+  const rig = sharedRig.reset({ withWildlife: false, withTraffic: false });
   rig.dayNight.setTime(1); rig.dayNight.state.auto = false;
-  for (let i = 0; i < 30; i++) rig.step(DT);
+  for (let i = 0; i < 30; i++) rig.stepSim(DT, { withWildlife: false, applyView: false });
   const fx = createRigEffects(rig, { particles: rig.particles });
   fx.update(DT);
   const L2 = fx.light;

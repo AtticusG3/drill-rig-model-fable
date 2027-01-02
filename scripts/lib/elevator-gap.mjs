@@ -42,10 +42,12 @@ export function handledPipe(s, rotaryTopY) {
 /* ---------------- primitive to pipe piece (method of scripts/stage71-elevator.mjs) ---------------- */
 const _ab = V(), _ap = V(), _q = V(), _d = V();
 function segDist(p, a, b) {
-  _ab.subVectors(b, a);
-  const l2 = _ab.lengthSq();
-  const k = l2 > 0 ? Math.min(1, Math.max(0, _ap.subVectors(p, a).dot(_ab) / l2)) : 0;
-  return p.distanceTo(_q.copy(a).addScaledVector(_ab, k));
+  const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+  const l2 = abx * abx + aby * aby + abz * abz;
+  const apx = p.x - a.x, apy = p.y - a.y, apz = p.z - a.z;
+  const k = l2 > 0 ? Math.min(1, Math.max(0, (apx * abx + apy * aby + apz * abz) / l2)) : 0;
+  const dx = apx - abx * k, dy = apy - aby * k, dz = apz - abz * k;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 function pointBoxDist(p, bx) {
   _d.subVectors(p, bx.centre);
@@ -67,28 +69,97 @@ function golden(f0, lo, hi, it = 40) {
 function arcPoint(pr, a, out = V()) {
   return out.copy(pr.centre).addScaledVector(pr.u, pr.radius * Math.cos(a)).addScaledVector(pr.v, pr.radius * Math.sin(a));
 }
-/** Points on a swept profile as x, y, z in one flat array: a vector object for each was most of the check's time. */
-function ringPoints(pr) {
-  if (pr._pts) return pr._pts;
-  const NA = 32;
-  const prof = pr.profile, { centre: c, u, v, n } = pr;
-  const pts = new Float64Array((NA + 1) * prof.length * 4 * 3);
-  let o = 0;
-  for (let i = 0; i <= NA; i++) {
-    const a = pr.a0 + (pr.a1 - pr.a0) * (i / NA), ca = Math.cos(a), sa = Math.sin(a);
-    const dx = u.x * ca + v.x * sa, dy = u.y * ca + v.y * sa, dz = u.z * ca + v.z * sa;
+/** Cached cos/sin tables for (a0, a1) and flattened (r, h) profile samples to avoid per-tick trig & allocations. */
+const _angleCache = new Map();
+function angleTable(a0, a1) {
+  const key = `${a0},${a1}`;
+  let tbl = _angleCache.get(key);
+  if (!tbl) {
+    const NA = 32;
+    tbl = new Float64Array((NA + 1) * 2);
+    for (let i = 0; i <= NA; i++) {
+      const a = a0 + (a1 - a0) * (i / NA);
+      tbl[i * 2] = Math.cos(a);
+      tbl[i * 2 + 1] = Math.sin(a);
+    }
+    if (_angleCache.size > 4096) _angleCache.clear();
+    _angleCache.set(key, tbl);
+  }
+  return tbl;
+}
+
+const _profCache = new WeakMap();
+function profileSamples(prof) {
+  let entry = _profCache.get(prof);
+  if (!entry) {
+    const n = prof.length * 4;
+    const rArr = new Float64Array(n);
+    const hArr = new Float64Array(n);
+    const rh2 = new Float64Array(n);
+    let o = 0;
     for (let e = 0; e < prof.length; e++) {
       const p0 = prof[e], p1 = prof[(e + 1) % prof.length];
-      for (let k = 0; k < 4; k++) {
-        const f = k / 4, r = p0[0] + (p1[0] - p0[0]) * f, h = p0[1] + (p1[1] - p0[1]) * f;
-        pts[o++] = c.x + dx * r + n.x * h;
-        pts[o++] = c.y + dy * r + n.y * h;
-        pts[o++] = c.z + dz * r + n.z * h;
+      const r0 = p0[0], h0 = p0[1], dr = p1[0] - r0, dh = p1[1] - h0;
+      for (let q = 0; q < 4; q++) {
+        const f = q * 0.25;
+        const r = r0 + dr * f, h = h0 + dh * f;
+        rArr[o] = r; hArr[o] = h; rh2[o] = r * r + h * h; o++;
+      }
+    }
+    entry = { n, rArr, hArr, rh2 };
+    _profCache.set(prof, entry);
+  }
+  return entry;
+}
+
+/** Zero-allocation smallest cylGap over a ring primitive's sampled surface. */
+function ringGapDirect(pr, pc, limit = Infinity) {
+  const ang = angleTable(pr.a0, pr.a1);
+  const { n: nSmp, rArr, hArr, rh2 } = profileSamples(pr.profile);
+  const abx = pc.b.x - pc.a.x, aby = pc.b.y - pc.a.y, abz = pc.b.z - pc.a.z;
+  const len = Math.sqrt(abx * abx + aby * aby + abz * abz);
+  const invLen = len ? 1 / len : 1;
+  const pux = abx * invLen, puy = aby * invLen, puz = abz * invLen;
+  const { centre: c, u, v, n } = pr;
+  const c0x = c.x - pc.a.x, c0y = c.y - pc.a.y, c0z = c.z - pc.a.z;
+  const ux = u.x, uy = u.y, uz = u.z;
+  const vx = v.x, vy = v.y, vz = v.z;
+  const nx = n.x, ny = n.y, nz = n.z;
+  const t0 = c0x * pux + c0y * puy + c0z * puz;
+  const tn = nx * pux + ny * puy + nz * puz;
+  const c0Sq = c0x * c0x + c0y * c0y + c0z * c0z;
+  const cn = c0x * nx + c0y * ny + c0z * nz;
+  const radP = pc.r;
+  let best = limit;
+  let maxRadSq = best < Infinity ? (best > 0 ? (radP + best) * (radP + best) : radP * radP) : Infinity;
+  // Verify NaN propagation cleanly: if any input coordinate is NaN, return NaN immediately
+  if (!(t0 === t0 && tn === tn && c0Sq === c0Sq && cn === cn && len === len && radP === radP)) return NaN;
+  for (let i = 0; i < ang.length; i += 2) {
+    const ca = ang[i], sa = ang[i + 1];
+    const dx = ux * ca + vx * sa, dy = uy * ca + vy * sa, dz = uz * ca + vz * sa;
+    const td = dx * pux + dy * puy + dz * puz;
+    const cd = c0x * dx + c0y * dy + c0z * dz;
+    for (let j = 0; j < nSmp; j++) {
+      const r = rArr[j], h = hArr[j];
+      const t = t0 + td * r + tn * h;
+      const dt = t < 0 ? -t : t > len ? t - len : 0;
+      if (dt >= best) continue;
+      const d2 = c0Sq + rh2[j] + 2 * (cd * r + cn * h) - t * t;
+      if (d2 >= maxRadSq) continue;
+      const dr = Math.sqrt(d2 > 0 ? d2 : 0) - radP;
+      const g = dt === 0 ? (dr > 0 ? dr : Math.max(dr, -t, t - len)) : dr > 0 ? Math.sqrt(dr * dr + dt * dt) : dt;
+      if (!(g >= best)) {
+        best = g;
+        if (best > 0) {
+          const mr = radP + best;
+          maxRadSq = mr * mr;
+        } else {
+          maxRadSq = radP * radP;
+        }
       }
     }
   }
-  pr._pts = pts;
-  return pts;
+  return best;
 }
 function primBound(pr) {
   if (pr._bound) return pr._bound;
@@ -116,7 +187,7 @@ function cylGap(p, pc) {
   if (dt === 0) return dr > 0 ? dr : Math.max(dr, -t, t - len);
   return dr > 0 ? Math.hypot(dr, dt) : dt;
 }
-function primGap(pr, pc) {
+function primGap(pr, pc, limit = Infinity) {
   if (pr.type === 'rod') return rodGap(pr, pc);
   if (pr.type === 'box') return golden((t) => pointBoxDist(_q.copy(pc.a).lerp(pc.b, t), pr), 0, 1) - pc.r;
   if (pr.type === 'arc') {
@@ -132,24 +203,7 @@ function primGap(pr, pc) {
     best = Math.min(best, golden((a) => cylGap(arcPoint(pr, a), pc), lo, hi, 30));
     return best - pr.tube;
   }
-  return ringGap(ringPoints(pr), pc);
-}
-/** Smallest cylGap over the flat array of points: the same sums in the same order, on plain numbers. */
-function ringGap(pts, pc) {
-  _ab.subVectors(pc.b, pc.a);
-  const len = _ab.length();
-  _ab.divideScalar(len || 1);
-  const { x: ux, y: uy, z: uz } = _ab, { x: ax, y: ay, z: az } = pc.a, pr = pc.r;
-  let best = Infinity;
-  for (let i = 0; i < pts.length; i += 3) {
-    const x = pts[i] - ax, y = pts[i + 1] - ay, z = pts[i + 2] - az;
-    const t = x * ux + y * uy + z * uz;
-    const dr = Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)) - pr;
-    const dt = t < 0 ? -t : t > len ? t - len : 0;
-    const g = dt === 0 ? (dr > 0 ? dr : Math.max(dr, -t, t - len)) : dr > 0 ? Math.hypot(dr, dt) : dt;
-    best = Math.min(best, g);   // Math.min keeps a NaN, so a bad point still fails the part
-  }
-  return best;
+  return ringGapDirect(pr, pc, limit);
 }
 /** Lower bound on the gap from a rod (round bar a..b, radius r) to a flat-ended pipe piece: points on
  * the rod's axis every 0.002 m or closer, each padded by the rod radius and half the spacing. */
@@ -171,7 +225,9 @@ export function partGapWith(part, pieces, primGap, bound = primBound) {
     const bd = bound(pr);
     for (const pc of pieces) {
       const far = segDist(bd.c, pc.a, pc.b) - bd.r - pc.r;
-      const g = far > 0.05 ? far : primGap(pr, pc);
+      // Sphere-to-capsule distance is a strict lower bound on primGap; if far >= best and finite,
+      // this (pr, pc) pair cannot improve best (NaN fails the >= check and still triggers failure).
+      const g = (far > 0.05 || far >= best) ? far : primGap(pr, pc, best);
       // a primitive distance that is not a finite number fails the whole part: g < best is false for
       // NaN, so without this one bad primitive would drop out of the minimum unseen
       if (!Number.isFinite(g)) return { gap: NaN, who: `${pc.name} (non-finite ${g} from a ${pr.type})` };

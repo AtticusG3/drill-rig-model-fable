@@ -36,10 +36,12 @@ export function buildRigScene() {
   const wildlife = buildWildlife(particles);
   scene.add(env.group, rigGroup, pipe.group, mud.group, aux.group, thirdParty.group, traffic.group, wildlife.group, particles.points);
   const site = { enabled: true, time: 0 };
-  const dayNight = createDayNight({
+  const envSky = makeSkyEnvScene();
+  const makeDayNight = (p, w) => createDayNight({
     scene, renderer: { toneMappingExposure: 1 }, sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), ambient: new THREE.AmbientLight(),
-    skyMat: env.skyMat, envSky: makeSkyEnvScene(), bakeEnvironment() {}, particles, wildlife,
+    skyMat: env.skyMat, envSky, bakeEnvironment() {}, particles: p, wildlife: w,
   });
+  const dayNight = makeDayNight(particles, wildlife);
   const rig = { scene, mast, sub, hoist, drawworks, pipe, mud, bop, aux, string, floor, thirdParty, traffic, wildlife, env, site, dayNight, obstacleRoots: [rigGroup, pipe.group, mud.group, aux.group, thirdParty.group] };
   const animator = new RigAnimator(rig);
   rig.animator = animator;
@@ -47,16 +49,57 @@ export function buildRigScene() {
   let nowMs = 0;
   rig.step = (dt) => {
     nowMs += dt * 1000;
-    animator.applyView(animator.frame(dt, nowMs));
+    rig.animator.applyView(rig.animator.frame(dt, nowMs));
     site.time += dt;
     env.update(dt, site.time);
     thirdParty.update(dt, site.time);
-    traffic.state.enabled = site.enabled;
-    traffic.update(dt, site.time);
-    if (site.enabled) wildlife.update(dt, site.time);
-    particles.update(dt);
-    dayNight.update(dt);
+    rig.traffic.state.enabled = site.enabled;
+    rig.traffic.update(dt, site.time);
+    if (site.enabled) rig.wildlife.update(dt, site.time);
+    rig.particles.update(dt);
+    rig.dayNight.update(dt);
     if (rig.seasonal) rig.seasonal.update(dt);
+  };
+  rig.stepSim = (dt, { withWildlife = true, applyView = false } = {}) => {
+    nowMs += dt * 1000;
+    const sdt = rig.animator.frame(dt, nowMs);
+    if (applyView) rig.animator.applyView(sdt);
+    site.time += dt;
+    env.update(dt, site.time);
+    thirdParty.update(dt, site.time);
+    rig.traffic.state.enabled = site.enabled;
+    rig.traffic.update(dt, site.time);
+    if (withWildlife && site.enabled) rig.wildlife.update(dt, site.time);
+    rig.particles.update(dt);
+    rig.dayNight.update(dt);
+    if (rig.seasonal) rig.seasonal.update(dt);
+  };
+  rig.reset = ({ withWildlife = true, withTraffic = true } = {}) => {
+    nowMs = 0;
+    site.enabled = true;
+    site.time = 0;
+    mud.group.visible = true;
+    scene.remove(rig.particles.points);
+    const p = new ParticleSystem(900);
+    rig.particles = p;
+    scene.add(p.points);
+    if (withTraffic || rig.traffic.state.active || rig.traffic.state.trips > 0) {
+      scene.remove(rig.traffic.group);
+      rig.traffic = buildTraffic(p);
+      scene.add(rig.traffic.group);
+    }
+    if (withWildlife) {
+      scene.remove(rig.wildlife.group);
+      rig.wildlife = buildWildlife(p);
+      scene.add(rig.wildlife.group);
+    }
+    const oldLights = scene.getObjectByName('RigLights');
+    if (oldLights) scene.remove(oldLights);
+    rig.dayNight = makeDayNight(p, rig.wildlife);
+    const an = new RigAnimator(rig);
+    an.live = new LiveDriver(new TelemetryValidator());
+    rig.animator = an;
+    return rig;
   };
   rig.particles = particles;
   return rig;
