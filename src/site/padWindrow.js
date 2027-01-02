@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LAYOUT } from '../layout.js';
-import { mulberry32, GATE_X } from './terrain.js';
+import { mulberry32, terrainHeight, GATE_X } from './terrain.js';
 import { setFinish, finish, KIND } from '../finish/shader.js';
 
 /*
@@ -31,7 +31,7 @@ const STEP = 0.5;            // m along the bank
 const ACROSS = 11;           // vertices across the bank
 const GATE_HALF = 8.5;       // m, open either side of GATE_X, as before
 const GATE_TAPER = 4;        // m over which the bank runs down to nothing at the gateway
-const CREST_FLOOR = 0.34;    // m, the short-scale crest wander never takes the crest below this
+const OUTER_TOE_SCALE = 1.35; // gentler outer batter slope for the raised 0.5-0.95 m shoulder
 const CLODS = 260;           // loose clods along the whole bank, more of them on the front-left run
 
 /** 1D value noise with a seeded table, smooth, period long enough never to show. */
@@ -106,19 +106,21 @@ export function buildPadWindrow() {
   for (let j = 0; j < rows; j++) {
     const s = Math.min(total, j * STEP);
     const p = at(s);
-    // height: three unrelated scales (about 31 m, 11 m and 4.3 m), 0.45 to 0.7 m. The crest never drops
-    // away between the gate ends, or the bank reads as a row of separate mounds from a distance
-    let H = 0.45 + 0.16 * nH1(s / 31 + 3.1) + 0.06 * nH2(s / 11 + 7.7) + 0.03 * nH3(s / 4.3 + 1.9);
-    // worn a little lower over long stretches where traffic and wind have taken it down
-    H *= 0.85 + 0.15 * THREE.MathUtils.smoothstep(nWear(s / 23 + 5.0), 0.2, 0.8);
+    const [hMin, hMax] = LAYOUT.padShoulderHeight;
+    const hSpan = hMax - hMin;
+    // height: three unrelated scales (about 31 m, 11 m and 4.3 m), spanning LAYOUT.padShoulderHeight (0.5 to 0.95 m).
+    // The crest never drops away between the gate ends, or the bank reads as a row of separate mounds from a distance
+    let H = hMin + hSpan * (0.64 * nH1(s / 31 + 3.1) + 0.24 * nH2(s / 11 + 7.7) + 0.12 * nH3(s / 4.3 + 1.9));
+    // worn a little lower over long stretches where traffic and wind have taken it down, staying above hMin
+    H = hMin + (H - hMin) * (0.72 + 0.28 * THREE.MathUtils.smoothstep(nWear(s / 23 + 5.0), 0.2, 0.8));
     const k = roughK(s);
-    // short-scale crest wander (about 2.6 m and 1.3 m), scaled by the room above CREST_FLOOR, so the
-    // crest steps up and down like a graded bank and never drops below the floor
+    // short-scale crest wander (about 2.6 m and 1.3 m), bounded within LAYOUT.padShoulderHeight
     const dH = ((nH4(s / 3.1 + 3.3) - 0.5) * 0.22 + (nH5(s / 1.3 + 8.1) - 0.5) * 0.08) * k;
-    H += dH < 0 ? dH * Math.min(1, (H - CREST_FLOOR) / 0.12) : dH;
+    H = THREE.MathUtils.clamp(H + (dH < 0 ? dH * Math.min(1, (H - hMin) / 0.12) : dH), hMin, hMax);
     // runs down to nothing at each side of the gateway
-    H *= THREE.MathUtils.smoothstep(Math.min(s, total - s), 0, GATE_TAPER);
-    // half width about 0.8 to 2.1 m, wider where it is higher, as a spread bank
+    const gateFactor = THREE.MathUtils.smoothstep(Math.min(s, total - s), 0, GATE_TAPER);
+    H *= gateFactor;
+    // half width about 1.0 to 2.4 m on the pad side, extended on the outer batter slope
     const Wd = 0.8 + 0.5 * nW(s / 17 + 2.3) + 0.8 * H + (nW2(s / 4.1 + 6.6) - 0.5) * 0.9 * k;
     // the pad-side toe may come no nearer the pad edge than 0.2 to 0.8 m, wandering, so where it is
     // held back it does not make a straight line
@@ -131,15 +133,17 @@ export function buildPadWindrow() {
     const lean = (nLean(s / 13 + 4.4) - 0.5) * 0.7;
     for (let i = 0; i < ACROSS; i++) {
       const t = (i / (ACROSS - 1)) * 2 - 1;                  // -1 pad side .. 1 soil side
-      // the pad-side toe stops 0.2 to 0.8 m short of the pad edge, so the pad stays flat to its edge
-      const off = t < 0 ? Math.max(c + t * Wd, toeLimit) : c + t * Wd;
+      // the pad-side toe stops 0.2 to 0.8 m short of the pad edge, so the pad stays flat to its edge;
+      // the outer toe extends wider to form a graded batter slope down to CountryGround
+      const off = t < 0 ? Math.max(c + t * Wd, toeLimit) : c + t * Wd * OUTER_TOE_SCALE;
       // a soft bank: cos-squared across, so both toes meet the ground with zero slope
       const tt = THREE.MathUtils.clamp((t - lean * (1 - t * t)) , -1, 1);
       const prof = Math.pow(Math.cos(tt * Math.PI / 2), 2);
       // crumbly surface at a few tens of centimetres, kept small so it never reads as lumps
       const rough = (nSurf(s / 0.9 + t * 3.1 + 17) - 0.5) * 0.06 + (nSurf2(s / 0.37 + t * 7.3 + 5) - 0.5) * 0.025;
-      const y = H * prof + rough * prof - 0.035;   // toes sit just under the pad and ground
       const x = p.x + p.nx * off, z = p.z + p.nz * off;
+      const toeY = t > 0 ? terrainHeight(x, z) - 0.02 : -0.02;
+      const y = toeY + (H - toeY * gateFactor) * prof + rough * prof * gateFactor;
       const q = j * ACROSS + i;
       pos[q * 3] = x; pos[q * 3 + 1] = y; pos[q * 3 + 2] = z;
       uv[q * 2] = x / 1800 + 0.5; uv[q * 2 + 1] = 0.5 - z / 1800;

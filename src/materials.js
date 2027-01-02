@@ -210,7 +210,14 @@ export const MATERIALS = {
 
   // Environment
   rigMat: mat(0x4a3a2c, 0.95, 0.0),
-  gravel: mat(0xffffff, 0.98, 0.0, { map: makeNoiseTexture({ base: '#b3a994', variation: 70, speckle: 0.025, speckleColor: '#5a5044', repeat: 24, seed: 2103 }) }),
+  gravel: mat(0xffffff, 0.98, 0.0, {
+    map: makeNoiseTexture({ base: '#b3a994', variation: 70, speckle: 0.025, speckleColor: '#5a5044', repeat: 24, seed: 2103 }),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  }),
   earth: mat(0xffffff, 1.0, 0.0, { map: makeNoiseTexture({ base: '#b45a34', variation: 55, speckle: 0.012, speckleColor: '#6a3018', repeat: 80, seed: 2104 }) }),
   roadDirt: mat(0x8a4a2a, 1.0, 0.0),
   oilStain: mat(0x1a1510, 0.6, 0.1, { transparent: true, opacity: 0.6 }),

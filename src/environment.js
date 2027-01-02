@@ -11,7 +11,6 @@ import { buildStation } from './site/country/station.js';
 import { buildHorizon } from './site/country/horizon.js';
 import { makeSign } from './site/signs.js';
 import { mergeStatic } from './merge.js';
-import { PAD_BLEND } from './finish/shader.js';
 import { buildPadWindrow, skipOldBermDraws } from './site/padWindrow.js';
 
 const _m = new THREE.Matrix4();
@@ -405,12 +404,13 @@ export function buildEnvironment() {
   g.add(ground);
 
   /* ---- Compacted gravel pad 110 x 90 with a graded windrow around it ----
-   * The pad mesh runs PAD_BLEND (6 m, where the terrain is still flat) past the pad edge each side: its finish (src/finish/shader.js) blends the
-   * gravel into the red earth over a ragged band there, in the same colours as the ground. */
-  const pad = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.siteX + PAD_BLEND * 2, LAYOUT.siteZ + PAD_BLEND * 2), MATERIALS.gravel);
+   * The pad mesh runs LAYOUT.padBlend (6 m, where the terrain is still flat) past the pad edge each side:
+   * its finish (src/finish/shader.js) alpha-feathers the gravel into CountryGround over a ragged band. */
+  const pad = new THREE.Mesh(new THREE.PlaneGeometry(LAYOUT.siteX + LAYOUT.padBlend * 2, LAYOUT.siteZ + LAYOUT.padBlend * 2), MATERIALS.gravel);
   pad.rotation.x = -Math.PI / 2;
-  pad.position.y = 0.02;
+  pad.position.y = LAYOUT.padY;
   pad.receiveShadow = true;
+  pad.renderOrder = 0;
   g.add(pad);
 
   const hx = LAYOUT.siteX / 2;

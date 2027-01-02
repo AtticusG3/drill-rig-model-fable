@@ -8,6 +8,10 @@ export const LAYOUT = Object.freeze({
   // Site
   siteX: 110,
   siteZ: 90,
+  padY: 0.02,                      // flat working pad elevation above ground datum (m)
+  padBlend: 6,                     // pad mesh extension beyond siteX/siteZ for edge feathering (m; terrain is flat to 6 m)
+  padFeatherMin: 2.0,              // minimum width of the ragged alpha fade into CountryGround (m, Spec 0002 V2)
+  padShoulderHeight: [0.5, 0.95],  // graded windrow shoulder crest height range (m, Spec 0002 item 2: 0.5-1.0 m)
 
   // Substructure / drill floor
   floorY: 8.0,            // top of drill floor deck
