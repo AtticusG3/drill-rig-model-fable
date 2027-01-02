@@ -4,7 +4,7 @@
  * Every shape is made from a seed, so the few variants of each kind are not copies of each other.
  */
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../terrain.js';
 
 const _m = new THREE.Matrix4();

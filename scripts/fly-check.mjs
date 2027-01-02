@@ -291,6 +291,25 @@ const settle = (m) => { let k = 0; while (m.fly.active && k++ < 900) cameraFrame
   check('no orbit drift is left over after flying', m.camera.position.distanceTo(rest) < 1e-3, `${m.camera.position.distanceTo(rest).toFixed(4)} m in 2 s`);
 }
 {
+  // real pointer events through listen(), with a stand-in for the page
+  const turned = (pointerType, invertX, invertY) => {
+    const { fly } = make();
+    const on = {};
+    fly.listen({ addEventListener: (type, fn) => { on[type] = fn; } }, { addEventListener() {} });
+    fly.invertX = invertX;
+    fly.invertY = invertY;
+    fly.enter();
+    const yaw = fly.yaw, pitch = fly.pitch;
+    on.pointerdown({ pointerId: 1, pointerType, clientX: 100, clientY: 100 });
+    on.pointermove({ pointerId: 1, pointerType, clientX: 150, clientY: 140 });
+    return [Math.sign(fly.yaw - yaw), Math.sign(fly.pitch - pitch)].join(' ');      // yaw + is left, pitch + is up
+  };
+  const plain = turned('mouse', false, false), x = turned('mouse', true, false), y = turned('mouse', false, true), both = turned('mouse', true, true);
+  check('each mouse invert setting turns its own axis round', plain === '1 1' && x === '-1 1' && y === '1 -1' && both === '-1 -1', `off ${plain}, left/right ${x}, up/down ${y}, both ${both}`);
+  const touch = turned('touch', true, true);
+  check('the invert settings leave touch alone', touch === plain, `touch ${touch}`);
+}
+{
   // the page itself needs a browser, so its wiring is read from the source
   const src = (f) => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
   check('the page uses the same limits and frame order', /^\s*controls\.maxTargetRadius = FLY\.orbitTarget;/m.test(src('scene.js')) && /^\s*cameraFrame\(fly, dt\);/m.test(src('main.js')) && FLY.orbitTarget >= FLY.orbitReach + FLY.orbitAhead, 'scene.js and main.js');
