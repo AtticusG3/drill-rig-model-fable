@@ -2,6 +2,7 @@
 // live driver mirroring a simulated rig (clean feed, then a feed with injected faults).
 // Exit code 1 on any failure.
 import { TelemetryValidator } from '../src/telemetry/validator.js';
+import { TelemetryClient } from '../src/telemetry/client.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { createState, deriveState, tickHandler } from '../src/sim/rigState.js';
 import { tickRotation } from '../src/sim/sequencer.js';
@@ -158,6 +159,81 @@ const flagText = (snap, code) => snap.flags.find((f) => f.code === code)?.text ?
   c.configure({ staleAfterMs: 4321, spikeConfirm: 5 });
   c.ingest({ ts: T0, blockHeight: 10 }, 0);
   check('Console configure() still sets any limit', c.config.staleAfterMs === 4321 && c.config.spikeConfirm === 5 && c.snapshot(4000).link === 'live' && c.snapshot(4400).link === 'stale');
+}
+
+/* ---------------- non-primitive JSON coercion safety ---------------- */
+{
+  const payloads = [
+    ['unitSystem object', '{"unitSystem":{"toString":1},"blockHeight":10}', null, true],
+    ['unitSystem null-proto-like', '{"unitSystem":{"toString":null,"valueOf":null},"blockHeight":10}', null, true],
+    ['unitSystem nested array', '{"unitSystem":[[1,2]],"blockHeight":10}', null, true],
+    ['ts object', '{"ts":{"toString":1},"blockHeight":10}', 'ts.invalid', true],
+    ['ts null-proto-like', '{"ts":{"toString":null,"valueOf":null},"blockHeight":10}', 'ts.invalid', true],
+    ['ts nested array', '{"ts":[[1,2]],"blockHeight":10}', 'ts.invalid', true],
+    ['slips object', '{"slips":{"toString":1}}', 'slips.invalid', false],
+    ['slips null-proto-like', '{"slips":{"toString":null,"valueOf":null}}', 'slips.invalid', false],
+    ['slips nested array', '{"slips":[[true]]}', 'slips.invalid', false],
+    ['mixed blockHeight before bad rpm', '{"blockHeight":10,"rpm":{"toString":1}}', 'rpm.invalid', true],
+    ['mixed bad rpm before blockHeight', '{"rpm":{"toString":null,"valueOf":null},"blockHeight":10}', 'rpm.invalid', true],
+    ['numeric nested array', '{"blockHeight":10,"rpm":[[1,2]]}', 'rpm.invalid', true],
+    ['units object', '{"blockHeight":10,"units":{"blockHeight":{"toString":1}}}', 'blockHeight.unit', true],
+    ['units null-proto-like', '{"blockHeight":10,"units":{"blockHeight":{"toString":null,"valueOf":null}}}', 'blockHeight.unit', true],
+    ['units nested array', '{"blockHeight":10,"units":{"blockHeight":[["ft"]]}}', 'blockHeight.unit', true],
+    ['units prototype key', '{"blockHeight":10,"units":{"blockHeight":"constructor"}}', 'blockHeight.unit', true],
+  ];
+  const fails = [];
+  for (const [label, payload, expectedFlag, expectBlock] of payloads) {
+    const v = new TelemetryValidator();
+    try {
+      v.ingest(payload, 1000);
+      const s = v.snapshot(1010);
+      if (expectedFlag && !hasFlag(s, expectedFlag)) fails.push(`${label}: missing ${expectedFlag}`);
+      if (expectBlock) {
+        if (!near(s.channels.blockHeight.value, 10)) fails.push(`${label}: blockHeight=${s.channels.blockHeight.value}`);
+        if (v.stats.accepted !== 1 || v.lastRx !== 1000) fails.push(`${label}: accepted=${v.stats.accepted} lastRx=${v.lastRx}`);
+      } else if (v.stats.accepted !== 0 || v.lastRx !== -Infinity) {
+        fails.push(`${label}: unexpected accept (${v.stats.accepted}, ${v.lastRx})`);
+      }
+    } catch (err) {
+      fails.push(`${label}: threw ${err?.name || 'error'}: ${err?.message || ''}`);
+    }
+  }
+  check('Non-primitive JSON objects and arrays in unitSystem, ts, slips, channels and units never throw and keep valid channels', fails.length === 0, fails.slice(0, 6).join('; ') || `${payloads.length} cases`);
+}
+{
+  const origWebSocket = globalThis.WebSocket;
+  let fakeWs = null;
+  globalThis.WebSocket = class FakeWebSocket {
+    constructor(url) { this.url = url; fakeWs = this; }
+    close() {}
+  };
+  try {
+    let calls = 0;
+    const v = new TelemetryValidator();
+    const realIngest = v.ingest.bind(v);
+    v.ingest = (text, now) => {
+      calls++;
+      if (calls === 1) throw new TypeError('simulated ingest failure');
+      return realIngest(text, now);
+    };
+    const client = new TelemetryClient(v);
+    client.connect('ws://127.0.0.1:9/feed');
+    fakeWs.onopen();
+    let threw = false;
+    try {
+      fakeWs.onmessage({ data: '{"blockHeight":10}' });
+      fakeWs.onmessage({ data: '{"blockHeight":12}' });
+    } catch {
+      threw = true;
+    }
+    const snap = v.snapshot(performance.now() + 10);
+    client.disconnect();
+    check('TelemetryClient catches unexpected validator.ingest errors without crashing the WebSocket handler',
+      !threw && client.lastError.includes('simulated ingest failure') && v.stats.malformed === 1 && hasFlag(snap, 'frame.error') && near(snap.channels.blockHeight.value, 12),
+      `threw=${threw}, lastError=${JSON.stringify(client.lastError)}, malformed=${v.stats.malformed}, blockHeight=${snap.channels.blockHeight.value}`);
+  } finally {
+    globalThis.WebSocket = origWebSocket;
+  }
 }
 
 /* ---------------- live driver mirroring a simulated rig ---------------- */
