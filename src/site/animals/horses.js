@@ -1,5 +1,5 @@
 import { Skeleton, SkinnedKind, PartSet, loft, blob, blade, setCoat, band, resetPose } from './skin.js';
-import { quadBones, addLegs, poseGait, earsAndTail, placeRoot, fixed, LEG_NAMES, EYE, KIND_GAITS, legReach } from './cattle.js';
+import { quadBones, addLegs, poseGait, earsAndTail, placeRoot, fixed, EYE, KIND_GAITS, legReach } from './cattle.js';
 
 /*
  * Horses: the station's Australian Stock Horses in the paddock, and brumbies seen only in the
@@ -232,4 +232,4 @@ export function buildHorses(rows, clock) {
   });
 }
 
-export { H as HORSE_PIVOTS, LEG_NAMES };
+export { H as HORSE_PIVOTS };

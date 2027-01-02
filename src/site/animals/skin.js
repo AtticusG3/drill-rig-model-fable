@@ -459,9 +459,3 @@ export function legSwing(p, duty, amp) {
   const u = (s - duty) / (1 - duty);
   return { a: amp * (1 - 2 * smooth01(u)), k: Math.sin(Math.PI * u) };
 }
-
-/** Hash of a position in 0..1, for mottled coats and feather tips. */
-export function vnoise(x, y, z, s = 1) {
-  const h = Math.sin(x * 12.9898 * s + y * 78.233 * s + z * 37.719 * s) * 43758.5453;
-  return h - Math.floor(h);
-}
