@@ -11,9 +11,9 @@ const KEY = {
   horizonDay: C(0x9cc4e8), horizonNight: C(0x0a111e), horizonDusk: C(0xf0a06a),
   hazeDay: C(0xe2cdb4), hazeNight: C(0x090d15), hazeDusk: C(0xf2955a),
   groundDay: C(0xb8724e), groundNight: C(0x070605),
-  envGroundDay: C(0x7d6a5f),
-  sunHigh: C(0xfff0d8), sunLow: C(0xff8a4a), moon: C(0x9db4e0),
-  hemiDay: C(0x9fc6ff), hemiNight: C(0x26324a),
+  envGroundDay: C(0xb45e36), envGroundDusk: C(0xc25826),
+  sunHigh: C(0xfff0d8), sunLow: C(0xff8c26), moon: C(0x9db4e0),
+  hemiDay: C(0x9fc6ff), hemiDusk: C(0x6e9ef0), hemiNight: C(0x26324a),
   cloudDusk: C(0xffb88c),
   glow: C(0xff8a3c),
 };
@@ -84,6 +84,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
   const dir = new THREE.Vector3();
   const moonDir = new THREE.Vector3();
   const _down = new THREE.Vector3();
+  const _envGround = new THREE.Color();
   const fogColor = scene.fog.color;
   let bakedAt = { e: 999, t: -1e9 };
   let wall = 0;
@@ -107,7 +108,7 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
       u.horizon.value.copy(KEY.horizonNight).lerp(KEY.horizonDay, day).lerp(KEY.horizonDusk, dusk * 0.75);
       u.haze.value.copy(KEY.hazeNight).lerp(KEY.hazeDay, day).lerp(KEY.hazeDusk, dusk * 0.8);
       u.sunDir.value.copy(dir);
-      u.sunColor.value.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 0, 20));
+      u.sunColor.value.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 7, 28));
       u.sunVis.value = smooth(e, -3, 0.5);
       u.moonDir.value.copy(moonDir);
       u.night.value = night;
@@ -116,7 +117,8 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
       u.cloudTint.value.setRGB(1, 1, 1).lerp(KEY.cloudDusk, dusk * 0.7).multiplyScalar(THREE.MathUtils.lerp(real ? 0.008 + 0.06 * real.moonWash : 0.07, 1, day));
     }
     skyMat.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.groundDay, day);
-    envSky.material.uniforms.groundCol.value.copy(KEY.groundNight).lerp(KEY.envGroundDay, day);
+    _envGround.copy(KEY.envGroundDay).lerp(KEY.envGroundDusk, dusk * 0.45);
+    envSky.material.uniforms.groundCol.value.copy(KEY.groundNight).lerp(_envGround, day);
     fogColor.copy(skyMat.uniforms.haze.value);
     if (scene.background && scene.background.isColor) scene.background.copy(fogColor);
 
@@ -125,22 +127,24 @@ export function createDayNight({ scene, renderer, sun, hemi, ambient, skyMat, en
     const moonShare = real ? Math.pow(real.moonIllum, 1.5) * smooth(real.moonAlt, -2, 15) : 1;
     if (e > -3) {
       sun.position.copy(dir).multiplyScalar(160);
-      sun.color.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 0, 22));
-      sun.intensity = 3.1 * smooth(e, -3, 14);
+      sun.color.copy(KEY.sunLow).lerp(KEY.sunHigh, smooth(e, 8, 30));
+      sun.intensity = 3.1 * smooth(e, -2, 8) + 0.9 * smooth(e, 1, 8) * (1 - smooth(e, 12, 26));
     } else {
       // a set moon casts nothing: keep the light above the ground, where the shadow fit expects it
       sun.position.copy(real && real.moonAlt < 3 ? _down.copy(dir).negate() : moonDir).multiplyScalar(160);
       sun.color.copy(KEY.moon);
       sun.intensity = 0.34 * smooth(-e, 4, 14) * moonShare;
     }
-    hemi.intensity = THREE.MathUtils.lerp(0.05, 0.25, day);
-    hemi.color.copy(KEY.hemiNight).lerp(KEY.hemiDay, day);
+    hemi.intensity = THREE.MathUtils.lerp(0.02, 0.25, day);
+    hemi.color.copy(KEY.hemiNight).lerp(KEY.hemiDay, day).lerp(KEY.hemiDusk, dusk * 0.5);
+    hemi.groundColor.copy(KEY.groundNight).lerp(_envGround, day);
     // starlight and the glow of the rig's lamps: a shadowless fill that makes up only what the moon
     // does not already put on flat ground, so the country off the pad stays readable on a moonless
     // night and does not get brighter as the moon sets (0.45 is the brightness of the moon's colour)
     const moonOnGround = 0.45 * sun.intensity * Math.max(0, sun.position.y / 160);
-    ambient.intensity = THREE.MathUtils.lerp(0.03, 0.05, day) + (real ? Math.max(0, 0.08 * smooth(-e, 4, 14) - moonOnGround) : 0);
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.2, 1.05, day);
+    ambient.intensity = THREE.MathUtils.lerp(0.01, 0.05, day) + (real ? Math.max(0, 0.025 * smooth(-e, 4, 14) - moonOnGround) : 0);
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.3, 0.85, day);
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(0.85, 1.0, day);
 
     /* ---- artificial lighting comes on at dusk ---- */
     const on = 1 - smooth(day, 0.25, 0.6);
