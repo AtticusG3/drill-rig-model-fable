@@ -268,6 +268,12 @@ async function runSize(browser, base, device, rep) {
     const cOk = counts.webglDraws <= CALL_LIMIT[device] && counts.webglDraws === counts.infoCalls && counts.framesRendered === 1 && counts.env.shadowEnabled && !counts.env.quality.shadowsOff && counts.shadowPassDraws.length > 0;
     rep.crit(`S7-12 ${device} overview 11:00 shadows on, ${CALL_LIMIT[device]} or fewer draw calls`, cOk,
       `${counts.webglDraws} WebGL draws (renderer.info ${counts.infoCalls}, shadow passes ${JSON.stringify(counts.shadowPassDraws)}), ${counts.env.viewport.join('x')}, coarse pointer ${counts.env.coarsePointer}`);
+    // the same view at night, when the lamp glare and the insects add their draws; then back to 11:00
+    const night = await P.evaluate(async () => { window.__s4.setView('overview', 22, true); const c = await window.__s4.countFrame(); window.__s4.setView('overview', 11, true); return c; });
+    data.nightCounts = { webglDraws: night.webglDraws, infoCalls: night.infoCalls };
+    rep.crit(`S7-12 ${device} overview 22:00 shadows on, ${CALL_LIMIT[device]} or fewer draw calls`,
+      night.webglDraws <= CALL_LIMIT[device] && night.webglDraws === night.infoCalls && night.framesRendered === 1 && night.env.shadowEnabled && !night.env.quality.shadowsOff && night.shadowPassDraws.length > 0,
+      `${night.webglDraws} WebGL draws (renderer.info ${night.infoCalls})`);
 
     // layout: as loaded (phone sheet closed), then open and closed, and scrolled to the bottom when open
     await P.evaluate(async () => { const a = window.rig.animator; a.reset(); a.paused = false; window.rig.animator.setMode('drilling'); await window.__s4.release(2); });

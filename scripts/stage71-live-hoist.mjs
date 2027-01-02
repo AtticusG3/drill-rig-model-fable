@@ -11,13 +11,13 @@
 //   node scripts/stage71-live-hoist.mjs --record   write the compact digest and checkpoints
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { makeRig, DT } from './lib/stage7-harness.mjs';
 import { TelemetryValidator } from '../src/telemetry/validator.js';
 import { LiveDriver } from '../src/telemetry/liveDriver.js';
 import { RigFeed } from './lib/rig-feed.mjs';
 
-const DATA = fileURLToPath(new URL('./data/live-hoist-main.json', import.meta.url));
+const DATA = path.join(import.meta.dirname, 'data', 'live-hoist-main.json');
 const CHECKPOINT_STEP = 500;
 const RUNS = [
   ['drilling', 'Live drilling, RigFeed seed 7', (f) => f.state.connections >= 4],
